@@ -1,0 +1,30 @@
+export interface Env {
+  // bindings
+  DB: D1Database;
+  VECTORIZE: VectorizeIndex;
+  AI: Ai;
+  ASSETS: Fetcher;
+  // secrets
+  GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
+  TELEGRAM_BOT_TOKEN: string;
+  TELEGRAM_WEBHOOK_SECRET: string;
+  OWNER_CHAT_ID: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  TOKEN_ENC_KEY?: string;
+  STOCKKY_BASE_URL?: string;
+  KIRA_READ_KEY?: string;
+  STOCK_WEBHOOK_SECRET?: string;
+  // vars (wrangler.jsonc)
+  MODEL_REASON: string;
+  MODEL_FAST: string;
+  GROQ_MODEL: string;
+  EMBED_MODEL: string;
+  EMBED_DIMS: string;
+  AI_DAILY_CAP: string;
+  GROQ_DAILY_CAP: string;
+  MAX_FACTS: string;
+  PUBLIC_URL: string;
+  STOCKKY_KIRA_PREFIX: string;
+}

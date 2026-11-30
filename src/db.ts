@@ -1,0 +1,45 @@
+import type { Env } from './types.ts';
+import { redact } from './security/filter.ts';
+import { istDateKey } from './lib/time.ts';
+
+export async function getSetting(env: Env, key: string): Promise<string | null> {
+  const r = await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(key).first<{ value: string }>();
+  return r?.value ?? null;
+}
+
+export async function setSetting(env: Env, key: string, value: string): Promise<void> {
+  await env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    .bind(key, value).run();
+}
+
+export async function isStopped(env: Env): Promise<boolean> {
+  return (await getSetting(env, 'stop')) === '1';
+}
+
+export async function audit(env: Env, tool: string, level: string, status: string, detail = ''): Promise<void> {
+  try {
+    await env.DB.prepare('INSERT INTO audit(ts,tool,level,status,detail) VALUES(?,?,?,?,?)')
+      .bind(Date.now(), tool, level, status, redact(detail).slice(0, 500)).run();
+  } catch (e) {
+    console.error('audit failed', String(e));
+  }
+}
+
+export async function bumpUsage(env: Env, provider: string): Promise<void> {
+  await env.DB.prepare(
+    'INSERT INTO ai_usage(day,provider,calls) VALUES(?,?,1) ON CONFLICT(day,provider) DO UPDATE SET calls=calls+1',
+  ).bind(istDateKey(), provider).run();
+}
+
+export async function getUsage(env: Env, provider: string): Promise<number> {
+  const r = await env.DB.prepare('SELECT calls FROM ai_usage WHERE day=? AND provider=?')
+    .bind(istDateKey(), provider).first<{ calls: number }>();
+  return r?.calls ?? 0;
+}
+
+/** Add n units to a daily counter (used for YouTube quota units). */
+export async function addUsage(env: Env, provider: string, n: number): Promise<void> {
+  await env.DB.prepare(
+    'INSERT INTO ai_usage(day,provider,calls) VALUES(?,?,?) ON CONFLICT(day,provider) DO UPDATE SET calls=calls+?',
+  ).bind(istDateKey(), provider, n, n).run();
+}

@@ -1,0 +1,114 @@
+import type { Env } from '../types.ts';
+import { getSetting, setSetting, audit } from '../db.ts';
+import { decrypt, encrypt } from '../security/crypto.ts';
+import { randomId } from '../security/auth.ts';
+
+export class GoogleNotConnected extends Error {}
+
+// Read-only scopes only. Sending/creating comes in Phase 8 with new scopes + approval.
+export const SCOPES = [
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/youtube.readonly',
+];
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+export const redirectUri = (env: Env) => env.PUBLIC_URL.replace(/\/$/, '') + '/oauth/google/callback';
+
+function need(env: Env): void {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENC_KEY) {
+    throw new Error('Google secrets missing (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, TOKEN_ENC_KEY)');
+  }
+}
+
+/** One-time login link; state is single use and expires in 10 minutes. */
+export async function startConnect(env: Env): Promise<string> {
+  need(env);
+  const state = randomId(24);
+  await setSetting(env, 'g_state', `${state}:${Date.now() + 10 * 60_000}`);
+  const p = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID!, redirect_uri: redirectUri(env), response_type: 'code',
+    scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent', state,
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
+}
+
+async function tokenCall(env: Env, params: Record<string, string>): Promise<any> {
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID!, client_secret: env.GOOGLE_CLIENT_SECRET!, ...params }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const data = (await res.json().catch(() => ({}))) as any;
+  if (!res.ok) throw Object.assign(new Error(`google token error: ${data?.error ?? res.status}`), { code: data?.error });
+  return data;
+}
+
+async function saveAccess(env: Env, data: any): Promise<string> {
+  await setSetting(env, 'g_access', await encrypt(env.TOKEN_ENC_KEY!, data.access_token));
+  await setSetting(env, 'g_access_exp', String(Date.now() + (Number(data.expires_in) || 3600) * 1000));
+  return data.access_token as string;
+}
+
+export async function finishConnect(env: Env, code: string, state: string): Promise<boolean> {
+  need(env);
+  const saved = await getSetting(env, 'g_state');
+  await setSetting(env, 'g_state', ''); // single use, even on failure
+  const [s, exp] = (saved ?? '').split(':');
+  if (!s || s !== state || Number(exp) < Date.now()) return false;
+  const data = await tokenCall(env, { code, grant_type: 'authorization_code', redirect_uri: redirectUri(env) });
+  if (!data.refresh_token) throw new Error('no refresh_token returned (retry /connect_google)');
+  await setSetting(env, 'g_refresh', await encrypt(env.TOKEN_ENC_KEY!, data.refresh_token));
+  await saveAccess(env, data);
+  await audit(env, 'google_connect', 'L0', 'ok');
+  return true;
+}
+
+export async function isConnected(env: Env): Promise<boolean> {
+  return !!(await getSetting(env, 'g_refresh'));
+}
+
+export async function disconnect(env: Env): Promise<void> {
+  const enc = await getSetting(env, 'g_refresh');
+  if (enc && env.TOKEN_ENC_KEY) {
+    try {
+      await fetch('https://oauth2.googleapis.com/revoke', {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token: await decrypt(env.TOKEN_ENC_KEY, enc) }),
+      });
+    } catch { /* best effort */ }
+  }
+  for (const k of ['g_refresh', 'g_access', 'g_access_exp', 'g_state']) await setSetting(env, k, '');
+  await audit(env, 'google_disconnect', 'L0', 'ok');
+}
+
+async function accessToken(env: Env, force = false): Promise<string> {
+  need(env);
+  if (!force) {
+    const enc = await getSetting(env, 'g_access');
+    const exp = Number((await getSetting(env, 'g_access_exp')) ?? 0);
+    if (enc && exp > Date.now() + 60_000) return decrypt(env.TOKEN_ENC_KEY!, enc);
+  }
+  const rEnc = await getSetting(env, 'g_refresh');
+  if (!rEnc) throw new GoogleNotConnected();
+  try {
+    return await saveAccess(env, await tokenCall(env, { grant_type: 'refresh_token', refresh_token: await decrypt(env.TOKEN_ENC_KEY!, rEnc) }));
+  } catch (e: any) {
+    if (e?.code === 'invalid_grant') { // revoked, or OAuth app still in "Testing" (7-day expiry)
+      await setSetting(env, 'g_refresh', '');
+      throw new GoogleNotConnected();
+    }
+    throw e;
+  }
+}
+
+/** GET a Google API URL as the owner. Refreshes once on 401. */
+export async function gget(env: Env, url: string): Promise<any> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(url, { headers: { authorization: `Bearer ${await accessToken(env, attempt > 0)}` }, signal: AbortSignal.timeout(20000) });
+    if (res.status === 401 && attempt === 0) continue;
+    if (!res.ok) throw new Error(`google api ${res.status}: ${(await res.text()).slice(0, 150)}`);
+    return res.json();
+  }
+  throw new GoogleNotConnected();
+}

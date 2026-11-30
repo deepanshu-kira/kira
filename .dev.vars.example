@@ -1,0 +1,14 @@
+# Copy to .dev.vars (never commit). In production use: npx wrangler secret put <NAME>
+GEMINI_API_KEY=
+GROQ_API_KEY=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=put-a-long-random-string-here
+OWNER_CHAT_ID=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# 32 random bytes, base64: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+TOKEN_ENC_KEY=
+# Phase 3 (Stockky) - leave empty for now
+STOCKKY_BASE_URL=
+KIRA_READ_KEY=
+STOCK_WEBHOOK_SECRET=

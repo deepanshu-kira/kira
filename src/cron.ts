@@ -1,0 +1,54 @@
+import type { Env } from './types.ts';
+import { isStopped } from './db.ts';
+import { proactive } from './friday/notify.ts';
+import { fridayTick } from './friday/tick.ts';
+import { expirePending } from './tools/exec.ts';
+import { getSetting, setSetting } from './db.ts';
+import { healthCheck } from './stockky/client.ts';
+
+/**
+ * ONE 5-minute dispatcher cron (free plan allows 5 triggers; we use 1).
+ * Everything here is plain code - no AI calls. Phase 4: FRIDAY (briefs, rules, mail alerts, quiet hours) runs from fridayTick.
+ */
+export async function dispatch(env: Env): Promise<void> {
+  await expirePending(env);
+  await env.DB.prepare('DELETE FROM seen_hooks WHERE ts < ?').bind(Date.now() - 86_400_000).run();
+  if (await isStopped(env)) return; // KIRA STOP disables automations
+  await stockkyWatch(env).catch((e) => console.error('stockky watch failed', String(e).slice(0, 200)));
+
+  // Reminders first: they are time-critical and always audible, even in quiet hours (Boss asked for that exact time).
+  // At most 8 per tick (the rest follow 5 minutes later) so reminders can never eat the free 50-subrequest budget that briefs need.
+  const { results } = await env.DB.prepare('SELECT id,text,due_at FROM reminders WHERE done=0 AND due_at<=? ORDER BY due_at LIMIT 8')
+    .bind(Date.now()).all<{ id: number; text: string; due_at: number }>();
+  for (const r of results) {
+    try {
+      const lateMin = Math.round((Date.now() - r.due_at) / 60_000);
+      await proactive(env, 'reminder', `Reminder, Boss: ${r.text}${lateMin >= 30 ? ` (${lateMin >= 120 ? Math.round(lateMin / 60) + ' ghante' : lateMin + ' minute'} late, system pehle band tha)` : ''}`, 'urgent');
+      await env.DB.prepare('UPDATE reminders SET done=1 WHERE id=?').bind(r.id).run();
+    } catch (e) {
+      // A failed send leaves this reminder pending (retried next tick) and must not block the other reminders or FRIDAY.
+      console.error('reminder send failed', r.id, String(e).slice(0, 160));
+    }
+  }
+
+  await fridayTick(env).catch((e) => console.error('friday tick failed', String(e).slice(0, 300)));
+}
+
+/** Tell Boss once when Stockky goes down (2 failed checks in a row) and once when it is back. Plain code. */
+export async function stockkyWatch(env: Env): Promise<void> {
+  if (!env.STOCKKY_BASE_URL) return;
+  let ok = false;
+  try { ok = (await healthCheck(env)).ok; } catch { return; }
+  const fails = Number((await getSetting(env, 'stk_fail')) ?? 0);
+  const down = (await getSetting(env, 'stk_down')) === '1';
+  if (ok) {
+    await setSetting(env, 'stk_fail', '0');
+    if (down) { await setSetting(env, 'stk_down', '0'); await proactive(env, 'stockky', 'Stockky wapas online hai, Boss.', 'silent'); }
+    return;
+  }
+  await setSetting(env, 'stk_fail', String(fails + 1));
+  if (fails + 1 >= 2 && !down) {
+    await setSetting(env, 'stk_down', '1');
+    await proactive(env, 'stockky', 'Stockky offline hai Boss. Jab tak wapas nahi aata, main koi aankda nahi bataungi.', 'silent');
+  }
+}

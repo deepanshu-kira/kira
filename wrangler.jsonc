@@ -42,7 +42,7 @@
 		"AI_DAILY_CAP": "800",
 		"GROQ_DAILY_CAP": "800",
 		"MAX_FACTS": "4000",
-		"PUBLIC_URL": "https://kira.REPLACE_SUBDOMAIN.workers.dev",
+		"PUBLIC_URL": "https://kira.deepanshu-kira.workers.dev",
 		"STOCKKY_KIRA_PREFIX": "/api/kira"
 	}
 }

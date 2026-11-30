@@ -1,48 +1,27 @@
-{
-	"name": "kira",
-	"main": "src/index.ts",
-	"compatibility_date": "2026-11-01",
-	"observability": {
-		"enabled": true
-	},
-	"assets": {
-		"directory": "./public",
-		"binding": "ASSETS"
-	},
-	"d1_databases": [
-		{
-			"binding": "DB",
-			"database_name": "kira-db",
-			"database_id": "cb0d69aa-c674-493c-8b8d-ec4735fcb8a9"
-		},
-		{
 
-	],
-	"vectorize": [
-		{
-			"binding": "VECTORIZE",
-			"index_name": "kira-memory",
-			"remote": true
-		}
-	],
-	"ai": {
-		"binding": "AI"
-	},
-	"triggers": {
-		"crons": [
-			"*/5 * * * *"
-		]
-	},
-	"vars": {
-		"MODEL_REASON": "gemini-3.8-flash",
-		"MODEL_FAST": "gemini-3.5-flash-lite",
-		"GROQ_MODEL": "openai/gpt-oss-120b",
-		"EMBED_MODEL": "@cf/baai/bge-m3",
-		"EMBED_DIMS": "1024",
-		"AI_DAILY_CAP": "800",
-		"GROQ_DAILY_CAP": "800",
-		"MAX_FACTS": "4000",
-		"PUBLIC_URL": "https://kira.deepanshu-kira.workers.dev",
-		"STOCKKY_KIRA_PREFIX": "/api/kira"
-	}
+
+{
+  "name": "kira",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "kira-db", "database_id": "cb0d69aa-c674-493c-8b8d-ec4735fcb8a9 }
+  ],
+  "vectorize": [{ "binding": "VECTORIZE", "index_name": "kira-memory" }],
+  "ai": { "binding": "AI" },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "MODEL_REASON": "gemini-3.8-flash",
+    "MODEL_FAST": "gemini-3.5-flash-lite",
+    "GROQ_MODEL": "openai/gpt-oss-120b",
+    "EMBED_MODEL": "@cf/baai/bge-m3",
+    "EMBED_DIMS": "1024",
+    "AI_DAILY_CAP": "800",
+    "GROQ_DAILY_CAP": "800",
+    "MAX_FACTS": "4000",
+    "PUBLIC_URL": "https://kira.deepanshu-kira.workers.dev",
+    "STOCKKY_KIRA_PREFIX": "/api/kira"
+  }
 }

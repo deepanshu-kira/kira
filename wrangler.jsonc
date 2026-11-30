@@ -7,7 +7,7 @@
   "observability": { "enabled": true },
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
-    { "binding": "DB", "database_name": "kira-db", "database_id": "cb0d69aa-c674-493c-8b8d-ec4735fcb8a9 }
+    { "binding": "DB", "database_name": "kira-db", "database_id": "cb0d69aa-c674-493c-8b8d-ec4735fcb8a9" }
   ],
   "vectorize": [{ "binding": "VECTORIZE", "index_name": "kira-memory" }],
   "ai": { "binding": "AI" },

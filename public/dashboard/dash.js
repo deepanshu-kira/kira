@@ -19,7 +19,65 @@ async function api(path, opts = {}) {
 const getJson = async (p) => (await api(p)).json();
 const send = async (p, method, body) => (await api(p, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json();
 
+
+// ---- Chat (talk to KIRA on screen) ----
+const chatLog = [];
+let busy = false, speakOn = localStorage.getItem('kira_speak') === '1';
+const setOrb = (s) => { $('core').className = 'core ' + s; };
+function speak(text) {
+  if (!speakOn || !text || !('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = /[\u0900-\u097F]/.test(text) ? 'hi-IN' : 'en-IN';
+  u.onstart = () => setOrb('speak'); u.onend = () => setOrb('');
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function bubble(m) {
+  const b = el('div', { class: 'b ' + m.who }, m.text);
+  for (const p of m.pending || []) {
+    const note = el('div', { class: 'msg' });
+    const act = (verb) => async () => { note.textContent = (await send(`/approvals/${p.id}/${verb}`, 'POST', {})).say || 'Ho gaya.'; };
+    b.append(el('div', { class: 'ap' }, p.preview, el('div', { class: 'row' }, el('button', { class: 'go', onclick: act('approve') }, 'Approve'), el('button', { class: 'no', onclick: act('reject') }, 'Reject')), note));
+  }
+  return b;
+}
+const CHIPS = ['Aaj ka plan kya hai?', 'Mail me kya aaya?', 'Mere reminders dikhao', 'Mera portfolio'];
+
 const TABS = {
+  Chat: async (v) => {
+    const log = el('div', { class: 'log' });
+    const box = el('input', { placeholder: 'KIRA se baat karo...', autocomplete: 'off', enterkeyhint: 'send' });
+    const paint = () => {
+      log.replaceChildren();
+      if (!chatLog.length) log.append(el('div', { class: 'welcome' }, el('h2', {}, 'Boss, boliye.'), 'Likho ya mic dabake bolo.', el('div', { class: 'chips' }, ...CHIPS.map((c) => el('button', { onclick: () => ask(c) }, c)))));
+      else for (const m of chatLog) log.append(bubble(m));
+      log.scrollTop = log.scrollHeight;
+    };
+    const ask = async (text) => {
+      text = String(text || '').trim();
+      if (!text || busy) return;
+      busy = true; box.value = ''; chatLog.push({ who: 'me', text }); paint();
+      log.append(el('div', { class: 'b ai typing' }, 'soch rahi hoon...')); log.scrollTop = log.scrollHeight; setOrb('think');
+      try { const r = await send('/chat', 'POST', { text }); chatLog.push({ who: 'ai', text: r.say || r.error || '...', pending: r.pending || [] }); speak(r.say); }
+      catch (e) { chatLog.push({ who: 'ai', text: 'Connection me dikkat: ' + String(e.message || e) }); }
+      busy = false; if (!speechSynthesis.speaking) setOrb(''); paint();
+    };
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter') ask(box.value); });
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const mic = el('button', { class: 'mic', title: 'Bolo' }, '🎤');
+    if (!SR) mic.hidden = true;
+    mic.addEventListener('click', () => {
+      const r = new SR(); r.lang = 'hi-IN'; r.interimResults = false;
+      mic.classList.add('rec'); setOrb('listen');
+      r.onresult = (e) => ask(e.results[0][0].transcript);
+      r.onend = () => { mic.classList.remove('rec'); if (!busy) setOrb(''); };
+      r.onerror = () => undefined;
+      r.start();
+    });
+    const spk = el('button', { title: 'Jawab bolkar sunao' }, speakOn ? '🔊' : '🔇');
+    spk.addEventListener('click', () => { speakOn = !speakOn; localStorage.setItem('kira_speak', speakOn ? '1' : '0'); spk.textContent = speakOn ? '🔊' : '🔇'; if (!speakOn && 'speechSynthesis' in window) speechSynthesis.cancel(); });
+    paint();
+    v.append(el('div', {}, log, el('div', { class: 'composer' }, spk, box, mic, el('button', { class: 'go', onclick: () => ask(box.value) }, '➤'))));
+  },
   Status: async (v) => {
     const s = await getJson('/state');
     v.append(el('div', { class: 'card' }, `Samay: ${s.time}\nQuiet hours: ${s.quiet}\nGoogle: ${s.google}\nAI aaj: Gemini ${s.ai.gemini}, Groq ${s.ai.groq}\nYouTube quota units: ${s.yt_units}\nSTOP mode: ${s.stopped ? 'ON' : 'off'}`));
@@ -93,7 +151,7 @@ const TABS = {
 };
 
 async function openTab(name) {
-  const v = $('view'); v.replaceChildren(el('p', { class: 'dim' }, 'Load ho raha hai...'));
+  const v = $('view'); v.className = name === 'Chat' ? 'chat' : ''; v.replaceChildren(el('p', { class: 'dim' }, 'Load ho raha hai...'));
   for (const b of $('tabs').children) b.classList.toggle('on', b.textContent === name);
   const out = el('div');
   try { await TABS[name](out); } catch (e) { out.append(el('p', { class: 'err' }, String(e.message || e))); }
@@ -103,7 +161,7 @@ function show() {
   const on = !!token();
   $('login').hidden = on; $('app').hidden = !on;
   if (on && !$('tabs').children.length) { for (const n of Object.keys(TABS)) $('tabs').append(el('button', { onclick: () => openTab(n) }, n)); }
-  if (on) openTab('Status');
+  if (on) openTab('Chat');
 }
 $('pairBtn').addEventListener('click', async () => {
   const res = await fetch('/app/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: $('code').value, name: 'Dashboard' }) });

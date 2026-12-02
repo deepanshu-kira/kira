@@ -2,7 +2,7 @@
 <html lang="hi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#05030a">
 <title>KIRA</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -10,12 +10,15 @@
 <link rel="stylesheet" href="dash.css">
 </head>
 <body>
-<header><div class="core" id="core"></div><h1>KIRA</h1><span id="who"></span></header>
+<div class="aurora"></div>
+<header><div class="core" id="core"></div><h1>KIRA</h1><span id="who" class="pill">online</span></header>
 
-<main id="login" hidden>
+<main id="login" class="hero" hidden>
+  <div class="core big"></div>
+  <h2>Namaste, Boss</h2>
   <p>Telegram par <b>/pair</b> bhejo, jo 8 akshar ka code aaye wo yahan likho.</p>
   <input id="code" placeholder="CODE" autocomplete="off" maxlength="8">
-  <button id="pairBtn">Jodo</button>
+  <button id="pairBtn" class="go">Jodo</button>
   <p id="loginMsg" class="msg"></p>
 </main>
 

@@ -7,6 +7,8 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -31,7 +33,7 @@ class MainActivity : Activity() {
 
     private lateinit var store: Store
     private lateinit var core: CoreView
-    private lateinit var log: TextView
+    private lateinit var log: LinearLayout
     private lateinit var logScroll: ScrollView
     private lateinit var approvals: LinearLayout
     private lateinit var status: TextView
@@ -46,9 +48,32 @@ class MainActivity : Activity() {
     private fun locked() = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
     private fun ui(block: () -> Unit) = runOnUiThread { block() }
 
-    private fun btn(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; setTextColor(Color.parseColor("#D9CCFF")); setBackgroundColor(Color.parseColor("#1D1040"))
-        setPadding(dp(14), dp(6), dp(14), dp(6)); setOnClickListener { onClick() }
+    private fun c(hex: String) = Color.parseColor(hex)
+
+    private fun roundBg(fill: Int, radius: Int = 18, stroke: Int = 0, oval: Boolean = false) = GradientDrawable().apply {
+        if (oval) setShape(GradientDrawable.OVAL) else setCornerRadius(dp(radius).toFloat())
+        setColor(fill)
+        if (stroke != 0) setStroke(dp(1), stroke)
+    }
+
+    /** kind 0 = filled violet, kind 1 = red outline (reject). */
+    private fun btn(label: String, kind: Int = 0, onClick: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; textSize = 13f; stateListAnimator = null
+        minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
+        if (kind == 1) { setTextColor(c("#F87171")); background = roundBg(Color.TRANSPARENT, 12, c("#F87171")) }
+        else { setTextColor(Color.WHITE); background = roundBg(c("#6D4ADF"), 12) }
+        setPadding(dp(18), dp(8), dp(18), dp(8)); setOnClickListener { onClick() }
+    }
+
+    private fun chip(label: String, onClick: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 13f; setTextColor(c("#D9CCFF")); gravity = Gravity.CENTER
+        background = roundBg(c("#1A1236"), 20, c("#3A2C70"))
+        setPadding(dp(14), dp(8), dp(14), dp(8)); isClickable = true; setOnClickListener { onClick() }
+    }
+
+    private fun roundBtn(label: String, fill: Int, onClick: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+        background = roundBg(fill, oval = true); isClickable = true; setOnClickListener { onClick() }
     }
 
     override fun onCreate(b: Bundle?) {
@@ -58,33 +83,51 @@ class MainActivity : Activity() {
         speaker.onDone = { ui { core.state = CoreView.State.IDLE } }
         Notifs.channels(this)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#05030A")); setPadding(dp(12), dp(24), dp(12), dp(12)) }
-        status = TextView(this).apply { setTextColor(Color.parseColor("#8F80C4")); textSize = 12f; gravity = Gravity.CENTER }
+        window.statusBarColor = c("#05030A"); window.navigationBarColor = c("#05030A")
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c("#05030A")); setPadding(dp(14), dp(28), dp(14), dp(12)) }
+        root.setOnApplyWindowInsetsListener { v, ins -> v.setPadding(dp(14), ins.systemWindowInsetTop + dp(8), dp(14), ins.systemWindowInsetBottom + dp(10)); ins }
+
+        val title = TextView(this).apply { text = "K I R A"; setTextColor(c("#22D3EE")); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.25f }
+        status = TextView(this).apply {
+            setTextColor(c("#8F80C4")); textSize = 11f; gravity = Gravity.CENTER
+            background = roundBg(c("#14102B"), 20, c("#2A1F4D")); setPadding(dp(12), dp(5), dp(12), dp(5))
+        }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); head.addView(status)
+
         core = CoreView(this)
-        log = TextView(this).apply { setTextColor(Color.parseColor("#D9CCFF")); textSize = 15f; setPadding(dp(6), dp(6), dp(6), dp(6)) }
-        logScroll = ScrollView(this).apply { addView(log) }
+        log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(6), dp(2), dp(6)) }
+        logScroll = ScrollView(this).apply { addView(log); isVerticalScrollBarEnabled = false }
         approvals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val panels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((name, fn) in listOf<Pair<String, () -> Unit>>(
-            "Mail" to { panel("Mail", "/mail") }, "Portfolio" to { panel("Portfolio", "/portfolio") }, "Feed" to { panel("Feed", "/feed") },
-            "Live" to { toggleLive() }, "Photo/PDF" to { pickMedia() },
-            "WhatsApp" to { whatsApp() }, "Meeting" to { toggleMeeting() }, "Settings" to { settings() },
-        )) panels.addView(btn(name, fn))
-        val panelScroll = HorizontalScrollView(this).apply { addView(panels) }
+            "\u2709 Mail" to { panel("Mail", "/mail") }, "\uD83D\uDCC8 Portfolio" to { panel("Portfolio", "/portfolio") }, "\uD83D\uDCF0 Feed" to { panel("Feed", "/feed") },
+            "\uD83C\uDF99 Live" to { toggleLive() }, "\uD83D\uDDBC Photo/PDF" to { pickMedia() },
+            "\uD83D\uDCAC WhatsApp" to { whatsApp() }, "\uD83D\uDCDD Meeting" to { toggleMeeting() }, "\u2699 Settings" to { settings() },
+        )) panels.addView(chip(name, fn), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        val panelScroll = HorizontalScrollView(this).apply { addView(panels); isHorizontalScrollBarEnabled = false }
 
-        input = EditText(this).apply { hint = "Likho ya bolo..."; setHintTextColor(Color.parseColor("#6F62A0")); setTextColor(Color.WHITE); inputType = InputType.TYPE_CLASS_TEXT; maxLines = 3 }
-        val send = btn("Bhejo") { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
-        val mic = btn("Mic") { listen() }.apply { setOnLongClickListener { lang = if (lang == "hi-IN") "en-IN" else "hi-IN"; toast("Bhasha: $lang"); true } }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); row.addView(send); row.addView(mic)
+        input = EditText(this).apply {
+            hint = "KIRA se baat karo..."; setHintTextColor(c("#6F62A0")); setTextColor(Color.WHITE); textSize = 15f
+            background = null; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; maxLines = 3
+        }
+        val sendB = roundBtn("\u27A4", c("#6D4ADF")) { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
+        val micB = roundBtn("\uD83C\uDFA4", c("#0E7490")) { listen() }.apply { setOnLongClickListener { lang = if (lang == "hi-IN") "en-IN" else "hi-IN"; toast("Bhasha: $lang"); true } }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = roundBg(c("#120C22"), 28, c("#33266B")); setPadding(dp(16), dp(4), dp(6), dp(4))
+        }
+        bar.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(micB, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(6) })
+        bar.addView(sendB, LinearLayout.LayoutParams(dp(42), dp(42)))
 
-        root.addView(status)
-        root.addView(core, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.2f))
+        root.addView(head)
+        root.addView(core, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.8f))
         root.addView(approvals)
-        root.addView(logScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(panelScroll)
-        root.addView(row)
+        root.addView(logScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.4f))
+        root.addView(panelScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(8) })
+        root.addView(bar)
         setContentView(root)
 
         requestPermissions(buildList { add(Manifest.permission.RECORD_AUDIO); if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS) }.toTypedArray(), 1)
@@ -101,7 +144,20 @@ class MainActivity : Activity() {
     override fun onDestroy() { recognizer?.destroy(); meeting?.stop(); Notifs.clearOngoing(this); super.onDestroy() }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
-    private fun append(t: String) { log.append(t + "\n\n"); logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) } }
+    private fun append(t: String) {
+        val mine = t.startsWith("Boss:")
+        val body = t.removePrefix("Boss:").removePrefix("KIRA:").trim()
+        val bubble = TextView(this).apply {
+            text = body; textSize = 15f; setTextColor(Color.WHITE)
+            maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
+            background = if (mine) roundBg(c("#6D4ADF"), 18) else roundBg(c("#17112E"), 18, c("#2F2360"))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        log.addView(bubble, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            gravity = if (mine) Gravity.END else Gravity.START; bottomMargin = dp(8)
+        })
+        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+    }
 
     private fun refresh() {
         status.text = if (store.token.isEmpty()) "Pair nahi hua" else store.server.removePrefix("https://") + if (locked()) "  |  LOCKED" else ""
@@ -119,13 +175,15 @@ class MainActivity : Activity() {
     }
 
     private fun addApproval(p: JSONObject) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#120C22")); setPadding(dp(10), dp(8), dp(10), dp(8)) }
-        box.addView(TextView(this).apply { text = p.optString("preview"); setTextColor(Color.parseColor("#D9CCFF")); textSize = 13f })
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = roundBg(c("#16102E"), 16, c("#7C3AED")); setPadding(dp(14), dp(12), dp(14), dp(12)) }
+        box.addView(TextView(this).apply { text = "APPROVAL CHAHIYE"; setTextColor(c("#A78BFA")); textSize = 11f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.15f })
+        box.addView(TextView(this).apply { text = p.optString("preview"); setTextColor(c("#E4DBFF")); textSize = 14f; setPadding(0, dp(4), 0, dp(8)) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val id = p.getString("id")
-        row.addView(btn("Approve") { decide(id, "approve") }); row.addView(btn("Reject") { decide(id, "reject") })
+        row.addView(btn("Approve") { decide(id, "approve") }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        row.addView(btn("Reject", 1) { decide(id, "reject") })
         box.addView(row)
-        approvals.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        approvals.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
 
     private fun decide(id: String, verb: String) {

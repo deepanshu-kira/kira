@@ -6,11 +6,14 @@ import { dispatch } from './cron.ts';
 import { nowLine } from './lib/time.ts';
 import { verifyHmac } from './security/hmac.ts';
 import { handleStockHook } from './stockky/hook.ts';
+import { appRoutes } from './app/routes.ts';
 
 const app = new Hono<{ Bindings: Env }>();
 
 // Public health check: no secrets, no data.
-app.get('/health', (c) => c.json({ ok: true, name: 'KIRA', phase: 4, time: nowLine() }));
+app.get('/health', (c) => c.json({ ok: true, name: 'KIRA', phase: 11, time: nowLine() }));
+
+app.route('/app', appRoutes);
 
 // Telegram webhook: secret header + owner chat id (checked inside handleUpdate).
 app.post('/telegram', async (c) => {

@@ -47,6 +47,7 @@ export function stubFetch(routes: Record<string, unknown | ((url: string) => unk
     const url = String(input?.url ?? input);
     calls.push(url);
     if (url.startsWith('https://api.telegram.org/')) {
+      if (typeof init.body !== 'string') { sent.push({ text: '[document] ' + String(init.body.get?.('caption') ?? ''), silent: false }); return new Response('{"ok":true}'); }
       const b = JSON.parse(init.body);
       sent.push({ text: b.text, silent: !!b.disable_notification });
       return new Response('{"ok":true}');

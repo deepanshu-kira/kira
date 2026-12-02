@@ -1,0 +1,28 @@
+package com.kira.app
+
+import android.content.Context
+
+/** Small settings store. The device token is revocable from Telegram (/revoke), so plain private prefs are acceptable here. */
+class Store(ctx: Context) {
+    private val p = ctx.applicationContext.getSharedPreferences("kira", Context.MODE_PRIVATE)
+    var server: String
+        get() = p.getString("server", DEFAULT_SERVER) ?: DEFAULT_SERVER
+        set(v) { p.edit().putString("server", v.trim().trimEnd('/')).apply() }
+    var token: String
+        get() = p.getString("token", "") ?: ""
+        set(v) { p.edit().putString("token", v).apply() }
+    var voice: String
+        get() = p.getString("voice", "") ?: ""
+        set(v) { p.edit().putString("voice", v).apply() }
+    var wakeKey: String
+        get() = p.getString("wakeKey", "") ?: ""
+        set(v) { p.edit().putString("wakeKey", v.trim()).apply() }
+    var sleep: Boolean
+        get() = p.getBoolean("sleep", false)
+        set(v) { p.edit().putBoolean("sleep", v).apply() }
+
+    companion object {
+        // Your own Worker URL. Change it on the pairing screen if it differs.
+        const val DEFAULT_SERVER = "https://kira.deepanshu-kira.workers.dev"
+    }
+}

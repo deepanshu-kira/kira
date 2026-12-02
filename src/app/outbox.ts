@@ -1,0 +1,23 @@
+import type { Env } from '../types.ts';
+import { pushToDevices } from './push.ts';
+
+const TTL_MS = 10 * 60_000;
+
+/** Queue a command for the phone, and nudge it with a data push. Returns the outbox id. */
+export async function enqueue(env: Env, kind: string, payload: Record<string, unknown>): Promise<number> {
+  const r = await env.DB.prepare('INSERT INTO outbox(kind,payload,created_at) VALUES(?,?,?)').bind(kind, JSON.stringify(payload), Date.now()).run();
+  await pushToDevices(env, { data: { type: 'outbox' } });
+  return Number(r.meta.last_row_id);
+}
+
+/** The phone claims everything queued (each row is handed out once). Rows older than 10 minutes are expired instead. */
+export async function claimOutbox(env: Env): Promise<{ id: number; kind: string; payload: unknown }[]> {
+  const now = Date.now();
+  await env.DB.prepare("UPDATE outbox SET status='expired' WHERE status='queued' AND created_at<=?").bind(now - TTL_MS).run();
+  const { results } = await env.DB.prepare("UPDATE outbox SET status='claimed' WHERE status='queued' RETURNING id,kind,payload").all<{ id: number; kind: string; payload: string }>();
+  return results.map((r) => ({ id: r.id, kind: r.kind, payload: JSON.parse(r.payload) }));
+}
+
+export async function finishOutbox(env: Env, id: number, ok: boolean, note: string): Promise<void> {
+  await env.DB.prepare("UPDATE outbox SET status=?, note=? WHERE id=? AND status='claimed'").bind(ok ? 'done' : 'failed', note.slice(0, 200), id).run();
+}

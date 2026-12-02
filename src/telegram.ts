@@ -6,7 +6,12 @@ import { listFacts } from './memory/memory.ts';
 import { formatIST } from './lib/time.ts';
 import { stockCommand } from './stockky/commands.ts';
 import { fridayCommand } from './friday/commands.ts';
-import { startConnect, finishConnect, disconnect, isConnected } from './google/client.ts';
+import { startConnect, finishConnect, disconnect, isConnected, writeEnabled } from './google/client.ts';
+import { createPairCode, listDevices, revokeDevice } from './app/devices.ts';
+import { waAllow, waList } from './app/wa.ts';
+import { sendBackup } from './app/backup.ts';
+import { healthReport } from './app/health.ts';
+import { describeAuto, listAutomations } from './friday/automations.ts';
 
 type Markup = { inline_keyboard: { text: string; callback_data: string }[][] };
 
@@ -24,13 +29,23 @@ export async function sendMessage(env: Env, chatId: string, text: string, markup
   }
 }
 
+/** Sends a text file (used for backups). */
+export async function sendDocument(env: Env, chatId: string, filename: string, content: string, caption: string): Promise<void> {
+  const form = new FormData();
+  form.append('chat_id', chatId);
+  form.append('caption', caption.slice(0, 900));
+  form.append('document', new Blob([content], { type: 'application/json' }), filename);
+  const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: form });
+  if (!res.ok) throw new Error(`telegram sendDocument ${res.status}`);
+}
+
 async function sendPending(env: Env, chatId: string, p: PendingInfo): Promise<void> {
   await sendMessage(env, chatId, `Approval chahiye (10 min)\n\n${p.preview}`, {
     inline_keyboard: [[{ text: 'Approve', callback_data: `ap:${p.id}` }, { text: 'Reject', callback_data: `rj:${p.id}` }]],
   });
 }
 
-const HELP = `Main KIRA hoon. Phase 4 (FRIDAY) chalu hai.
+const HELP = `Main KIRA hoon. Phase 9 tak ka backend chalu hai (phone app alag).
 Seedha likho ya bolo: baat, reminder ("kal 4 baje yaad dilana"), note ("ye yaad rakho ...").
 /status - system haal
 /facts - jo yaad hai
@@ -45,6 +60,12 @@ Seedha likho ya bolo: baat, reminder ("kal 4 baje yaad dilana"), note ("ye yaad 
 /quiet 23:00 07:00 | /quiet off - chup ghante
 /reminders, /reminder_del <id>, /holiday, /brief_real on|off
 /connect_google - Gmail/Calendar/YouTube (sirf padhna) jodo
+/connect_google write - mail bhejna, event banana, comment reply (har kaam approval ke baad)
+/pair - phone app jodne ka code, /devices, /revoke <id>
+/wa allow|deny <naam>, /wa list - WhatsApp mein kinke message padhun
+/health - system ki sehat aur free quota
+/automations - apne-aap chalne wale kaam
+/backup - abhi backup file maango (har Sunday apne-aap)
 /disconnect_google - Google hatao
 KIRA STOP / KIRA START - sab automation band / chalu`;
 
@@ -83,18 +104,44 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
 
   if (text === '/start' || text === '/help') { await sendMessage(env, chatId, HELP); return; }
 
-  if (text === '/connect_google') {
+  if (text === '/connect_google' || text === '/connect_google write') {
     try {
-      const url = await startConnect(env);
-      await sendMessage(env, chatId, `Ye link 10 minute chalega. Browser mein kholo, apna Google account chuno aur Allow karo (sirf padhne ki permission):\n\n${url}`);
+      const write = text.endsWith('write');
+      const url = await startConnect(env, write);
+      await sendMessage(env, chatId, `Ye link 10 minute chalega. Browser mein kholo, apna Google account chuno aur Allow karo (${write ? 'padhne ke saath likhne ki permission, har kaam par approval lagega' : 'sirf padhne ki permission'}):\n\n${url}`);
     } catch (e) { await sendMessage(env, chatId, `Setup adhura hai: ${String(e).slice(0, 150)}`); }
     return;
   }
+  if (text === '/health') {
+    const h = await healthReport(env);
+    await sendMessage(env, chatId, [...h.lines, '', ...(h.problems.length ? h.problems.map((p) => `⚠ ${p}`) : ['Sab theek lag raha hai.'])].join('\n')); return;
+  }
+  if (text === '/automations') {
+    const l = await listAutomations(env);
+    await sendMessage(env, chatId, l.length ? l.map((a) => `#${a.id} ${describeAuto(a)}: ${a.task}`).join('\n') + '\n\nNayi banane ke liye bolo: "har Sunday 9 baje channel report bhejna".' : 'Koi automation nahi. Bolo: "har Sunday 9 baje channel ka haal bhejna".'); return;
+  }
+  if (text === '/pair') {
+    await sendMessage(env, chatId, `Phone app mein ye code daalo (10 minute, ek baar):\n\n${await createPairCode(env)}\n\nServer: ${env.PUBLIC_URL}`); return;
+  }
+  if (text === '/devices') {
+    const d = await listDevices(env);
+    await sendMessage(env, chatId, d.length ? d.map((x) => `${x.id} | ${x.name} | ${formatIST(x.created_at)}${x.revoked ? ' | HATAYA GAYA' : ''}`).join('\n') + '\n\nHatane ke liye: /revoke <id>' : 'Koi device juda nahi. /pair se jodo.'); return;
+  }
+  if (text.startsWith('/revoke')) {
+    await sendMessage(env, chatId, (await revokeDevice(env, text.split(/\s+/)[1] ?? '')) ? 'Device hata diya. Uska token ab kaam nahi karega.' : 'Is id ka koi active device nahi mila. /devices dekho.'); return;
+  }
+  if (text === '/wa' || text.startsWith('/wa ')) {
+    const [, sub, ...rest] = text.split(/\s+/);
+    if (sub === 'allow' || sub === 'deny') { const l = await waAllow(env, rest.join(' '), sub === 'allow'); await sendMessage(env, chatId, `WhatsApp allowed: ${l.join(', ') || '(koi nahi)'}`); }
+    else { const l = await waList(env); await sendMessage(env, chatId, `WhatsApp allowed: ${l.join(', ') || '(koi nahi)'}\nJodne ke liye: /wa allow <contact ka naam, jaisa WhatsApp mein dikhta hai>`); }
+    return;
+  }
+  if (text === '/backup') { await sendBackup(env, 'manual'); return; }
   if (text === '/disconnect_google') { await disconnect(env); await sendMessage(env, chatId, 'Google disconnect kar diya, tokens mita diye.'); return; }
 
   if (text === '/status') {
     const c = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM facts) AS facts, (SELECT COUNT(*) FROM reminders WHERE done=0) AS rem').first<{ facts: number; rem: number }>();
-    await sendMessage(env, chatId, `KIRA online\nGemini calls aaj: ${await getUsage(env, 'gemini')}/${env.AI_DAILY_CAP}\nGroq calls aaj: ${await getUsage(env, 'groq')}/${env.GROQ_DAILY_CAP}\nYaadein: ${c?.facts}\nPending reminders: ${c?.rem}\nGoogle: ${(await isConnected(env)) ? 'connected' : 'not connected'}\nTime: ${formatIST(new Date())}`);
+    await sendMessage(env, chatId, `KIRA online\nGemini calls aaj: ${await getUsage(env, 'gemini')}/${env.AI_DAILY_CAP}\nGroq calls aaj: ${await getUsage(env, 'groq')}/${env.GROQ_DAILY_CAP}\nYaadein: ${c?.facts}\nPending reminders: ${c?.rem}\nGoogle: ${(await isConnected(env)) ? ((await writeEnabled(env)) ? 'connected (likhne ki permission ke saath)' : 'connected (sirf padhna)') : 'not connected'}\nPhone devices: ${(await listDevices(env)).filter((d) => !d.revoked).length}\nTime: ${formatIST(new Date())}`);
     return;
   }
   if (text === '/facts') {

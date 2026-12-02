@@ -1,0 +1,30 @@
+import type { Tool } from './registry.ts';
+import { addAutomation, deleteAutomation, describeAuto, listAutomations, parseWhen } from '../friday/automations.ts';
+import { ToolRefusal } from './errors.ts';
+
+export const automationTools: Tool[] = [
+  {
+    name: 'automation_add', level: 'L2',
+    description: 'Schedule a recurring READ-ONLY task (a report or check KIRA does by itself and messages to Boss). when must be exactly "daily HH:MM" or "weekly <english weekday> HH:MM" in IST 24h, e.g. "weekly sunday 09:00". task: what to look up, e.g. "YouTube channel ka haal aur naye comments ka mood".',
+    schema: { when: { type: 'string', required: true, maxLen: 30 }, task: { type: 'string', required: true, maxLen: 300 } },
+    preview: async (_e, a) => {
+      const w = parseWhen(String(a.when));
+      if (!w) throw new ToolRefusal('Samay samajh nahi aaya. "daily 08:30" ya "weekly sunday 09:00" chahiye.');
+      return `Nayi automation\nKab: ${describeAuto(w)} (IST)\nKaam: ${a.task}\n\nYe sirf padhegi aur report bhejegi. Kuch bhejegi, badlegi ya approve nahi karegi.`;
+    },
+    run: async (env, a) => `Automation lag gayi (#${(await addAutomation(env, String(a.when), String(a.task))).id}).`,
+  },
+  {
+    name: 'automation_list', level: 'L0', description: 'List active automations with their ids.', schema: {},
+    run: async (env) => {
+      const l = await listAutomations(env);
+      return l.length ? l.map((a) => `#${a.id} ${describeAuto(a)}: ${a.task}`).join('\n') : 'Koi automation nahi hai.';
+    },
+  },
+  {
+    name: 'automation_delete', level: 'L2', description: 'Remove an automation by id (from automation_list).',
+    schema: { id: { type: 'number', required: true } },
+    preview: async (_e, a) => `Automation #${a.id} hatana`,
+    run: async (env, a) => ((await deleteAutomation(env, Number(a.id))) ? 'Hata di.' : 'Ye automation nahi mili.'),
+  },
+];

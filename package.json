@@ -1,6 +1,6 @@
 {
   "name": "kira",
-  "version": "2.0.1-phase4",
+  "version": "2.2.0-phase11",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,9 +10,12 @@
     "db:local": "wrangler d1 execute kira-db --local --file=./schema.sql",
     "db:remote": "wrangler d1 execute kira-db --remote --file=./schema.sql",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "smoke": "node scripts/smoke.mjs"
   },
-  "dependencies": { "hono": "^4.6.0" },
+  "dependencies": {
+    "hono": "^4.6.0"
+  },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",
     "typescript": "^5.6.0",

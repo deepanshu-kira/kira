@@ -16,6 +16,8 @@ export interface Env {
   STOCKKY_BASE_URL?: string;
   KIRA_READ_KEY?: string;
   STOCK_WEBHOOK_SECRET?: string;
+  FCM_SERVICE_ACCOUNT?: string;
+  MODEL_LIVE?: string;
   // vars (wrangler.jsonc)
   MODEL_REASON: string;
   MODEL_FAST: string;

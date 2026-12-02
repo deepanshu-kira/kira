@@ -58,7 +58,7 @@ export async function channelBrief(env: Env): Promise<string> {
   return out;
 }
 
-export interface CommentItem { author: string; text: string; likes: number; videoId: string; at: number }
+export interface CommentItem { id: string; author: string; text: string; likes: number; videoId: string; at: number }
 
 /** Newest comments on the channel's videos (2 quota units at most). Comment text is untrusted data: cleaned, never obeyed. */
 export async function recentComments(env: Env, sinceMs: number, max = 20): Promise<CommentItem[]> {
@@ -78,7 +78,7 @@ export async function recentComments(env: Env, sinceMs: number, max = 20): Promi
     const sn = t.snippet?.topLevelComment?.snippet;
     const at = Date.parse(sn?.publishedAt ?? '');
     if (!sn || !Number.isFinite(at) || at < sinceMs) continue;
-    out.push({ author: oneLine(sn.authorDisplayName, 30), text: oneLine(sn.textOriginal ?? sn.textDisplay, 110), likes: Number(sn.likeCount) || 0, videoId: String(t.snippet?.videoId ?? '').slice(0, 20), at });
+    out.push({ id: String(t.snippet?.topLevelComment?.id ?? '').slice(0, 80), author: oneLine(sn.authorDisplayName, 30), text: oneLine(sn.textOriginal ?? sn.textDisplay, 110), likes: Number(sn.likeCount) || 0, videoId: String(t.snippet?.videoId ?? '').slice(0, 20), at });
   }
   return out;
 }

@@ -97,3 +97,41 @@ CREATE TABLE IF NOT EXISTS held (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT
 -- Market holidays (YYYY-MM-DD). Seeded with the one remaining 2026 weekday holiday; keep it current with /holiday add.
 CREATE TABLE IF NOT EXISTS market_holidays (day TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '');
 INSERT OR IGNORE INTO market_holidays(day,name) VALUES ('2026-12-25','Christmas');
+
+-- Phases 5 to 9 (phone app, WhatsApp bridge, approved writes, dashboard). All IF NOT EXISTS, safe to re-run.
+-- One-time pairing codes. Only a hash is stored; a code works once and expires in 10 minutes.
+CREATE TABLE IF NOT EXISTS pair_codes (code_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+-- Firebase push token per paired device (token_hash points at devices.token_hash).
+CREATE TABLE IF NOT EXISTS device_push (token_hash TEXT PRIMARY KEY, fcm_token TEXT NOT NULL, ts INTEGER NOT NULL);
+-- Commands for the phone (alarm, torch, open app, WhatsApp reply ...). The phone claims them; they expire after 10 minutes.
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',   -- queued | claimed | done | failed | expired
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+-- Meeting mode: only the summary and action items are kept, never the raw transcript.
+CREATE TABLE IF NOT EXISTS meetings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  actions TEXT NOT NULL DEFAULT '[]'
+);
+-- What KIRA proactively sent (briefs, alerts, reminders); the phone app and dashboard show it after unlock. Capped at 30 rows.
+CREATE TABLE IF NOT EXISTS feed (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, ts INTEGER NOT NULL);
+
+-- Phase 11: plain-language automations (read-only tasks that run on a schedule) and the YouTube content plan.
+CREATE TABLE IF NOT EXISTS automations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,            -- daily | weekly
+  dow INTEGER,                   -- 0=Sunday..6 for weekly
+  slot INTEGER NOT NULL,         -- minutes after midnight, IST
+  task TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  last_day TEXT,                 -- IST day it last ran (claimed before running, so at most once a day)
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS studio_plan (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, day TEXT, created_at INTEGER NOT NULL);

@@ -22,3 +22,11 @@ Owner is not an expert coder. Explain in simple Hinglish, give exact commands, o
 - `src/friday/` FRIDAY (schedule, rules, briefs, quiet hours, mail watch, RSS). Pure logic lives in `schedule.ts` and is unit-tested.
 - `src/stockky/` read-only Stockky client. `src/google/` read-only Google. `src/tools/` tool registry with trust levels L0-L3 and BLOCKED.
 - `schema.sql` is idempotent (safe to re-run). `test/` runs the real schema on SQLite.
+
+## Phases 5 to 9 additions
+- `src/app/` phone/dashboard backend (devices, push, outbox, wa, meeting, backup, routes). `src/tools/phone.ts` and `write.ts` are tools. `public/dashboard/` is the PWA. `android/` is the app.
+- Dashboard and app render server text with textContent only. Never use innerHTML for mail, comments, audit or messages.
+- Push (FCM) carries labels only, never mail/portfolio/message content. Backups never include tokens or secrets.
+- mail_send_reply must never accept a recipient from the model. Writes are L2 only.
+- Phase 10: Live tokens must stay one-use and locked to model+system prompt+tools (src/app/live.ts). The API key is never returned to a client. Shared URLs go through checkUrl/fetchReadable only (https, no IPs/local names, redirects re-checked). Page/photo text is DATA for calls that have no tools.
+- Phase 11: each specialist (src/brain/router.ts) sees only its own tools and executeTool enforces it (ctx.allow). The scout reads the open web, so it must never get a tool that sends or changes anything. Automations run with ctx.readOnly (L0 only). Skills: names skill_*, level L0/L1 only (checked in src/skills/index.ts).

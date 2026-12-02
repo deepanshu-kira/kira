@@ -32,6 +32,8 @@ export function parseRss(xml: string, max = 5): NewsItem[] {
 const gnews = (q: string) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
 /** One query for the whole watchlist (one fetch, not one per stock). Symbols are validated upstream. */
 export const watchlistNewsUrl = (symbols: string[]) => gnews(`(${symbols.slice(0, 8).join(' OR ')}) stock NSE when:1d`);
+/** Free-text news search (last 3 days). Quotes and angle brackets are stripped. */
+export const queryNewsUrl = (q: string) => gnews(`${q.replace(/["<>]/g, ' ').slice(0, 80)} when:3d`);
 export const marketNewsUrl = () => gnews('Sensex Nifty Indian stock market when:1d');
 
 export async function fetchNews(url: string, max: number): Promise<NewsItem[]> {

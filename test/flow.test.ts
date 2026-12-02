@@ -203,6 +203,8 @@ test('quiet hours: briefs/alerts held then ONE digest after; reminders audible; 
     assert.equal(held!.n, 2);
 
     await env.DB.prepare('INSERT INTO reminders(text,due_at,created_at) VALUES(?,?,?)').bind('doodh lana', Date.now() - 1000, Date.now()).run();
+    // dispatch() uses the REAL clock: mark every job as already run today so a brief that happens to be due right now cannot leak into this test.
+    for (const j of ['morning', 'open', 'close', 'night', 'backup', 'housekeeping']) await env.DB.prepare("INSERT OR IGNORE INTO job_runs(job,day,ts,status) VALUES(?,?,?,'ok')").bind(j, istParts().day, Date.now()).run();
     await dispatch(env);
     const rem = f.sent.filter((s) => /Reminder, Boss: doodh lana/.test(s.text));
     assert.equal(rem.length, 1); assert.equal(rem[0].silent, false);

@@ -15,6 +15,7 @@
   "vars": {
     "MODEL_REASON": "gemini-3.8-flash",
     "MODEL_FAST": "gemini-3.5-flash-lite",
+    "MODEL_LIVE": "gemini-3.1-flash-live-preview",
     "GROQ_MODEL": "openai/gpt-oss-120b",
     "EMBED_MODEL": "@cf/baai/bge-m3",
     "EMBED_DIMS": "1024",

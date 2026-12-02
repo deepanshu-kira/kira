@@ -10,6 +10,7 @@ import { fmtGlobalCues, fmtKiraPortfolio, fmtPicks, fmtQuoteRow, parseQuotes, wa
 import { formatISTShort, istDayRange } from '../lib/time.ts';
 import { istParts } from './schedule.ts';
 import { holidayWarning } from './holidays.ts';
+import { healthReport } from '../app/health.ts';
 import { fmtNews, fetchNews, marketNewsUrl, watchlistNewsUrl, type NewsItem } from './rss.ts';
 import { describeQuiet, getQuiet } from './notify.ts';
 
@@ -158,7 +159,32 @@ export async function nightReview(env: Env, now = Date.now()): Promise<string> {
   parts.push(`⚙ System\nGemini calls ${gem}/${env.AI_DAILY_CAP} | Groq ${groq}/${env.GROQ_DAILY_CAP} | YouTube quota ${yt}/10000\nStockky: ${(await stockDown(env)) ? 'OFFLINE' : 'theek'} | pending approvals: ${pend?.n ?? 0}\n${await ruleLine(env, day)}\nQuiet hours: ${describeQuiet(await getQuiet(env))}`);
   const hw = await holidayWarning(env, day);
   if (hw) parts.push(hw);
+  const hp = (await healthReport(env, now)).problems;
+  if (hp.length) parts.push(`🩺 Dhyan dene wali baatein\n${hp.map((x) => `⚠ ${x}`).join('\n')}`);
   return parts.join('\n\n');
 }
 
-export const BRIEFS = { morning: morningBrief, open: openBrief, close: closeBrief, night: nightReview } as const;
+/** Sunday evening review. Plain counts from KIRA's own records, no AI call. */
+export async function weeklyReview(env: Env, now = Date.now()): Promise<string> {
+  const since = now - 7 * 86_400_000;
+  const sinceDay = istParts(since).day;
+  const n = async (sql: string, ...b: unknown[]) => (await env.DB.prepare(sql).bind(...b).first<{ n: number }>())?.n ?? 0;
+  const [approved, rejected, facts, done, meets, fires, autos, errs] = await Promise.all([
+    n("SELECT COUNT(*) n FROM audit WHERE status='approved-ok' AND ts>?", since), n("SELECT COUNT(*) n FROM audit WHERE status='rejected' AND ts>?", since),
+    n('SELECT COUNT(*) n FROM facts WHERE created_at>?', since), n('SELECT COUNT(*) n FROM reminders WHERE done=1 AND due_at>?', since),
+    n('SELECT COUNT(*) n FROM meetings WHERE ts>?', since), n('SELECT COUNT(*) n FROM rule_fires WHERE day>=?', sinceDay),
+    n("SELECT COUNT(*) n FROM audit WHERE tool='automation_run' AND status='ok' AND ts>?", since),
+    n("SELECT COUNT(*) n FROM audit WHERE status IN ('error','approved-error') AND ts>?", since),
+  ]);
+  const { results: use } = await env.DB.prepare('SELECT provider, SUM(calls) c FROM ai_usage WHERE day>=? GROUP BY provider').bind(sinceDay).all<{ provider: string; c: number }>();
+  const u = Object.fromEntries(use.map((r) => [r.provider, r.c]));
+  const hp = (await healthReport(env, now)).problems;
+  return [
+    `Hafte ka review, Boss | ${dateLabel(now)}`,
+    `✅ Approvals: ${approved} manzoor, ${rejected} naamanzoor\n🧠 Nayi yaadein: ${facts} | ⏰ Reminders poore: ${done} | 🎙 Meetings: ${meets}\n📈 Rule alerts: ${fires} | 🤖 Automations chali: ${autos}`,
+    `⚙ AI is hafte: Gemini ${u.gemini ?? 0}, Groq ${u.groq ?? 0}, Live sessions ${u.live_tokens ?? 0} | errors: ${errs}`,
+    hp.length ? `🩺 Dhyan dene wali baatein\n${hp.map((x) => `⚠ ${x}`).join('\n')}` : '🩺 Sab theek raha.',
+  ].join('\n\n');
+}
+
+export const BRIEFS = { morning: morningBrief, open: openBrief, close: closeBrief, night: nightReview, weekly: weeklyReview } as const;

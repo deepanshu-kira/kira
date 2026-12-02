@@ -5,6 +5,8 @@ import { flushHeld, isQuietNow, proactive } from './notify.ts';
 import { BRIEFS } from './briefs.ts';
 import { pollRules } from './rules.ts';
 import { mailWatch } from './mailwatch.ts';
+import { sendBackup } from '../app/backup.ts';
+import { runDueAutomation } from './autorun.ts';
 
 const SETTING_KEYS = [...JOBS.map((j) => `job_${j.name}`), 'job_mail', 'job_rules'];
 
@@ -32,6 +34,7 @@ async function runJob(env: Env, job: JobDef, day: string, now: number): Promise<
   if ((claim.meta.changes ?? 0) !== 1) return false;
   try {
     if (job.name === 'housekeeping') await housekeeping(env, day);
+    else if (job.name === 'backup') await sendBackup(env);
     else await proactive(env, `brief:${job.name}`, await BRIEFS[job.name](env, now), 'normal');
     await env.DB.prepare("UPDATE job_runs SET status='ok' WHERE job=? AND day=?").bind(job.name, day).run();
     await audit(env, `friday_${job.name}`, 'L0', 'ok');
@@ -71,5 +74,7 @@ export async function fridayTick(env: Env, now = Date.now()): Promise<string[]> 
     await mailWatch(env).catch((e) => console.error('mail watch failed', String(e).slice(0, 200)));
     ran.push('mail');
   }
+  // Mail ticks are the heaviest (several Google calls); an automation waits for the next tick. Never more than one per tick.
+  if (!isMailTick(p.min) && (await runDueAutomation(env, p).catch(() => false))) ran.push('automation');
   return ran;
 }

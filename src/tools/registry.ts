@@ -11,6 +11,13 @@ import { sget } from '../stockky/client.ts';
 import { stockError } from '../stockky/commands.ts';
 import { fmtAlerts, fmtPicks, fmtPositions, fmtQuotes, fmtWatchlist } from '../stockky/format.ts';
 import { isSymbol } from '../stockky/guard.ts';
+import { phoneTools } from './phone.ts';
+import { writeTools } from './write.ts';
+import { scoutTools } from './scout.ts';
+import { studioTools } from './studio.ts';
+import { automationTools } from './automation.ts';
+import { opsTools } from './ops.ts';
+import { skillTools } from '../skills/index.ts';
 import { activeRules, addRule, buildRule, deleteRule, ruleText } from '../friday/rules.ts';
 
 async function stk(fn: () => Promise<string>): Promise<string> {
@@ -187,13 +194,26 @@ const tools: Tool[] = [
     },
     run: async (env, a) => ((await deleteFact(env, Number(a.id))) ? 'Mita diya.' : 'Fact nahi mila.'),
   },
+  ...phoneTools,
+  ...writeTools,
+  ...scoutTools,
+  ...studioTools,
+  ...automationTools,
+  ...opsTools,
+  ...skillTools,
 ];
 
 export const getTool = (name: string): Tool | undefined => tools.find((t) => t.name === name);
 
 /** Tool list the model is allowed to see (per-agent filtering arrives in Phase 11). */
-export function toolCatalog(): string {
+export function toolCatalog(allow?: ReadonlySet<string>): string {
   return tools
+    .filter((t) => !allow || allow.has(t.name))
     .map((t) => `- ${t.name}(${Object.entries(t.schema).map(([k, v]) => `${k}:${v.type}${v.required ? '' : '?'}`).join(', ')}) [${t.level}] ${t.description}`)
     .join('\n');
+}
+
+/** Name, description and argument schema of every tool, for building Gemini Live function declarations. */
+export function toolSpecs(): Pick<Tool, 'name' | 'description' | 'schema'>[] {
+  return tools.map(({ name, description, schema }) => ({ name, description, schema }));
 }

@@ -4,12 +4,18 @@ import { decrypt, encrypt } from '../security/crypto.ts';
 import { randomId } from '../security/auth.ts';
 
 export class GoogleNotConnected extends Error {}
+export class GoogleNeedsWrite extends Error {}
 
-// Read-only scopes only. Sending/creating comes in Phase 8 with new scopes + approval.
+// Read-only scopes by default. Phase 8 adds write scopes ONLY when Boss runs /connect_google write; every write still needs approval (L2).
 export const SCOPES = [
   'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/youtube.readonly',
+];
+export const SCOPES_WRITE = [
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/youtube.force-ssl',
 ];
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
@@ -22,13 +28,13 @@ function need(env: Env): void {
 }
 
 /** One-time login link; state is single use and expires in 10 minutes. */
-export async function startConnect(env: Env): Promise<string> {
+export async function startConnect(env: Env, write = false): Promise<string> {
   need(env);
   const state = randomId(24);
-  await setSetting(env, 'g_state', `${state}:${Date.now() + 10 * 60_000}`);
+  await setSetting(env, 'g_state', `${state}:${Date.now() + 10 * 60_000}:${write ? 'w' : 'r'}`);
   const p = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID!, redirect_uri: redirectUri(env), response_type: 'code',
-    scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent', state,
+    scope: (write ? [...SCOPES, ...SCOPES_WRITE] : SCOPES).join(' '), access_type: 'offline', prompt: 'consent', state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
 }
@@ -54,13 +60,14 @@ export async function finishConnect(env: Env, code: string, state: string): Prom
   need(env);
   const saved = await getSetting(env, 'g_state');
   await setSetting(env, 'g_state', ''); // single use, even on failure
-  const [s, exp] = (saved ?? '').split(':');
+  const [s, exp, mode] = (saved ?? '').split(':');
   if (!s || s !== state || Number(exp) < Date.now()) return false;
   const data = await tokenCall(env, { code, grant_type: 'authorization_code', redirect_uri: redirectUri(env) });
   if (!data.refresh_token) throw new Error('no refresh_token returned (retry /connect_google)');
   await setSetting(env, 'g_refresh', await encrypt(env.TOKEN_ENC_KEY!, data.refresh_token));
   await saveAccess(env, data);
-  await audit(env, 'google_connect', 'L0', 'ok');
+  await setSetting(env, 'g_write', mode === 'w' ? '1' : '0');
+  await audit(env, 'google_connect', 'L0', mode === 'w' ? 'ok-write' : 'ok');
   return true;
 }
 
@@ -78,7 +85,7 @@ export async function disconnect(env: Env): Promise<void> {
       });
     } catch { /* best effort */ }
   }
-  for (const k of ['g_refresh', 'g_access', 'g_access_exp', 'g_state']) await setSetting(env, k, '');
+  for (const k of ['g_refresh', 'g_access', 'g_access_exp', 'g_state', 'g_write']) await setSetting(env, k, '');
   await audit(env, 'google_disconnect', 'L0', 'ok');
 }
 
@@ -108,6 +115,28 @@ export async function gget(env: Env, url: string): Promise<any> {
     const res = await fetch(url, { headers: { authorization: `Bearer ${await accessToken(env, attempt > 0)}` }, signal: AbortSignal.timeout(20000) });
     if (res.status === 401 && attempt === 0) continue;
     if (!res.ok) throw new Error(`google api ${res.status}: ${(await res.text()).slice(0, 150)}`);
+    return res.json();
+  }
+  throw new GoogleNotConnected();
+}
+
+export async function writeEnabled(env: Env): Promise<boolean> {
+  return (await getSetting(env, 'g_write')) === '1';
+}
+
+/** POST JSON to a Google API as the owner. Only ever called from L2 tools after Boss approved the exact content. */
+export async function gpost(env: Env, url: string, body: unknown): Promise<any> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(url, {
+      method: 'POST', headers: { authorization: `Bearer ${await accessToken(env, attempt > 0)}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
+    });
+    if (res.status === 401 && attempt === 0) continue;
+    if (!res.ok) {
+      const t = (await res.text()).slice(0, 200);
+      if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
+      throw new Error(`google api ${res.status}: ${t}`);
+    }
     return res.json();
   }
   throw new GoogleNotConnected();

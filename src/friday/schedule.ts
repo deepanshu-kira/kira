@@ -34,8 +34,8 @@ export function isMarketOpen(p: IstParts, holidays: ReadonlySet<string>): boolea
   return isTradingDay(p, holidays) && p.min >= MARKET_OPEN_MIN && p.min <= MARKET_CLOSE_MIN;
 }
 
-export interface JobDef { name: JobName; label: string; slot: number; tradingOnly: boolean; grace: number; hidden?: boolean }
-export type JobName = 'morning' | 'open' | 'close' | 'night' | 'housekeeping';
+export interface JobDef { name: JobName; label: string; slot: number; tradingOnly: boolean; grace: number; hidden?: boolean; dow?: number }
+export type JobName = 'morning' | 'open' | 'close' | 'night' | 'weekly' | 'housekeeping' | 'backup';
 
 /** Slots are IST. A job still runs up to `grace` minutes late (cron hiccup), never later, never twice. */
 export const JOBS: JobDef[] = [
@@ -43,9 +43,11 @@ export const JOBS: JobDef[] = [
   { name: 'open', label: 'Market khulne se pehle', slot: 9 * 60 + 10, tradingOnly: true, grace: 40 },
   { name: 'close', label: 'Market band hone ke baad', slot: 15 * 60 + 45, tradingOnly: true, grace: 40 },
   { name: 'night', label: 'Raat ka review', slot: 21 * 60 + 30, tradingOnly: false, grace: 60 },
+  { name: 'weekly', label: 'Hafte ka review', slot: 20 * 60, tradingOnly: false, grace: 120, dow: 0 }, // Sundays
+  { name: 'backup', label: 'Hafte ka backup', slot: 3 * 60 + 30, tradingOnly: false, grace: 120, dow: 0 }, // Sundays
   { name: 'housekeeping', label: 'safai', slot: 3 * 60, tradingOnly: false, grace: 120, hidden: true },
 ];
-export const BRIEF_NAMES = ['morning', 'open', 'close', 'night'] as const;
+export const BRIEF_NAMES = ['morning', 'open', 'close', 'night', 'weekly'] as const;
 
 /** Setting value -> effective slot. 'off' disables, 'HH:MM' overrides, anything else = default. */
 export function effectiveSlot(setting: string | null, def: number): number | null {
@@ -62,6 +64,7 @@ export function pickDueJob(
 ): { job: JobDef; slot: number } | null {
   for (const job of JOBS) {
     if (done.has(job.name)) continue;
+    if (job.dow !== undefined && job.dow !== p.dow) continue;
     if (job.tradingOnly && !isTradingDay(p, holidays)) continue;
     const slot = effectiveSlot(settings[`job_${job.name}`] ?? null, job.slot);
     if (slot === null) continue;

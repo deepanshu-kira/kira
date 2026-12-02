@@ -1,6 +1,7 @@
 import type { Env } from '../types.ts';
 import { getSetting } from '../db.ts';
 import { sendMessage } from '../telegram.ts';
+import { pushToDevices } from '../app/push.ts';
 import { inQuiet, istParts, parseHHMM, fmtHHMM } from './schedule.ts';
 
 /**
@@ -38,7 +39,28 @@ export async function proactive(env: Env, kind: string, text: string, urgency: U
     return 'held';
   }
   await sendMessage(env, String(env.OWNER_CHAT_ID), text, undefined, { silent: quiet && urgency === 'silent' });
+  await toApp(env, kind, text, quiet && urgency === 'silent');
   return 'sent';
+}
+
+/** Generic lock-screen text. Briefs, alerts and mail go to Google's FCM servers, so only a label travels, never the content. */
+export function pushLabel(kind: string, text: string): string {
+  if (kind === 'reminder') return text.replace(/^Reminder, Boss:\s*/, '').slice(0, 120);
+  if (kind.startsWith('brief:')) return 'Aapki brief taiyar hai. App kholkar dekhiye.';
+  if (kind === 'rules') return 'Ek alert rule fire hua.';
+  if (kind === 'mail') return 'Naya important mail aaya.';
+  return 'KIRA ka naya sandesh.';
+}
+
+/** Keeps a copy for the app/dashboard feed and sends a visible (label-only) push. Best effort, never throws. */
+async function toApp(env: Env, kind: string, text: string, quietSilent: boolean): Promise<void> {
+  try {
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO feed(kind,text,ts) VALUES(?,?,?)').bind(kind, text.slice(0, 1800), Date.now()),
+      env.DB.prepare('DELETE FROM feed WHERE id <= (SELECT MAX(id) - 30 FROM feed)'),
+    ]);
+    if (!quietSilent) await pushToDevices(env, { title: 'KIRA', body: pushLabel(kind, text), data: { type: 'feed' } });
+  } catch (e) { console.error('toApp failed', String(e).slice(0, 120)); }
 }
 
 const DIGEST_MAX = 3800; // under the 3,900-char Telegram chunk size, so a digest is always ONE message (a half-sent digest would be re-sent in full)
@@ -61,7 +83,9 @@ export async function flushHeld(env: Env): Promise<number> {
   if (await isQuietNow(env)) return 0;
   const { results } = await env.DB.prepare('SELECT id,kind,text FROM held ORDER BY id').all<{ id: number; kind: string; text: string }>();
   if (!results.length) return 0;
-  await sendMessage(env, String(env.OWNER_CHAT_ID), buildDigest(results));
+  const digest = buildDigest(results);
+  await sendMessage(env, String(env.OWNER_CHAT_ID), digest);
+  await toApp(env, 'digest', digest, false);
   await env.DB.prepare(`DELETE FROM held WHERE id <= ?`).bind(results[results.length - 1].id).run();
   return results.length;
 }

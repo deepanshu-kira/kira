@@ -3,16 +3,23 @@ import { audit, isStopped } from '../db.ts';
 import { validateArgs } from '../lib/validate.ts';
 import { randomId } from '../security/auth.ts';
 import { getTool } from './registry.ts';
+import { friendlyError } from './errors.ts';
+import { pushToDevices } from '../app/push.ts';
 
 export interface PendingInfo { id: string; preview: string }
 export interface ToolResult { ok: boolean; text: string; pending?: PendingInfo }
 
 const APPROVAL_TTL_MS = 10 * 60_000;
 
+/** Lock-screen policy (Phase 6): while the phone says it is locked, only these low-risk tools run. Mail, REAL portfolio and every L2 action wait for unlock. */
+export const LOCKED_OK = new Set(['get_time', 'set_reminder', 'list_reminders', 'stock_global_cues', 'save_note', 'phone_alarm', 'phone_timer', 'phone_torch']);
+/** locked: phone is locked. allow: only these tools may run (specialist agent). readOnly: unattended automation, L0 tools only. */
+export interface ToolCtx { locked?: boolean; allow?: ReadonlySet<string>; readOnly?: boolean }
+
 /** Names KIRA may never run, whatever the model asks for (money, auth, Stockky trading/admin). */
 const BLOCKED = /^(bank|upi|payment|pay_|otp|password|passwd|stockky_(arm|disarm|emergency|close|manual|order|approv|reject|risk|dhan|auth|notify|call))/i;
 
-export async function executeTool(env: Env, name: string, rawArgs: unknown, source: 'ai' | 'owner'): Promise<ToolResult> {
+export async function executeTool(env: Env, name: string, rawArgs: unknown, source: 'ai' | 'owner', ctx: ToolCtx = {}): Promise<ToolResult> {
   if (BLOCKED.test(name)) {
     await audit(env, name, 'BLOCKED', 'refused', `source=${source}`);
     return { ok: false, text: 'Ye kaam KIRA ke liye BLOCKED hai (paise/security).' };
@@ -24,6 +31,19 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
   }
   if (await isStopped(env)) return { ok: false, text: 'KIRA STOP mode on hai. "KIRA START" bhejo.' };
 
+  if (ctx.allow && !ctx.allow.has(name)) {
+    await audit(env, name, tool.level, 'wrong-agent', `source=${source}`);
+    return { ok: false, text: 'Ye tool is kaam ke liye allowed nahi hai.' };
+  }
+  if (ctx.readOnly && tool.level !== 'L0') {
+    await audit(env, name, tool.level, 'readonly', `source=${source}`);
+    return { ok: false, text: 'Automation sirf padhne wale kaam kar sakti hai.' };
+  }
+  if (ctx.locked && !LOCKED_OK.has(name)) {
+    await audit(env, name, tool.level, 'locked', `source=${source}`);
+    return { ok: false, text: 'Phone lock hai, Boss. Ye kaam unlock karne ke baad karungi.' };
+  }
+
   const v = validateArgs(tool.schema, rawArgs);
   if (!v.ok) {
     await audit(env, name, tool.level, 'invalid', v.error);
@@ -32,11 +52,18 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
 
   if (tool.level === 'L2') {
     const id = randomId(6);
-    const preview = tool.preview ? await tool.preview(env, v.value) : `${name} ${JSON.stringify(v.value)}`;
+    let preview: string;
+    try { preview = tool.preview ? await tool.preview(env, v.value) : `${name} ${JSON.stringify(v.value)}`; }
+    catch (e) {
+      const msg = friendlyError(e);
+      await audit(env, name, 'L2', 'refused', String(e));
+      return { ok: false, text: msg ?? 'Ye action taiyar nahi ho paya.' };
+    }
     const now = Date.now();
     await env.DB.prepare('INSERT INTO pending_actions(id,tool,args_json,preview,created_at,expires_at) VALUES(?,?,?,?,?,?)')
       .bind(id, name, JSON.stringify(v.value), preview.slice(0, 1500), now, now + APPROVAL_TTL_MS).run();
     await audit(env, name, 'L2', 'pending', `id=${id}`);
+    await pushToDevices(env, { title: 'KIRA: approval chahiye', body: preview.slice(0, 150), data: { type: 'approval', id } });
     return { ok: true, text: `Approval chahiye (10 min). Action id: ${id}`, pending: { id, preview } };
   }
 
@@ -46,7 +73,7 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
     return { ok: true, text };
   } catch (e) {
     await audit(env, name, tool.level, 'error', String(e));
-    return { ok: false, text: 'Tool chalte waqt error aaya.' };
+    return { ok: false, text: friendlyError(e) ?? 'Tool chalte waqt error aaya.' };
   }
 }
 
@@ -71,7 +98,7 @@ export async function approvePending(env: Env, id: string): Promise<string> {
   } catch (e) {
     await env.DB.prepare("UPDATE pending_actions SET status='failed' WHERE id=?").bind(id).run();
     await audit(env, row.tool, 'L2', 'approved-error', String(e));
-    return 'Action chalte waqt error aaya.';
+    return friendlyError(e) ?? 'Action chalte waqt error aaya.';
   }
 }
 

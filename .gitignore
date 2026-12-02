@@ -3,3 +3,12 @@ node_modules
 .dev.vars
 *.zip
 google-services.json
+
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/google-services.json
+*.jks
+*.keystore
+android/app/src/main/assets/*.ppn

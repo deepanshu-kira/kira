@@ -1,6 +1,6 @@
 # KIRA v2 — Phase 0 to 4 (Worker + AI + Memory + Telegram + Google read-only + Stockky read-only + FRIDAY)
 
-> Editor: **Antigravity IDE** (ya VS Code). Is folder mein `AGENTS.md` hai: Antigravity use project rules ki tarah padhta hai. Setup ke steps `docs/ANTIGRAVITY.md` mein.
+> Editor: **Antigravity IDE** (ya VS Code). Is folder mein `AGENTS.md` hai: Antigravity use project rules ki tarah padhta hai. Poora step-by-step setup `docs/SETUP_GUIDE.md` mein, Antigravity ka tareeka `docs/ANTIGRAVITY.md` mein.
 
 Status: **Phase 1 code ready.** Real Cloudflare/Telegram par abhi test hona baaki hai (neeche verify steps). Phase 2+ ke liye `docs/MASTER_PROMPT.md` dekho.
 
@@ -228,3 +228,124 @@ Pehle ruki hui cheezen ek lambe message mein jaati thin jo kai Telegram chunks m
 
 ## Reminders ki bharosemandi (Phase 4 fix)
 Pehle ek reminder ka Telegram send fail hota to us cron run mein baaki reminders aur FRIDAY (briefs, rules) rok jaate the. Ab har reminder alag try/catch mein hai: fail hua to wo pending rehta hai aur agle 5 minute mein dobara try hota hai, baaki chalte rehte hain. Ek run mein max 8 reminders jaate hain (baaki agle tick mein), taaki free plan ki 50 requests wali seema brief ke liye bachi rahe.
+
+
+---
+# Phase 5 se 9: phone app, WhatsApp, likhne wale kaam, dashboard, backup
+Worker (69 tests pass) + Android app ka source + dashboard. **Android app mere yahan build nahi hua, aur Worker ke naye HTTP routes (Hono) yahan chale nahi** (sandbox mein Hono install nahi tha). Unka logic modules mein test hua hai.
+
+## Naya kya hai
+- **Pairing (Phase 5):** Telegram `/pair` -> 8 akshar ka code (10 minute, ek baar). Phone ya dashboard mein daalo -> device token. 5 galat code par 10 minute ka lock. `/devices`, `/revoke <id>` se hatao.
+- **Phone app API `/app/*`:** chat, approvals, feed, mail, portfolio, phone commands, WhatsApp, meeting, dashboard data. Har route device token maangta hai (sirf `/app/pair` bina token ke).
+- **Push (FCM):** naya secret `FCM_SERVICE_ACCOUNT` (Firebase service-account JSON). Lock screen par sirf label jaata hai ("Naya important mail aaya"), asli text kabhi Google ke push server par nahi. Secret na ho to push band, baaki sab chalta hai.
+- **Phone tools:** alarm, timer, torch seedhe (L3). App kholna, dial, SMS, WhatsApp naya chat: approval ke baad, aur bhejne wala button aap khud dabate ho (L2).
+- **Lock screen (Phase 6):** phone khud batata hai ki wo locked hai. Tab sirf samay, reminders, alarm/timer/torch, public market cues chalte hain; mail, portfolio, approvals aur har L2 kaam unlock ke baad. (Ye phone ka dawa hai, server isse verify nahi kar sakta.)
+- **WhatsApp (Phase 7):** phone notification padhta hai, sirf `/wa allow <naam>` wale contacts ka. OTP/bank jaisa text kabhi bola nahi jaata aur AI ko nahi jaata. Lamba message AI se ek line mein. Reply: app ke WhatsApp panel se likho -> approval -> notification ke apne reply button se jaata hai. Groups nahi padhe jaate.
+- **Likhne wale kaam (Phase 8), sab approval ke baad:** `calendar_create` (invitation nahi jaata), `mail_send_reply` (receiver hamesha original sender, AI badal nahi sakta; code/bank wali mail ko reply nahi), `youtube_reply` (+ `youtube_comments` se id). Iske liye ek baar Telegram par `/connect_google write` bhejo.
+- **Dashboard (Phase 9):** `https://<tumhara-worker>/dashboard/`. Status, approvals, feed, mail, portfolio, memory (dekho/jodo/mitao), meetings, audit, devices, backup/restore. Install-able PWA.
+- **Meeting mode:** app mein Meeting button. Pehle sabko batane ka reminder, record ke dauran laal indicator. Awaaz save nahi hoti; text server par summary + action items banta hai aur text bhi save nahi hota.
+- **Backup:** har Sunday 03:30 par Telegram mein file (`/backup` se abhi). Isme secret, Google token, FCM kuch nahi. Restore dashboard se (sirf jo missing hai wo jodta hai, kuch delete nahi).
+
+## Jo abhi NAHI hai (seedhi baat)
+- **Wake word "Hey Kira" tab tak band hai jab tak aap apni keyword file + Picovoice AccessKey na do** (`docs/WAKEWORD.md`). Code taiyar hai par device par chala nahi. Tab tak Mic button, widget aur quick-settings tile se bolo.
+- Default digital assistant ban-na, boot par auto-start: nahi.
+- YouTube video **upload** nahi (Worker badi video file nahi sambhal sakta).
+- Gemini TTS toggle nahi; Android ki apni awaaz (hi-IN) hai.
+- Meeting mode Android ki speech recognition par chalta hai: beech beech mein shabd chhoot sakte hain; ise notes samjho, record nahi.
+- GitHub par backup nahi; Telegram file hai (usse GitHub private repo mein daal sakte ho).
+- Android versions (AGP 8.7.3, Kotlin 2.0.21, Firebase BoM 33.7.0, compileSdk 35) mere yaad se likhe hain, online check nahi kiye.
+
+## Naye secrets
+```bash
+npx wrangler secret put FCM_SERVICE_ACCOUNT   # poora service-account JSON (optional, push ke liye)
+npm run db:remote                             # naye tables: pair_codes, device_push, outbox, meetings, feed
+npx wrangler deploy
+```
+
+## Verify (Worker + dashboard)
+1. Telegram `/pair` -> code. `https://<worker>/dashboard/` kholo, code daalo -> Status dikhe.
+2. Telegram `/devices` mein "Dashboard" dikhe. Dashboard ke Devices tab se ya `/revoke <id>` se hatao -> dashboard ko dobara login maange.
+3. Memory tab: ek yaad jodo, Telegram `/facts` mein dikhe, dashboard se mita do.
+4. `/connect_google write` -> Allow. Telegram par bolo: "kal 5 baje Ram ke saath meeting calendar mein daalo" -> approval aaye -> Approve -> Calendar mein dikhe.
+5. `/backup` -> Telegram mein JSON file. Kholkar dekho: `g_refresh` ya token nahi hona chahiye.
+6. `npx wrangler tail` chalu rakhkar upar ke steps karo; koi error ho to mujhe bhejo.
+7. Android: `docs/ANDROID.md`.
+
+
+---
+# Phase 10: Live voice + EDITH (dekhna)
+Worker: 76 tests pass. **Android Live client mere yahan chala nahi** (na build, na phone par).
+
+## Kya bana
+- **Live voice:** app mein "Live" button. Phone seedha Gemini Live se baat karta hai, aap beech mein tok sakte ho. Worker sirf ek **ek-baar chalne wala chhota token** deta hai jo hamare model, instructions aur tool list se locked hai. API key phone par kabhi nahi jaati. Din mein max 20 sessions.
+- **Tools Worker se hi chalte hain:** Live model jo bhi tool maange wo `/app/live/tool` se jaata hai, to lock-screen niyam, approvals aur audit wahi rehte hain jo text mode mein hain. Likhne wale kaam ab bhi sirf "approval bheji hai" bante hain.
+- **EDITH:** (1) app mein "Photo/PDF" button, (2) Android ke Share menu se link, text, photo, screenshot ya PDF "KIRA" ko bhejo. Photo 1600 px tak chhoti hoti hai, PDF 4 MB tak. Jawab text mein aata hai; kuch save nahi hota, jab tak aap "Yaad rakho" na dabao.
+- **Links:** sirf https, IP/local naam/port wale nahi, redirect har baar dobara check. Page ka text summary ke liye "data" hai (us call mein koi tool nahi), isliye page mein chhupa hukm kuch nahi kar sakta.
+- OTP/card jaisa kuch photo mein ho to jawab mein masked aata hai.
+
+## Seedhi baat: jo nahi hai ya pakka nahi
+- **Live ka protocol Google ke reference se likha hai, device par pehli baar chalega.** Ephemeral token ka REST call docs se match kiya (`v1beta/auth_tokens`). Websocket ke `?access_token=` wale URL ka naam aur setup message ka exact roop mujhe pakka nahi pata. Pehle run mein dikkat aaye to `adb logcat` ka error bhejo.
+- **Model naam:** Google ke docs ke alag pages mein `gemini-3.1-flash-live-preview` aur `gemini-3.8-live` dono dikhe. `wrangler.jsonc` mein `MODEL_LIVE` hai (abhi 3.1 preview). Jo tumhare AI Studio mein chalta dikhe wo rakho.
+- Live mein Google Search nahi joda. **Live camera/video nahi bana**; sirf photo, screenshot, PDF.
+- Photo ke liye picker hai (gallery/files); seedha camera capture nahi.
+- Live voice sirf tab chalti hai jab app screen par ho (background mein mic nahi). Headphones lagao warna phone apni hi awaaz sun sakta hai.
+- Live ka free tier preview hai aur badal sakta hai; fallback ab bhi Mic button (phone ki apni speech) hai.
+
+## Deploy
+```bash
+npm install && npm test
+npx wrangler deploy        # naya secret nahi chahiye (GEMINI_API_KEY wahi)
+```
+App dobara build karo (OkHttp naya dependency hai).
+
+## Verify
+1. Telegram par STOP bhejo, phir app mein "Live" dabao -> "STOP mode" aana chahiye. START bhejo.
+2. "Live" dabao, headphones ke saath bolo "abhi kitne baje hain?" -> jawab awaaz mein, aur log mein text.
+3. Live mein bolo "5 minute ka timer lagao" -> timer chale. "Ram ko SMS bhejo ..." -> approval aaye, bina approve kiye kuch nahi jaaye.
+4. Gallery se screenshot Share -> KIRA -> sawaal poochho -> jawab aaye. Kisi article ka link share karo -> 5 line ka summary.
+5. `npx wrangler tail` chalu rakho; error mujhe bhejo.
+
+
+---
+# Phase 11: specialist agents, automations, studio, health, weekly review, skills
+Worker: 92 tests pass. Asli Gemini/Telegram/Google par chala nahi.
+
+## Kya bana
+- **Specialist agents:** Mail, Stock, Tube, Phone, Scout aur General. Har agent ko sirf apne tools dikhte hain, aur executor bhi bahar ka tool rok deta hai (defence in depth). Scout web padhta hai isliye uske paas kuch bhejne/badalne wala tool hai hi nahi.
+- **Router keyword se chalta hai, AI se nahi** (plan mein Flash-Lite likha tha). Isse routing par free quota kharch nahi hota. Galat agent chuna jaye to KIRA batati hai ki kaisa sawaal poochna hai. Hinglish ke asli messages par kitna sahi chunta hai, ye abhi parkha nahi.
+- **Automations (plain language):** "har Sunday 9 baje channel ka haal bhejna" bolo -> KIRA schedule ("weekly sunday 09:00") aur kaam samajhkar **approval** maangti hai. Ye automation **sirf padhne wale tools** chala sakti hai (readOnly): kuch bhej, badal ya approve nahi sakti, chahe padhi hui mail ya web page kuch bhi likhe. Max 10, ek tick mein ek, mail-check wale tick par nahi, 40 minute tak late chal sakti hai. `/automations` se dekho; hatana: bolo "automation 3 hata do".
+- **YouTube studio:** `studio_ideas`, `studio_script` (sirf draft), `studio_mood` (pichhle 3 din ke comments ka mood), content calendar (`studio_plan_add/list`, KIRA ke apne database mein, Google Calendar mein nahi). Thumbnail nahi (image model paid hai).
+- **Health + quota monitor:** `/health` aur dashboard ka Status tab. Dikhata hai: Google jura ya nahi, Gemini/Groq/Live/YouTube quota (80% par warning), fail hui jobs, pichhle 24 ghante ke errors, backup purana, push token, pending approvals. Ye sirf apna database padhta hai (koi network ping nahi, Stockky ko bhi nahi), aur raat ke review mein warnings jodta hai.
+- **Hafte ka review:** har Sunday 20:00 (`/brief weekly` se abhi). Approvals, nayi yaadein, reminders, meetings, rule alerts, automations, AI use, errors; seedhi ginti, koi AI call nahi.
+- **One-file skills:** `src/skills/` mein ek file = ek tool. Niyam start par check hote hain: naam `skill_` se, sirf L0/L1, duplicate nahi. Naya skill jodne ke baad redeploy chahiye (Workers chalte waqt naya code nahi load kar sakte). Dekho `docs/SKILLS.md`.
+- **Semantic memory** Phase 1 se Vectorize par chal rahi hai; isme is phase mein kuch naya nahi.
+
+## Jo nahi hai
+- Smart-home: abhi kuch nahi banaya. **Pehle mujhe batao ki tumhare ghar mein kaunse devices hain** (bulb, AC, TV, kis company ke), phir hi koi plan banaungi.
+- Skills ko runtime par bina deploy jodna, aur skills mein likhne wale (L2/L3) tool: jaan-bujhkar nahi.
+
+## Deploy
+```bash
+npm install && npm test
+npm run db:remote        # naye tables: automations, studio_plan
+npx wrangler deploy
+```
+
+## Verify
+1. `/health` -> lines aur warnings (Google jura nahi ho to wo bhi).
+2. Bolo: "har roz 8 baje aaj ka market haal batana" -> approval aaye -> Approve -> `/automations` mein dikhe. Agle 8:00 ke baad ek tick (5 minute) mein report aani chahiye.
+3. Bolo: "aaj ki khabar Nifty par" -> Scout jawab de. Bolo "6 baje alarm laga do" -> Phone agent.
+4. "channel ke liye 5 video ideas do SIP par" -> ideas; "content plan mein 2026-12-20 ko SIP video jodo".
+5. `/brief weekly` -> hafte ka review.
+6. `npx wrangler tail` chalu rakhkar sab karo; error mujhe bhejo.
+
+---
+# Deploy ke baad ek-command check (smoke test)
+Live Worker abhi purana page dikha raha tha ("Dashboard Phase 9 mein aayega"), yaani naya code deploy hona baaki hai.
+```bash
+npx wrangler deploy
+npm run smoke -- https://kira.deepanshu-kira.workers.dev            # bina login ke checks
+npm run smoke -- https://kira.deepanshu-kira.workers.dev <device-token>   # login wale checks bhi
+```
+Ye jaanchta hai: naya version chal raha hai (/health phase 11), bina token ke /app/state aur /app/export refuse, galat pairing code refuse, /telegram bina secret refuse, dashboard aur uska security header. Kuch badalta nahi, koi secret nahi bhejta. Ek galat pairing attempt lock ke 5 mein se 1 gina jaata hai.
+`FAIL` aaye to poora output mujhe bhejo. `WARN` ka matlab chhoti dikkat hai (jaise security header lag nahi raha).

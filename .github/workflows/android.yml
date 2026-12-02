@@ -11,6 +11,8 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
       # Optional push notifications: save your google-services.json, base64-encoded, as the repository secret GOOGLE_SERVICES_JSON_B64.

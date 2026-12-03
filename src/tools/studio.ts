@@ -23,6 +23,12 @@ export const studioTools: Tool[] = [
     run: (env, a) => write(env, `${STYLE} Write a script outline with: hook (first 10 seconds), sections with timings, and a call to action.`, `Length: ${Math.min(15, Math.max(1, Number(a.minutes) || 5))} minutes. Topic: ${a.topic}`, 1100),
   },
   {
+    name: 'studio_metadata', level: 'L1',
+    description: 'Draft a YouTube title (3 options), caption and tags for a video or Short, ready to give to youtube_upload. kind=video|short. Draft only: nothing is posted.',
+    schema: { topic: { type: 'string', required: true, maxLen: 200 }, kind: { type: 'string', maxLen: 6 }, language: { type: 'string', maxLen: 12 } },
+    run: (env, a) => write(env, `${STYLE} For a YouTube ${String(a.kind).toLowerCase() === 'short' ? 'Short (add #Shorts)' : 'video'} reply in exactly this layout: 3 TITLE options (max 70 chars each, no clickbait lies), then CAPTION (hook line, 2-3 lines, call to action, 3 hashtags), then TAGS (12 to 15 comma separated, under 450 characters total).`, `Topic: ${a.topic}. Language: ${a.language || 'Hinglish'}`, 700),
+  },
+  {
     name: 'studio_mood', level: 'L0', description: "Summarise the mood and common requests in the last 3 days of comments on Boss's channel.", schema: {},
     run: async (env) => {
       const c = await recentComments(env, Date.now() - 3 * 86_400_000, 30);

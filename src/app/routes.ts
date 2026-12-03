@@ -12,6 +12,7 @@ import { addFact, deleteFact, listFacts } from '../memory/memory.ts';
 import { unreadMails } from '../google/gmail.ts';
 import { friendlyError } from '../tools/errors.ts';
 import { mintLiveToken, liveTool } from './live.ts';
+import { synthesize } from './tts.ts';
 import { healthReport } from './health.ts';
 import { askAboutMedia } from '../ai/vision.ts';
 import { summarizeShared } from '../ai/share.ts';
@@ -20,11 +21,19 @@ import { stockCommand } from '../stockky/commands.ts';
 import { getQuiet, describeQuiet } from '../friday/notify.ts';
 import { isConnected, writeEnabled } from '../google/client.ts';
 import { formatIST } from '../lib/time.ts';
+import { lifeSnapshot } from '../life/digest.ts';
+import { addExpense, addExpenseSplit, addTask, completeTask, deleteExpense, deleteJournal, deleteLedger, deletePersonId, deleteTask, logHabit } from '../life/store.ts';
+import { parseAmount, validDay } from '../life/logic.ts';
+import { expensesCsv, addDated, addNote, deleteDated, deleteNote, editDated, editNote, findNotes, pinNote, pomoStart, pomoStop } from '../life/extras.ts';
+import { quickEntry } from '../life/quick.ts';
+import { readBill, holdBill, billSummary } from '../ai/bill.ts';
+import { ToolRefusal } from '../tools/errors.ts';
 
 type Vars = { Bindings: Env; Variables: { dev: string } };
 export const appRoutes = new Hono<Vars>();
 
 const LOCKED_MSG = 'Phone lock hai. Unlock karke dobara try karo.';
+const AI_DOWN = 'AI abhi available nahi hai, thodi der baad try karo.';
 const json = async (c: any): Promise<any> => (await c.req.json().catch(() => null)) ?? {};
 
 // Pairing is the only route without a device token. It is rate-limited inside redeemPairCode (5 wrong codes lock it for 10 minutes).
@@ -59,7 +68,7 @@ appRoutes.post('/chat', async (c) => {
   if (await isStopped(c.env)) return c.json({ say: 'STOP mode on hai. Telegram par "KIRA START" bhejo.', pending: [] });
   try {
     const r = await handleText(c.env, 'app', text, { locked: !!b.locked });
-    return c.json({ say: r.text, pending: r.pending });
+    return c.json({ say: r.text, spoken: r.spoken, pending: r.pending });
   } catch (e) {
     console.error('app chat failed', String(e).slice(0, 200));
     return c.json({ say: 'Boss, andar kuch gadbad ho gayi.', pending: [] }, 500);
@@ -92,6 +101,76 @@ appRoutes.get('/feed', async (c) => {
   return c.json({ items: results });
 });
 
+// Phase 13: read-only picture of tasks, habits, spending, birthdays, goals. Personal data, so never while locked.
+// Dashboard quick-add. Same rules as the chat tools: only plain adds, never deletes. Locked phone: only quick capture (task, habit, expense).
+const lifeWrite = async (c: any, needsUnlocked: boolean, fn: (b: any) => Promise<string>) => {
+  const b = await json(c);
+  if (needsUnlocked && b.locked) return c.json({ error: LOCKED_MSG }, 403);
+  try { return c.json({ say: await fn(b) }); }
+  catch (e) { if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400); throw e; }
+};
+appRoutes.post('/life/task', (c) => lifeWrite(c, false, (b) => addTask(c.env, { title: b.title, due: b.due || undefined, prio: b.prio || undefined, tag: b.tag || undefined })));
+appRoutes.post('/life/task/:id/done', (c) => lifeWrite(c, true, () => completeTask(c.env, Number(c.req.param('id')))));
+// Owner taps + confirm() in the dashboard. Only these kinds, only while unlocked. (Through chat/voice every delete still needs approval.)
+appRoutes.post('/life/task/:id/delete', (c) => lifeWrite(c, true, () => deleteTask(c.env, Number(c.req.param('id')))));
+appRoutes.post('/life/note/:id/delete', (c) => lifeWrite(c, true, () => deleteNote(c.env, Number(c.req.param('id')))));
+appRoutes.post('/life/before/:id/delete', (c) => lifeWrite(c, true, () => deleteDated(c.env, Number(c.req.param('id')))));
+appRoutes.post('/life/expense/:id/delete', (c) => lifeWrite(c, true, () => deleteExpense(c.env, Number(c.req.param('id')))));
+appRoutes.post('/life/journal/:id/delete', (c) => lifeWrite(c, true, () => deleteJournal(c.env, Number(c.req.param('id')))));
+appRoutes.post('/life/ledger/:id/delete', (c) => lifeWrite(c, true, () => deleteLedger(c.env, Number(c.req.param('id')))));
+appRoutes.post('/life/person/:id/delete', (c) => lifeWrite(c, true, () => deletePersonId(c.env, Number(c.req.param('id')))));
+appRoutes.post('/life/note/:id/pin', (c) => lifeWrite(c, true, (b) => pinNote(c.env, Number(c.req.param('id')), b.on !== false)));
+appRoutes.post('/life/note/:id/edit', (c) => lifeWrite(c, true, (b) => editNote(c.env, Number(c.req.param('id')), { text: b.text, kind: b.kind || undefined, tags: b.tags || undefined })));
+appRoutes.post('/life/habit', (c) => lifeWrite(c, false, (b) => logHabit(c.env, b.name)));
+appRoutes.post('/life/expense', (c) => lifeWrite(c, false, (b) => addExpense(c.env, { amount: parseAmount(String(b.amount ?? '')) ?? b.amount, category: b.category || undefined, note: b.note || undefined, day: b.day || undefined })));
+// A bill with several lines: each line is saved as its own expense (the bill photo draft's "Alag-alag save").
+appRoutes.post('/life/expense/split', (c) => lifeWrite(c, false, (b) => addExpenseSplit(c.env, { items: Array.isArray(b.items) ? b.items.map((x: any) => ({ ...x, amount: parseAmount(String(x?.amount ?? '')) ?? x?.amount })) : b.items, day: b.day || undefined, shop: b.shop || undefined })));
+// Phase 15. Quick capture (say, note) also works on a locked phone; everything else needs an unlocked one.
+appRoutes.post('/life/say', (c) => lifeWrite(c, false, (b) => quickEntry(c.env, String(b.text ?? '').slice(0, 300), { locked: !!b.locked })));
+appRoutes.post('/life/note', (c) => lifeWrite(c, false, (b) => addNote(c.env, { text: b.text, kind: b.kind || undefined, tags: b.tags || undefined })));
+appRoutes.get('/life/notes', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  try { return c.json({ items: (await findNotes(c.env, { query: c.req.query('q'), tag: c.req.query('tag'), kind: c.req.query('kind'), limit: 20 })).map((n) => ({ id: n.id, kind: n.kind, text: n.text, tags: n.tags.trim(), pinned: !!n.pinned })) }); }
+  catch (e) { if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400); throw e; }
+});
+// The dashboard form (date + time + repeat) -> the same "offsets + when-words" text the Telegram command uses.
+const datedSpec = (b: any): string => {
+  const date = String(b.date ?? ''), time = String(b.time ?? ''), rep = String(b.repeat ?? 'once');
+  if (!validDay(date)) throw new ToolRefusal('Tareekh chuno.');
+  const when = rep === 'monthly' ? `monthly ${Number(date.slice(8, 10))} ${time}` : rep === 'yearly' ? `yearly ${date.slice(8, 10)}/${date.slice(5, 7)} ${time}` : `${date} ${time}`;
+  return `${String(b.offsets ?? '')} ${when}`;
+};
+appRoutes.post('/life/before', (c) => lifeWrite(c, true, (b) => addDated(c.env, b.text, datedSpec(b))));
+appRoutes.post('/life/before/:id/edit', (c) => lifeWrite(c, true, (b) => editDated(c.env, Number(c.req.param('id')), { text: b.text || undefined, spec: b.date ? datedSpec(b) : undefined })));
+appRoutes.post('/life/pomo', (c) => lifeWrite(c, true, (b) => pomoStart(c.env, { minutes: b.minutes || undefined, rounds: b.rounds || undefined, label: b.label || undefined })));
+appRoutes.post('/life/pomo/stop', (c) => lifeWrite(c, true, () => pomoStop(c.env)));
+// Bill photo -> a DRAFT only (nothing is saved until Boss taps Save, which calls /life/expense). The dashboard crops the photo before sending;
+// `ack` makes anyone calling this route say that no card/bank number is visible in what is sent.
+appRoutes.post('/life/bill', async (c) => {
+  const b = await json(c);
+  if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+  if (b.ack !== true) return c.json({ error: 'Pehle confirm karo ki photo mein card/bank number nahi dikh raha (crop kar do).' }, 400);
+  if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+  try {
+    const draft = await readBill(c.env, { mime: String(b.mime ?? ''), b64: String(b.data ?? '') });
+    // hold:true (the phone app, for Live voice): keep the draft 15 minutes so Boss can say "save karo". Still nothing is saved here.
+    if (b.hold === true) { await holdBill(c.env, draft); return c.json({ draft, say: `${billSummary(draft)} Live voice mein bolo: "bill save karo".` }); }
+    return c.json({ draft });
+  }
+  catch (e) { return c.json({ error: e instanceof AIUnavailable ? AI_DOWN : (friendlyError(e) ?? 'Ye bill nahi padh payi.') }, e instanceof ToolRefusal ? 400 : 422); }
+});
+appRoutes.get('/life/expenses.csv', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  try {
+    const x = await expensesCsv(c.env, c.req.query('range') || 'month');
+    return c.body(x.csv, 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${x.name}"`, 'cache-control': 'no-store' });
+  } catch (e) { if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400); throw e; }
+});
+appRoutes.get('/life', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  return c.json(await lifeSnapshot(c.env));
+});
+
 appRoutes.get('/mail', async (c) => {
   if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
   try {
@@ -104,6 +183,13 @@ appRoutes.get('/mail', async (c) => {
 appRoutes.get('/portfolio', async (c) => {
   if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
   return c.json({ text: (await stockCommand(c.env, '/portfolio')) ?? 'Portfolio nahi mila.' });
+});
+
+// Natural female voice. 204 = use the device's own voice instead (no key, daily cap reached, or error).
+appRoutes.post('/tts', async (c) => {
+  const b = await json(c);
+  const r = await synthesize(c.env, String(b.text ?? '').slice(0, 1500));
+  return r ? c.json(r) : c.body(null, 204);
 });
 
 appRoutes.post('/stop', async (c) => {
@@ -120,6 +206,15 @@ appRoutes.post('/wa/incoming', async (c) => {
 appRoutes.post('/wa/draft', async (c) => {
   const b = await json(c);
   const r = await executeTool(c.env, 'wa_reply', { contact: b.contact, text: b.text, key: b.key }, 'owner', { locked: !!b.locked });
+  return c.json({ say: r.text, pending: r.pending ? [r.pending] : [] });
+});
+
+// ---- YouTube upload from the phone: the app sends title/caption/tags + file size; Boss approves the exact text, then the phone uploads the file itself
+appRoutes.post('/yt/draft', async (c) => {
+  const b = await json(c);
+  const r = await executeTool(c.env, 'youtube_upload', {
+    title: b.title, description: b.description, tags: b.tags, kind: b.kind, privacy: b.privacy, size: b.size, mime: b.mime, ref: b.ref,
+  }, 'owner', { locked: !!b.locked });
   return c.json({ say: r.text, pending: r.pending ? [r.pending] : [] });
 });
 
@@ -175,7 +270,6 @@ appRoutes.post('/live/tool', async (c) => {
   const b = await json(c);
   return c.json(await liveTool(c.env, String(b.name ?? ''), b.args, !!b.locked));
 });
-const AI_DOWN = 'AI abhi available nahi hai, thodi der baad try karo.';
 appRoutes.post('/vision', async (c) => {
   const b = await json(c);
   if (b.locked) return c.json({ error: LOCKED_MSG }, 403);

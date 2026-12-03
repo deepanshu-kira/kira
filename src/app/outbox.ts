@@ -13,11 +13,11 @@ export async function enqueue(env: Env, kind: string, payload: Record<string, un
 /** The phone claims everything queued (each row is handed out once). Rows older than 10 minutes are expired instead. */
 export async function claimOutbox(env: Env): Promise<{ id: number; kind: string; payload: unknown }[]> {
   const now = Date.now();
-  await env.DB.prepare("UPDATE outbox SET status='expired' WHERE status='queued' AND created_at<=?").bind(now - TTL_MS).run();
+  await env.DB.prepare("UPDATE outbox SET status='expired', payload=CASE WHEN payload LIKE '%yt_upload%' THEN '{\"action\":\"yt_upload\"}' ELSE payload END WHERE status='queued' AND created_at<=?").bind(now - TTL_MS).run();
   const { results } = await env.DB.prepare("UPDATE outbox SET status='claimed' WHERE status='queued' RETURNING id,kind,payload").all<{ id: number; kind: string; payload: string }>();
   return results.map((r) => ({ id: r.id, kind: r.kind, payload: JSON.parse(r.payload) }));
 }
 
 export async function finishOutbox(env: Env, id: number, ok: boolean, note: string): Promise<void> {
-  await env.DB.prepare("UPDATE outbox SET status=?, note=? WHERE id=? AND status='claimed'").bind(ok ? 'done' : 'failed', note.slice(0, 200), id).run();
+  await env.DB.prepare("UPDATE outbox SET status=?, note=?, payload=CASE WHEN payload LIKE '%yt_upload%' THEN '{\"action\":\"yt_upload\"}' ELSE payload END WHERE id=? AND status='claimed'").bind(ok ? 'done' : 'failed', note.slice(0, 200), id).run();
 }

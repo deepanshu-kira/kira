@@ -82,7 +82,7 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
         ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(w: WebSocket, response: Response) {
                 val setup = JSONObject().put("model", "models/$model")
-                    .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")))
+                    .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")).put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede")))))
                     .put("sessionResumption", JSONObject().apply { handle?.let { put("handle", it) } })
                     .put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject())
                 w.send(JSONObject().put("setup", setup).toString())

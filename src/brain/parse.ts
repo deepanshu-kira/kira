@@ -1,5 +1,6 @@
 export interface ModelOut {
   say: string;
+  spoken: string;
   tool: { name: string; args: Record<string, unknown> } | null;
   remember: string[];
 }
@@ -15,10 +16,11 @@ export function parseModelJson(raw: string): ModelOut {
       : null;
     return {
       say: typeof o.say === 'string' ? o.say : '',
+      spoken: typeof o.spoken === 'string' ? o.spoken.slice(0, 1500) : '',
       tool,
       remember: Array.isArray(o.remember) ? o.remember.filter((x: unknown): x is string => typeof x === 'string').slice(0, 3) : [],
     };
   } catch {
-    return { say: raw.trim().slice(0, 1500), tool: null, remember: [] };
+    return { say: raw.trim().slice(0, 1500), spoken: '', tool: null, remember: [] };
   }
 }

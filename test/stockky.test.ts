@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { isAllowedPath } from '../src/stockky/guard.ts';
 import { signHmac, verifyHmac } from '../src/security/hmac.ts';
-import { fmtAge, fmtQuotes, fmtKiraPortfolio, fmtPicks, fmtWatchlist, parseQuotes } from '../src/stockky/format.ts';
+import { fmtAge, fmtQuotes, fmtKiraPortfolio, fmtPositions, fmtPicks, fmtWatchlist, parseQuotes } from '../src/stockky/format.ts';
 
 const P = '/api/kira';
 
@@ -47,4 +47,18 @@ test('parseQuotes: own change %, else derived from previous close, else null (ne
   } });
   const by = Object.fromEntries(rows.map((r) => [r.symbol, r.chgPct]));
   assert.deepEqual(by, { A: -2.5, B: -3, C: null, D: null, E: -2.5 });
+});
+
+test('Stockky shapes: /kira/portfolio, DEMO positions list, and the /realtrade/kira prefix', () => {
+  const real = fmtKiraPortfolio({ as_of: new Date().toISOString(), price_missing: 1, total_pnl: null,
+    positions: [{ symbol: 'TCS', qty: 3, avg_price: 100, ltp: null, pnl: null }] });
+  assert.match(real, /TCS \| qty 3 \| avg 100 \| ltp \? \| pnl \?/);
+  assert.match(real, /Total PnL: \?/);
+  assert.match(real, /live bhav nahi mila/);
+  const demo = fmtPositions([{ symbol: 'INFY', qty_open: 4, avg_entry_price: 1500, current_price: 1510, unrealized_pnl: 40 }], 'DEMO');
+  assert.match(demo, /qty 4 \| avg 1,500 \| ltp 1,510 \| pnl 40/);
+  const R = '/realtrade/kira';
+  assert.equal(isAllowedPath(`${R}/portfolio`, R), true);
+  assert.equal(isAllowedPath(`${R}/close-all`, R), false);
+  assert.equal(isAllowedPath('/realtrade/positions/REAL', R), false);
 });

@@ -8,7 +8,7 @@ export class StockkyHttp extends Error { status: number; constructor(s: number) 
 /** Read-only GET. `kira:true` sends the separate KIRA_READ_KEY (never an admin token). */
 export async function sget(env: Env, pathAndQuery: string, opts: { kira?: boolean } = {}): Promise<any> {
   if (!env.STOCKKY_BASE_URL) throw new StockkyNotConfigured();
-  if (!isAllowedPath(pathAndQuery, env.STOCKKY_KIRA_PREFIX || '/api/kira')) throw new Error('path not allowed by KIRA guard');
+  if (!isAllowedPath(pathAndQuery, env.STOCKKY_KIRA_PREFIX || '/realtrade/kira')) throw new Error('path not allowed by KIRA guard');
   if (opts.kira && !env.KIRA_READ_KEY) throw new StockkyNotConfigured();
   let res: Response;
   try {
@@ -25,7 +25,7 @@ export async function sget(env: Env, pathAndQuery: string, opts: { kira?: boolea
 
 /** Liveness: /kira/health when the key exists, else the open watchlist route (known to exist). */
 export async function healthCheck(env: Env): Promise<{ ok: boolean; via: string }> {
-  const prefix = env.STOCKKY_KIRA_PREFIX || '/api/kira';
+  const prefix = env.STOCKKY_KIRA_PREFIX || '/realtrade/kira';
   try {
     if (env.KIRA_READ_KEY) { await sget(env, `${prefix}/health`, { kira: true }); return { ok: true, via: 'kira/health' }; }
     await sget(env, '/api/watchlist'); return { ok: true, via: 'watchlist' };

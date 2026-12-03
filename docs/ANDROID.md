@@ -16,7 +16,8 @@ Push na ho to bhi app chalta hai: khulte hi approvals aur phone commands khud fe
 1. App kholo, mic aur notification permission do.
 2. Telegram `/pair` -> code. App ki pair screen mein server URL (default tumhara workers.dev) aur code.
 3. "Mic" dabao aur bolo. Lamba dabao = bhasha hi-IN / en-IN badle.
-4. WhatsApp: Settings -> Notification access mein KIRA ON; Telegram `/wa allow <naam>`.
+4. WhatsApp: app mein Settings > "WhatsApp: jaanch aur setup" kholo, wahan se Notification access ON karo; Telegram `/wa allow <naam>`. Android 13+ par switch grey ho to App info > teen dot > "Allow restricted settings". Battery wale button se KIRA ko "Unrestricted" karo.
+4b. YouTube: **YouTube** chip se video upload (pehle Telegram `/connect_google write`). Camera chip: Android 10+ par.
 5. Widget: home screen par widget jodo. Tile: quick settings edit mein KIRA tile.
 
 ## Android ki seemaayen

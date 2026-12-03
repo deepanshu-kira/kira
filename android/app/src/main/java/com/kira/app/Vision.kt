@@ -44,6 +44,15 @@ object Vision {
         done(r.json?.optString("answer").orEmpty().ifEmpty { r.say.ifEmpty { "Network ya server ka masla hai." } })
     }
 
+    /** Bill photo for Live voice: the Worker reads it and holds a DRAFT for 15 minutes; Boss then says "bill save karo" in Live voice. Nothing is saved here. */
+    fun bill(ctx: Context, uri: Uri, locked: Boolean, done: (String) -> Unit) = bg {
+        if (locked) { done("Phone lock hai. Unlock karke bill bhejo."); return@bg }
+        val f = read(ctx, uri)
+        if (f == null || f.first == "application/pdf") { done("Bill ki photo (jpeg/png) chahiye."); return@bg }
+        val r = Api.call(ctx, "POST", "/life/bill", JSONObject().put("mime", f.first).put("data", f.second).put("ack", true).put("hold", true))
+        done(r.json?.optString("say").orEmpty().ifEmpty { r.json?.optString("error").orEmpty().ifEmpty { "Network ya server ka masla hai." } })
+    }
+
     fun share(ctx: Context, text: String, locked: Boolean, done: (String) -> Unit) = bg {
         val isUrl = Regex("^https://\\S+$").matches(text.trim())
         val body = JSONObject().put("locked", locked).put(if (isUrl) "url" else "text", text.trim())

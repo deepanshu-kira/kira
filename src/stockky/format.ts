@@ -102,7 +102,7 @@ export function fmtPositions(d: any, label: string): string {
   const p = arr(d, 'positions', 'rows', 'items');
   if (!p.length) return `${label}: koi khuli position nahi.`;
   return `${label}\n` + p.slice(0, 20).map((x) =>
-    `${clean(pick(x, 'symbol', 'ticker'), 20)} | qty ${num(pick(x, 'qty', 'quantity'))} | avg ${num(pick(x, 'avg_price', 'entry_price', 'entry'))} | ltp ${num(pick(x, 'ltp', 'current_price', 'price'))} | pnl ${num(pick(x, 'pnl', 'unrealized_pnl'))}`).join('\n');
+    `${clean(pick(x, 'symbol', 'ticker'), 20)} | qty ${num(pick(x, 'qty', 'quantity', 'qty_open'))} | avg ${num(pick(x, 'avg_price', 'avg_entry_price', 'entry_price', 'entry'))} | ltp ${num(pick(x, 'ltp', 'current_price', 'price'))} | pnl ${num(pick(x, 'pnl', 'unrealized_pnl'))}`).join('\n');
 }
 
 /** REAL portfolio from /kira/portfolio. Template only, never passed to a model. */
@@ -112,5 +112,6 @@ export function fmtKiraPortfolio(d: any): string {
   const head = `REAL portfolio (Stockky) | as_of: ${Number.isFinite(asOfMs) ? formatISTShort(asOfMs) : 'pata nahi'}`;
   const body = fmtPositions(d, '').trim();
   const total = d?.total_pnl !== undefined ? `\nTotal PnL: ${num(d.total_pnl)}` : '';
-  return `${head}\n${body}${total}${stale}`;
+  const missing = Number(d?.price_missing) > 0 ? `\n${num(d.price_missing)} position ka live bhav nahi mila (?), isliye total bhi ?.` : '';
+  return `${head}\n${body}${total}${missing}${stale}`;
 }

@@ -135,3 +135,76 @@ CREATE TABLE IF NOT EXISTS automations (
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS studio_plan (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, day TEXT, created_at INTEGER NOT NULL);
+
+-- Phase 13: Personal OS (tasks, habits, journal, money log, people, lists, bookmarks, goals, metrics, repeating reminders, flashcards).
+-- All IF NOT EXISTS, safe to re-run. Everything here is Boss's own data; nothing here can send or change anything outside KIRA.
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  due_day TEXT,                              -- YYYY-MM-DD (IST) or NULL
+  prio INTEGER NOT NULL DEFAULT 2,           -- 1 high, 2 normal, 3 low
+  tag TEXT NOT NULL DEFAULT '',
+  done INTEGER NOT NULL DEFAULT 0,
+  done_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_open ON tasks(done, due_day);
+CREATE TABLE IF NOT EXISTS habits (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS habit_logs (habit_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (habit_id, day));
+CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, text TEXT NOT NULL, mood INTEGER, ts INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_journal_day ON journal(day);
+CREATE TABLE IF NOT EXISTS expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, amount REAL NOT NULL, category TEXT NOT NULL DEFAULT 'other', note TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_expenses_day ON expenses(day);
+-- Udhaar: amount > 0 means the person owes Boss, amount < 0 means Boss owes the person.
+CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT NOT NULL, amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '', settled INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, relation TEXT NOT NULL DEFAULT '', bday TEXT, byear INTEGER, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS list_items (id INTEGER PRIMARY KEY AUTOINCREMENT, lname TEXT NOT NULL, item TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_list_items ON list_items(lname);
+CREATE TABLE IF NOT EXISTS bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS goals (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, target REAL NOT NULL, progress REAL NOT NULL DEFAULT 0, unit TEXT NOT NULL DEFAULT '', due_day TEXT, done INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS metrics (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, value REAL NOT NULL, unit TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, ts INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_metrics_name ON metrics(name, day);
+-- Repeating reminders. Once a day the 5-minute cron copies a due one into `reminders` (which then rings exactly like a normal reminder).
+CREATE TABLE IF NOT EXISTS recurring (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, kind TEXT NOT NULL, dow INTEGER, dom INTEGER, slot INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, last_day TEXT, created_at INTEGER NOT NULL);
+-- Flashcards with spaced repetition (SM-2).
+CREATE TABLE IF NOT EXISTS cards (id INTEGER PRIMARY KEY AUTOINCREMENT, front TEXT NOT NULL UNIQUE, back TEXT NOT NULL, ease REAL NOT NULL DEFAULT 2.5, ivl INTEGER NOT NULL DEFAULT 0, reps INTEGER NOT NULL DEFAULT 0, due_day TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_cards_due ON cards(due_day);
+
+-- Phase 15: "N din pehle" reminders, notes/idea box, Pomodoro. All IF NOT EXISTS, safe to re-run. Nothing here can send or change anything outside KIRA.
+-- Dated reminders: one date (once), a day of every month (monthly) or a date every year (yearly), with one or more "days before" pings.
+CREATE TABLE IF NOT EXISTS dated (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  kind TEXT NOT NULL,                -- once | monthly | yearly
+  day TEXT,                          -- once: YYYY-MM-DD
+  dom INTEGER,                       -- monthly: 1-31
+  bday TEXT,                         -- yearly: MM-DD
+  offsets TEXT NOT NULL,             -- e.g. "2,0" = 2 days before and on the day
+  slot INTEGER NOT NULL,             -- minutes after midnight, IST
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+-- One row per ping already sent (the INSERT is the claim, so a ping can never go out twice).
+CREATE TABLE IF NOT EXISTS dated_fired (dated_id INTEGER NOT NULL, day TEXT NOT NULL, ahead INTEGER NOT NULL, PRIMARY KEY (dated_id, day, ahead));
+-- Notes and ideas. tags is stored as " work ideas " (spaces on both sides) so a tag can be matched as a whole word.
+CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL DEFAULT 'note', text TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_notes_ts ON notes(ts);
+-- v2.8: pinned notes (a separate table so re-running this file never fails on an existing notes table).
+CREATE TABLE IF NOT EXISTS note_pins (note_id INTEGER PRIMARY KEY);
+-- Pomodoro: at most one active session. The 5-minute cron moves it focus -> break -> focus and sends the ping.
+CREATE TABLE IF NOT EXISTS pomo (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label TEXT NOT NULL DEFAULT '',
+  phase TEXT NOT NULL,               -- focus | break
+  end_at INTEGER NOT NULL,
+  work_min INTEGER NOT NULL,
+  break_min INTEGER NOT NULL,
+  round INTEGER NOT NULL,
+  rounds INTEGER NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  started_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pomo_active ON pomo(active, end_at);
+
+-- Habit nudges: "ask me about this habit every day at HH:MM (IST) unless it is already done". last_day = the day the nudge was last handled (sent or skipped).
+CREATE TABLE IF NOT EXISTS habit_nudge (habit_id INTEGER PRIMARY KEY, slot INTEGER NOT NULL, last_day TEXT);

@@ -21,6 +21,11 @@ class Store(ctx: Context) {
         get() = p.getBoolean("sleep", false)
         set(v) { p.edit().putBoolean("sleep", v).apply() }
 
+    /** Plain key/value helpers (used for the YouTube upload hand-over). */
+    fun get(key: String): String = p.getString(key, "") ?: ""
+    fun put(key: String, value: String) { p.edit().putString(key, value).apply() }
+    fun remove(key: String) { p.edit().remove(key).apply() }
+
     companion object {
         // Your own Worker URL. Change it on the pairing screen if it differs.
         const val DEFAULT_SERVER = "https://kira.deepanshu-kira.workers.dev"

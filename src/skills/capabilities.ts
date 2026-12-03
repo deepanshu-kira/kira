@@ -1,0 +1,30 @@
+import type { Tool } from '../tools/registry.ts';
+
+/** Honest, always-current answer to "tumhare paas kya kya hai / kya nahi hai". Built from the real tool list, so it can never go stale. */
+export const capabilities: Tool = {
+  name: 'skill_capabilities', level: 'L0',
+  description: 'ALWAYS use when Boss asks what KIRA can or cannot do / her full list of tools. Returns the real complete list; read it out in full, do not shorten.',
+  schema: {},
+  run: async () => {
+    const { toolSpecs } = await import('../tools/registry.ts');
+    const names = toolSpecs().map((t) => t.name);
+    const skills = names.filter((n) => n.startsWith('skill_')).map((n) => n.slice(6));
+    const n = (...p: string[]) => names.filter((x) => p.some((q) => x.startsWith(q))).length;
+    return [
+      `KIRA ke paas ${names.length} tools hain (${skills.length} skills + ${names.length - skills.length} main tools).`,
+      '1) Yaad aur samay: notes, yaadein dhoondhna/mitana, reminders, abhi ka samay, tareekh ka hisaab, umr, countdown, duniya ka samay.',
+      `2) Mail aur Calendar (${n('mail_', 'calendar_')}): unread mail padhna, reply ka draft, aaj/hafte ka calendar, naya event (approval ke baad).`,
+      `3) Stock (${n('stock_', 'list_rules', 'add_rule', 'delete_rule')}): hot picks, watchlist, alerts, quote, global cues, rules. Sirf dekhna aur alert, trade KIRA nahi karti.`,
+      `4) YouTube aur Studio (${n('youtube_', 'studio_')}): stats, video list, comments, reply, Short/video upload (title, caption, tags ke saath, approval ke baad), purani video ka title/caption/tags badalna, idea, script, content plan, tag/hashtag/chapter check.`,
+      `5) Phone (${n('phone_', 'wa_')}): alarm, timer, torch, app kholna, call/SMS/WhatsApp draft (approval ke baad).`,
+      '6) Khabar aur web: news search, link padhkar summary, Wikipedia, live mausam, currency, crypto, anuvaad.',
+      '7) Automation: roz ya hafte ke kaam jo KIRA khud chalaye.',
+      '8) Paisa-hisaab: calculator, GST, EMI, SIP, FD, RD, CAGR, compound, percent, profit/loss, average price, position size, stop/target, bill split.',
+      '9) Health: BMI, calories, paani, chand ki phase, suryoday/suryast, rashi.',
+      '10) Hindi: number ko Hindi shabdon mein, tareekh Hindi mein. Utility: unit convert, password, UUID, base64/hash, base convert, Roman, stats, prime, color, JSON, dice, random, coin flip, joke.',
+      `11) Personal organizer (${n('task_', 'habit_', 'journal_', 'expense_', 'ledger_', 'person_', 'list_', 'bookmark_', 'goal_', 'metric_', 'reminder_', 'card_', 'day_plan', 'pref_', 'history_')}): tasks/to-do, habits aur streak, diary aur mood, kharcha aur budget, udhaar ka hisaab (sirf copy mein, paisa nahi bhejti), logon ke janamdin, shopping/packing lists, links read-later, goals, paani/weight/neend jaisa tracking, repeat reminders aur snooze, flashcards, aaj ka plan, purani baat-cheet mein dhoondhna, decision matrix aur focus plan.`,
+      `Sab skills: ${skills.join(', ')}.`,
+      'NAHI kar sakti: banking, UPI/payment, OTP ya password padhna, Stockky par asli trade, live camera, smart-home control. Mail/SMS/comment bhejna hamesha Boss ki approval se hota hai.',
+    ].join('\n');
+  },
+};

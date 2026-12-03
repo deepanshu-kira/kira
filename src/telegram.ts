@@ -6,6 +6,7 @@ import { listFacts } from './memory/memory.ts';
 import { formatIST } from './lib/time.ts';
 import { stockCommand } from './stockky/commands.ts';
 import { fridayCommand } from './friday/commands.ts';
+import { lifeCommand } from './life/commands.ts';
 import { startConnect, finishConnect, disconnect, isConnected, writeEnabled } from './google/client.ts';
 import { createPairCode, listDevices, revokeDevice } from './app/devices.ts';
 import { waAllow, waList } from './app/wa.ts';
@@ -58,9 +59,10 @@ Seedha likho ya bolo: baat, reminder ("kal 4 baje yaad dilana"), note ("ye yaad 
 /brief morning|open|close|night - abhi brief maango
 /rule fall 3 (watchlist ka koi stock 3% gire), /rule above RELIANCE 3000, /rules, /rule_del <id>
 /quiet 23:00 07:00 | /quiet off - chup ghante
+/life - personal organizer ke saare commands (/plan, /task, /habit, /spend, /udhaar, /journal, /person, /list, /goal, /log, /repeat, /card)
 /reminders, /reminder_del <id>, /holiday, /brief_real on|off
 /connect_google - Gmail/Calendar/YouTube (sirf padhna) jodo
-/connect_google write - mail bhejna, event banana, comment reply (har kaam approval ke baad)
+/connect_google write - mail bhejna, event banana, comment reply, YouTube upload aur title/caption/tags badalna (har kaam approval ke baad)
 /pair - phone app jodne ka code, /devices, /revoke <id>
 /wa allow|deny <naam>, /wa list - WhatsApp mein kinke message padhun
 /health - system ki sehat aur free quota
@@ -166,6 +168,9 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
 
   const friday = await fridayCommand(env, text);
   if (friday !== null) { await sendMessage(env, chatId, friday); return; }
+
+  const life = await lifeCommand(env, text);
+  if (life !== null) { await sendMessage(env, chatId, life); return; }
 
   const stock = await stockCommand(env, text);
   if (stock !== null) { await sendMessage(env, chatId, stock); return; }

@@ -16,6 +16,7 @@ export const SCOPES_WRITE = [
   'https://www.googleapis.com/auth/gmail.send',
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/youtube.force-ssl',
+  'https://www.googleapis.com/auth/youtube.upload', // video upload (Short or normal); needs /connect_google write again once
 ];
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
@@ -138,6 +139,51 @@ export async function gpost(env: Env, url: string, body: unknown): Promise<any> 
       throw new Error(`google api ${res.status}: ${t}`);
     }
     return res.json();
+  }
+  throw new GoogleNotConnected();
+}
+
+/** PUT JSON to a Google API as the owner (used to edit a video's title/description/tags after approval). */
+export async function gput(env: Env, url: string, body: unknown): Promise<any> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(url, {
+      method: 'PUT', headers: { authorization: `Bearer ${await accessToken(env, attempt > 0)}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
+    });
+    if (res.status === 401 && attempt === 0) continue;
+    if (!res.ok) {
+      const t = (await res.text()).slice(0, 200);
+      if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
+      throw new Error(`google api ${res.status}: ${t}`);
+    }
+    return res.json();
+  }
+  throw new GoogleNotConnected();
+}
+
+/**
+ * Starts a YouTube RESUMABLE upload and returns the one-time session URL. The Worker never touches the video bytes:
+ * the phone PUTs the file straight to that URL (it carries its own upload id, so no token is handed to the phone).
+ */
+export async function gresumable(env: Env, url: string, metadata: unknown, size: number, mime: string): Promise<string> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${await accessToken(env, attempt > 0)}`, 'content-type': 'application/json; charset=UTF-8',
+        ...(size > 0 ? { 'x-upload-content-length': String(size) } : {}), 'x-upload-content-type': mime,
+      },
+      body: JSON.stringify(metadata), signal: AbortSignal.timeout(20000),
+    });
+    if (res.status === 401 && attempt === 0) continue;
+    if (!res.ok) {
+      const t = (await res.text()).slice(0, 200);
+      if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
+      throw new Error(`google api ${res.status}: ${t}`);
+    }
+    const loc = res.headers.get('location');
+    if (!loc || !loc.startsWith('https://')) throw new Error('google upload: session URL nahi mila');
+    return loc;
   }
   throw new GoogleNotConnected();
 }

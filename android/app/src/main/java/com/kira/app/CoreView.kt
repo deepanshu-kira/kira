@@ -38,10 +38,10 @@ class CoreView(ctx: Context) : View(ctx) {
         val cy = height / 2f
         val base = min(width, height) * 0.26f
         val (cycles, amp, inner, outer) = when (state) {
-            State.IDLE -> Look(1, 0.05f, 0xFF22D3EE.toInt(), 0xFF7C3AED.toInt())
+            State.IDLE -> Look(1, 0.05f, 0xFF00F0FF.toInt(), 0xFF7A5CFF.toInt())
             State.LISTENING -> Look(2, 0.12f, 0xFF67E8F9.toInt(), 0xFF22D3EE.toInt())
-            State.THINKING -> Look(4, 0.08f, 0xFFA78BFA.toInt(), 0xFF7C3AED.toInt())
-            State.SPEAKING -> Look(3, 0.16f, 0xFF22D3EE.toInt(), 0xFFA855F7.toInt())
+            State.THINKING -> Look(4, 0.08f, 0xFFFF2BD6.toInt(), 0xFF7A5CFF.toInt())
+            State.SPEAKING -> Look(3, 0.16f, 0xFF00F0FF.toInt(), 0xFFFF2BD6.toInt())
         }
         val r = base * (1f + amp * sin(phase * 2f * PI.toFloat() * cycles))
         paint.shader = RadialGradient(cx, cy, r * 1.9f, intArrayOf(outer and 0x00FFFFFF or 0x66000000, Color.TRANSPARENT), floatArrayOf(0.3f, 1f), Shader.TileMode.CLAMP)
@@ -54,6 +54,13 @@ class CoreView(ctx: Context) : View(ctx) {
         canvas.drawArc(box, 0f, 360f, false, ring)
         ring.color = inner
         canvas.drawArc(box, phase * 360f * cycles, 70f, false, ring)
+        // second, counter-rotating magenta ring + a faint outer one: sci-fi HUD feel
+        val r2 = r * 1.95f
+        box.set(cx - r2, cy - r2, cx + r2, cy + r2)
+        ring.color = 0x33FF2BD6
+        canvas.drawArc(box, 0f, 360f, false, ring)
+        ring.color = 0xFFFF2BD6.toInt()
+        canvas.drawArc(box, -phase * 360f * (cycles + 1), 50f, false, ring)
     }
 
     private data class Look(val cycles: Int, val amp: Float, val inner: Int, val outer: Int)

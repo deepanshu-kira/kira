@@ -6,7 +6,8 @@ import { buildReplyRaw, emailOf } from '../google/send.ts';
 import { isBlockedMail, isSensitive } from '../security/filter.ts';
 import { addUsage, getUsage } from '../db.ts';
 import { formatIST } from '../lib/time.ts';
-import { recentComments } from '../google/youtube.ts';
+import { recentComments, cleanMeta, myVideos, startUpload, uploadQuotaError, updateVideo, videoSnippet } from '../google/youtube.ts';
+import { enqueue } from '../app/outbox.ts';
 
 // Phase 8. Every tool here is L2: Boss sees the exact content first, approval expires in 10 minutes and runs once.
 const GM = 'https://gmail.googleapis.com/gmail/v1/users/me/messages';
@@ -90,6 +91,69 @@ export const writeTools: Tool[] = [
       await gpost(env, `${YT}/comments?part=snippet`, { snippet: { parentId: String(a.comment_id), textOriginal: String(a.text) } });
       await addUsage(env, 'yt_units', 50);
       return 'Reply post kar diya.';
+    },
+  },
+  {
+    name: 'youtube_videos', level: 'L0',
+    description: "Boss's newest YouTube uploads (last 10) with video id, title, views and privacy. Use the id for youtube_update.",
+    schema: {},
+    run: async (env) => {
+      const v = await myVideos(env, 10);
+      return v.length ? v.map((x) => `${x.id} | ${x.title} | views ${x.views} | ${x.privacy} | ${x.at}`).join('\n') : 'Koi video nahi mila (ya quota khatam).';
+    },
+  },
+  {
+    name: 'youtube_upload', level: 'L2',
+    description: 'Upload a video or Short to Boss\'s channel with title, caption (description) and tags. The video FILE is on the phone: after approval the phone uploads it directly to YouTube. kind=video|short. privacy=private|unlisted|public (default private; use public only if Boss clearly said so). tags is a comma separated string. Boss sees the exact title/caption/tags first.',
+    schema: {
+      title: { type: 'string', required: true, maxLen: 100 }, description: { type: 'string', maxLen: 4000 }, tags: { type: 'string', maxLen: 600 },
+      kind: { type: 'string', maxLen: 6 }, privacy: { type: 'string', maxLen: 8 },
+      size: { type: 'number' }, mime: { type: 'string', maxLen: 40 }, ref: { type: 'string', maxLen: 40 },
+    },
+    preview: async (env, a) => {
+      const m = cleanMeta(a);
+      if (!m.title) throw new ToolRefusal('Title chahiye.');
+      const pv = String(a.privacy ?? 'private').toLowerCase();
+      if (!['private', 'unlisted', 'public'].includes(pv)) throw new ToolRefusal("Privacy 'private', 'unlisted' ya 'public' honi chahiye.");
+      const q = await uploadQuotaError(env);
+      if (q) throw new ToolRefusal(q);
+      return `YouTube upload (${m.short ? 'SHORT' : 'VIDEO'})\nTitle: ${m.title}\nCaption: ${m.description || '(khali)'}\nTags: ${m.tags.join(', ') || '(koi nahi)'}\nPrivacy: ${pv.toUpperCase()}${pv === 'public' ? '  <-- sabko dikhega' : ''}\nVideo file phone se jaayegi (approve ke baad phone upload shuru karega).`;
+    },
+    run: async (env, a) => {
+      const m = cleanMeta(a);
+      if (!m.title) throw new ToolRefusal('Title chahiye.');
+      const pv = String(a.privacy ?? 'private').toLowerCase();
+      if (!['private', 'unlisted', 'public'].includes(pv)) throw new ToolRefusal("Privacy 'private', 'unlisted' ya 'public' honi chahiye.");
+      const q = await uploadQuotaError(env);
+      if (q) throw new ToolRefusal(q);
+      const mime = /^video\/[\w.+-]{1,30}$/.test(String(a.mime ?? '')) ? String(a.mime) : 'video/*';
+      const session = await startUpload(env, m, pv, Math.max(0, Math.floor(Number(a.size) || 0)), mime);
+      await enqueue(env, 'phone', { action: 'yt_upload', session, ref: String(a.ref ?? '').replace(/[^\w-]/g, '').slice(0, 40), title: m.title.slice(0, 60) });
+      return `Upload taiyar (${m.short ? 'Short' : 'Video'}, ${pv}). Phone ko bhej diya: ${a.ref ? 'chuni hui video ab upload hogi.' : 'phone par notification aayega, tap karke video chuno.'} 10 minute ke andar phone online rakho.`;
+    },
+  },
+  {
+    name: 'youtube_update', level: 'L2',
+    description: 'Change title, caption (description) and/or tags of an existing video (video id from youtube_videos). Leave a field out to keep it. Boss sees before and after.',
+    schema: { video_id: { type: 'string', required: true, maxLen: 20 }, title: { type: 'string', maxLen: 100 }, description: { type: 'string', maxLen: 4000 }, tags: { type: 'string', maxLen: 600 } },
+    preview: async (env, a) => {
+      if (!/^[\w-]{6,20}$/.test(String(a.video_id))) throw new ToolRefusal('Video id galat hai.');
+      const sn = await videoSnippet(env, String(a.video_id));
+      if (!sn) throw new ToolRefusal('Ye video nahi mili.');
+      const m = cleanMeta({ title: a.title ?? sn.title, description: a.description ?? sn.description, tags: a.tags ?? sn.tags });
+      const line = (label: string, before: string, after: string, on: boolean) => on ? `${label}\n  pehle: ${before.slice(0, 100) || '(khali)'}\n  ab: ${after.slice(0, 200) || '(khali)'}` : '';
+      return ['Video badalna', line('Title', String(sn.title ?? ''), m.title, a.title !== undefined), line('Caption', String(sn.description ?? ''), m.description, a.description !== undefined), line('Tags', (sn.tags ?? []).join(', '), m.tags.join(', '), a.tags !== undefined)].filter(Boolean).join('\n');
+    },
+    run: async (env, a) => {
+      if ((await getUsage(env, 'yt_units')) > 9000) throw new ToolRefusal('Aaj ka YouTube quota lagbhag khatam hai, kal karte hain.');
+      const id = String(a.video_id);
+      if (!/^[\w-]{6,20}$/.test(id)) throw new ToolRefusal('Video id galat hai.');
+      const sn = await videoSnippet(env, id);
+      if (!sn) throw new ToolRefusal('Ye video nahi mili.');
+      const m = cleanMeta({ title: a.title ?? sn.title, description: a.description ?? sn.description, tags: a.tags ?? sn.tags });
+      if (!m.title) throw new ToolRefusal('Title khali nahi ho sakta.');
+      await updateVideo(env, id, sn, { title: a.title !== undefined ? m.title : undefined, description: a.description !== undefined ? m.description : undefined, tags: a.tags !== undefined ? m.tags : undefined });
+      return 'Video update kar diya.';
     },
   },
 ];

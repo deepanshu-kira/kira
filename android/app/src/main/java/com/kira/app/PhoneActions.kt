@@ -23,6 +23,7 @@ object PhoneActions {
             when (val action = p.optString("action")) {
                 "torch" -> torch(ctx, p.optBoolean("on"))
                 "wa_reply" -> WaStore.reply(ctx, p.optString("key"), p.optString("text"))
+                "yt_upload" -> YtUpload.onQueued(ctx, p.optString("session"), p.optString("ref"), p.optString("title"))
                 else -> {
                     val intent = intentFor(ctx, action, p) ?: return Result(false, "samajh nahi aaya: $action")
                     launch(ctx, intent, action)

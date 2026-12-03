@@ -18,6 +18,9 @@ export interface Env {
   STOCK_WEBHOOK_SECRET?: string;
   FCM_SERVICE_ACCOUNT?: string;
   MODEL_LIVE?: string;
+  LIVE_TOOLSET?: string; // "all" (default) or "core": fewer tools declared to Live voice
+  MODEL_TTS?: string;
+  TTS_VOICE?: string;
   // vars (wrangler.jsonc)
   MODEL_REASON: string;
   MODEL_FAST: string;

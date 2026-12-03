@@ -17,6 +17,7 @@ import { scoutTools } from './scout.ts';
 import { studioTools } from './studio.ts';
 import { automationTools } from './automation.ts';
 import { opsTools } from './ops.ts';
+import { lifeTools } from './life.ts';
 import { skillTools } from '../skills/index.ts';
 import { activeRules, addRule, buildRule, deleteRule, ruleText } from '../friday/rules.ts';
 
@@ -200,6 +201,7 @@ const tools: Tool[] = [
   ...studioTools,
   ...automationTools,
   ...opsTools,
+  ...lifeTools,
   ...skillTools,
 ];
 

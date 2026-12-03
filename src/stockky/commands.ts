@@ -17,7 +17,7 @@ const NL_PORTFOLIO = /^\s*(mera\s+|real\s+|demo\s+)?(portfolio|positions?)\b/i;
 /** Returns a reply if the text is a Stockky command (handled WITHOUT any AI call), else null. */
 export async function stockCommand(env: Env, text: string): Promise<string | null> {
   const [cmd, ...rest] = text.trim().split(/\s+/);
-  const prefix = env.STOCKKY_KIRA_PREFIX || '/api/kira';
+  const prefix = env.STOCKKY_KIRA_PREFIX || '/realtrade/kira';
   try {
     if (cmd === '/stockky') {
       const h = await healthCheck(env);

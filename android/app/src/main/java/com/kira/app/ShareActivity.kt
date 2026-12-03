@@ -1,17 +1,15 @@
 package com.kira.app
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.EditText
 import android.widget.Toast
 import org.json.JSONObject
 
-/** Android "Share" target: send a link, text, photo, screenshot or PDF to KIRA and get a short answer. */
+/** Android "Share" target: send a link, text, photo, screenshot or PDF to KIRA and get a short answer. Uses the same dark popup as the app. */
 class ShareActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -27,18 +25,38 @@ class ShareActivity : Activity() {
         } else {
             val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
             if (uri == null) { finish(); return }
-            val q = EditText(this).apply { hint = "Kya poochhna hai? (khali = chhota summary)" }
-            AlertDialog.Builder(this).setTitle("KIRA se poochho").setView(q)
-                .setPositiveButton("Poochho") { _, _ -> Toast.makeText(this, "KIRA dekh rahi hai...", Toast.LENGTH_SHORT).show(); Vision.ask(this, uri, q.text.toString(), locked) { show(it) } }
-                .setNegativeButton("Raho") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
+            val q = Hud.input(this, "Kya poochhna hai? (khali = chhota summary)", multiline = true)
+            Hud(this).title("KIRA se poochho").view(q)
+                .positive("Poochho") {
+                    Toast.makeText(this, "KIRA dekh rahi hai...", Toast.LENGTH_SHORT).show()
+                    Vision.ask(this, uri, q.text.toString(), locked) { show(it) }
+                }
+                .neutral("Ye bill hai") { confirmBill(uri, locked) }
+                .negative("Raho") { finish() }
+                .onCancel { finish() }.show()
         }
     }
 
-    private fun show(answer: String) = runOnUiThread {
-        Speaker.get(this).say(answer)
-        AlertDialog.Builder(this).setTitle("KIRA").setMessage(answer)
-            .setPositiveButton("Theek hai") { _, _ -> finish() }
-            .setNeutralButton("Yaad rakho") { _, _ -> bg { Api.call(this, "POST", "/facts", JSONObject().put("text", answer.take(380))) }; finish() }
-            .setOnCancelListener { finish() }.show()
+    /** Bill photo: the server reads it into a draft. Boss must confirm that no card/bank number is visible first. */
+    private fun confirmBill(uri: Uri, locked: Boolean) {
+        Hud(this).title("Bill ki photo").message("Photo mein card ya bank number nahi dikh raha? (Dikh raha ho to pehle photo crop karke bhejo.)")
+            .positive("Haan, nahi dikh raha") {
+                Toast.makeText(this, "KIRA bill padh rahi hai...", Toast.LENGTH_SHORT).show()
+                Vision.bill(this, uri, locked) { show(it) }
+            }
+            .negative("Raho") { finish() }
+            .onCancel { finish() }.show()
     }
+
+    private fun show(answer: String) = runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
+        Speaker.get(this).say(answer)
+        val shown = Hud(this).title("KIRA").message(answer.ifBlank { "Jawab nahi mil paya, dobara try karo." })
+            .positive("Theek hai") { finish() }
+            .neutral("Yaad rakho") { bg { Api.call(this, "POST", "/facts", JSONObject().put("text", answer.take(380))) }; finish() }
+            .onCancel { finish() }.show()
+        if (shown == null) finish()
+    }
+
+    override fun onDestroy() { Hud.dismissCurrent(); super.onDestroy() }
 }

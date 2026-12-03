@@ -177,7 +177,7 @@ test('phone tools: validated; dial/SMS/WhatsApp need approval and run once; outb
 test('WhatsApp: allow-list, sensitive text, short read-aloud, reply needs approval and an allowed contact', async () => {
   const { env, db, f } = await setup({ generativelanguage: { candidates: [{ content: { parts: [{ text: 'Ram kal milna chahta hai.' }] } }] } }, { GEMINI_API_KEY: 'k' });
   try {
-    assert.deepEqual(await incomingWhatsApp(env, 'Ram', 'hi'), { ignore: true });
+    assert.deepEqual(await incomingWhatsApp(env, 'Ram', 'hi'), { ignore: true, reason: 'not_allowed', name: 'Ram' });
     await waAllow(env, '  RAM ', true);
     assert.match((await incomingWhatsApp(env, 'ram', 'kal 5 baje milte hain'))!.say!, /ram ne likha: kal 5 baje/i);
     const otp = await incomingWhatsApp(env, 'Ram', 'Your OTP is 482913, do not share');

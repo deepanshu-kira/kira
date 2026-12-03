@@ -204,7 +204,7 @@ test('skills: the gate rejects bad names, powerful levels and duplicates; the ex
   assert.throws(() => checkSkills([mk('skill_x', 'L2')]), /L0 \(read\) or L1/);
   assert.throws(() => checkSkills([mk('skill_x', 'L3')]), /L0 \(read\) or L1/);
   assert.throws(() => checkSkills([mk('skill_x', 'L0'), mk('skill_x', 'L1')]), /duplicate/);
-  assert.equal(skillTools.length, 1);
+  assert.ok(skillTools.length >= 50);
   const { env, f } = await setup();
   try { assert.match((await executeTool(env, 'skill_coin_flip', {}, 'ai')).text, /Heads|Tails/); } finally { f.restore(); }
 });

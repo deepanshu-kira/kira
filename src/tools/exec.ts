@@ -12,7 +12,7 @@ export interface ToolResult { ok: boolean; text: string; pending?: PendingInfo }
 const APPROVAL_TTL_MS = 10 * 60_000;
 
 /** Lock-screen policy (Phase 6): while the phone says it is locked, only these low-risk tools run. Mail, REAL portfolio and every L2 action wait for unlock. */
-export const LOCKED_OK = new Set(['get_time', 'set_reminder', 'list_reminders', 'stock_global_cues', 'save_note', 'phone_alarm', 'phone_timer', 'phone_torch']);
+export const LOCKED_OK = new Set(['get_time', 'set_reminder', 'list_reminders', 'stock_global_cues', 'save_note', 'phone_alarm', 'phone_timer', 'phone_torch', 'task_add', 'habit_log', 'expense_add', 'metric_log', 'journal_add', 'notebox_add']);
 /** locked: phone is locked. allow: only these tools may run (specialist agent). readOnly: unattended automation, L0 tools only. */
 export interface ToolCtx { locked?: boolean; allow?: ReadonlySet<string>; readOnly?: boolean }
 
@@ -39,7 +39,7 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
     await audit(env, name, tool.level, 'readonly', `source=${source}`);
     return { ok: false, text: 'Automation sirf padhne wale kaam kar sakti hai.' };
   }
-  if (ctx.locked && !LOCKED_OK.has(name)) {
+  if (ctx.locked && !LOCKED_OK.has(name) && !name.startsWith('skill_')) {
     await audit(env, name, tool.level, 'locked', `source=${source}`);
     return { ok: false, text: 'Phone lock hai, Boss. Ye kaam unlock karne ke baad karungi.' };
   }

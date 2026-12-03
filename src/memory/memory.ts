@@ -72,7 +72,7 @@ export async function listFacts(env: Env, limit = 20): Promise<Fact[]> {
 
 /** FTS first (free, no AI). Vector search only if FTS finds < 3 (saves Workers AI neurons). */
 export async function searchFacts(env: Env, query: string, limit = 6): Promise<Fact[]> {
-  const tokens = (query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 2).slice(0, 8);
+  const tokens = (query.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => w.length >= 2).slice(0, 8);
   const found = new Map<number, Fact>();
   if (tokens.length) {
     const q = tokens.map((w) => `"${w}"`).join(' OR ');

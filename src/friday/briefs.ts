@@ -13,6 +13,7 @@ import { holidayWarning } from './holidays.ts';
 import { healthReport } from '../app/health.ts';
 import { fmtNews, fetchNews, marketNewsUrl, watchlistNewsUrl, type NewsItem } from './rss.ts';
 import { describeQuiet, getQuiet } from './notify.ts';
+import { lifeMorningLines, lifeNightLines, lifeWeekLines } from '../life/digest.ts';
 
 export const DISCLAIMER = 'General info, not investment advice.';
 const clean = (s: string, n: number) => s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -56,7 +57,7 @@ async function watchlistRows(env: Env) {
 async function realPortfolioSection(env: Env, b: Budget): Promise<string | null> {
   // Opt-in only (/brief_real on). Fixed template filled straight from Stockky's response: no AI sees these numbers.
   if ((await getSetting(env, 'brief_real')) !== '1' || !env.KIRA_READ_KEY) return null;
-  return section(b, 1, '💼 REAL portfolio', async () => fmtKiraPortfolio(await sget(env, `${env.STOCKKY_KIRA_PREFIX || '/api/kira'}/portfolio`, { kira: true })));
+  return section(b, 1, '💼 REAL portfolio', async () => fmtKiraPortfolio(await sget(env, `${env.STOCKKY_KIRA_PREFIX || '/realtrade/kira'}/portfolio`, { kira: true })));
 }
 
 async function ruleLine(env: Env, day: string): Promise<string> {
@@ -68,6 +69,8 @@ export async function morningBrief(env: Env, now = Date.now()): Promise<string> 
   const b = new Budget();
   const parts = [`Good morning, Boss | ${dateLabel(now)}`];
   parts.push(await section(b, 3, '📅 Aaj ka calendar', async () => (await dayLines(env, 0, now)).join('\n') || 'Aaj koi event nahi.'));
+  const life = await lifeMorningLines(env, now).catch((e) => { console.error('life morning failed', String(e).slice(0, 160)); return ''; });
+  if (life) parts.push(life);
   parts.push(await section(b, 7, '📧 Important unread mail', async () => {
     const r = await newMails(env, IMPORTANT_Q, new Set(), 5);
     const lines = r.items.map((m) => `- ${senderName(m.from)}: ${clean(m.subject, 90)}`);
@@ -144,6 +147,8 @@ export async function nightReview(env: Env, now = Date.now()): Promise<string> {
   const day = istParts(now).day;
   const parts = [`Raat ka review, Boss | ${dateLabel(now)}`];
   parts.push(await section(b, 3, '📅 Kal ka calendar', async () => (await dayLines(env, 1, now)).join('\n') || 'Kal koi event nahi.'));
+  const lifeNight = await lifeNightLines(env, now).catch((e) => { console.error('life night failed', String(e).slice(0, 160)); return ''; });
+  if (lifeNight) parts.push(lifeNight);
   const { results: rem } = await env.DB.prepare('SELECT text,due_at FROM reminders WHERE done=0 ORDER BY due_at LIMIT 5').all<{ text: string; due_at: number }>();
   parts.push(`⏰ Reminders\n${rem.length ? rem.map((r) => `- ${formatISTShort(r.due_at)}: ${clean(r.text, 80)}`).join('\n') : 'Koi reminder pending nahi.'}`);
   parts.push(await section(b, 3, '💬 YouTube comments (24 ghante)', async () => {
@@ -179,10 +184,12 @@ export async function weeklyReview(env: Env, now = Date.now()): Promise<string> 
   const { results: use } = await env.DB.prepare('SELECT provider, SUM(calls) c FROM ai_usage WHERE day>=? GROUP BY provider').bind(sinceDay).all<{ provider: string; c: number }>();
   const u = Object.fromEntries(use.map((r) => [r.provider, r.c]));
   const hp = (await healthReport(env, now)).problems;
+  const lifeWeek = await lifeWeekLines(env, now).catch((e) => { console.error('life week failed', String(e).slice(0, 160)); return ''; });
   return [
     `Hafte ka review, Boss | ${dateLabel(now)}`,
     `✅ Approvals: ${approved} manzoor, ${rejected} naamanzoor\n🧠 Nayi yaadein: ${facts} | ⏰ Reminders poore: ${done} | 🎙 Meetings: ${meets}\n📈 Rule alerts: ${fires} | 🤖 Automations chali: ${autos}`,
     `⚙ AI is hafte: Gemini ${u.gemini ?? 0}, Groq ${u.groq ?? 0}, Live sessions ${u.live_tokens ?? 0} | errors: ${errs}`,
+    ...(lifeWeek ? [lifeWeek] : []),
     hp.length ? `🩺 Dhyan dene wali baatein\n${hp.map((x) => `⚠ ${x}`).join('\n')}` : '🩺 Sab theek raha.',
   ].join('\n\n');
 }

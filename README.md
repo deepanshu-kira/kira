@@ -99,7 +99,7 @@ Gemini free tier ka data Google apne products sudharne mein use kar sakta hai. O
 ---
 ## Phase 3: Stockky connector (sirf padhna, REAL ke aankde AI ko nahi jaate)
 
-**Maine Stockky ka code nahi dekha** (repo zip nahi mila). Isliye KIRA sirf plan mein likhe open routes use karti hai, aur unke response ke asli shape ko defensively padhti hai: shape na pehchane to "format pakka nahi" ke saath kaccha jawab dikhati hai, kuch gadhti nahi. Stockky ke `/kira/*` router ka sirf template hai (`docs/stockky/`), use apne repo mein khud (ya repo padh sakne wale coding agent se) jodna hoga.
+Stockky ka read-only `/kira/*` router ab Stockky repo mein hai (`services/real-trade-service/kira_router.py`, Round 718 / E738). Jodne ke steps: `docs/stockky/INSTALL.md`. Asli Stockky par abhi test nahi hua.
 
 ### Do tarah ke raaste
 1. **Abhi se (bina Stockky badle):** `/api/stockky-hot/table`, `/api/watchlist`, `/api/price-alerts`, `/api/quotes/bulk-cache`, `/api/market/global-cues`, `/realtrade/positions/DEMO`.
@@ -120,11 +120,11 @@ Code mein hard allowlist hai (`src/stockky/guard.ts`): sirf GET, sirf ye exact p
 ```bash
 npm run db:remote                       # naya table seen_hooks (dobara chalana safe hai)
 npx wrangler secret put STOCKKY_BASE_URL        # https://stockky.duckdns.org  (bina / ke)
-npx wrangler secret put KIRA_READ_KEY           # abhi nahi: router lagne ke baad
+npx wrangler secret put KIRA_READ_KEY           # Stockky ke .env wala hi (32+ characters), router deploy hone ke baad
 npx wrangler secret put STOCK_WEBHOOK_SECRET    # lambi random string; Stockky ke env mein bhi wahi
 npx wrangler deploy
 ```
-`wrangler.jsonc` mein `STOCKKY_KIRA_PREFIX`: gateway mein router ho to `/api/kira`, real-trade-service mein ho to `/realtrade/kira`.
+`wrangler.jsonc` mein `STOCKKY_KIRA_PREFIX` = `/realtrade/kira` (router real-trade-service mein hai).
 
 ### Verify (router ke bina)
 1. `/stockky` -> "Stockky online (watchlist)". Stockky band karke dekho: 2 check (~10 min) baad "Stockky offline hai" ka Telegram message, wapas aane par "wapas online".
@@ -340,6 +340,35 @@ npx wrangler deploy
 6. `npx wrangler tail` chalu rakhkar sab karo; error mujhe bhejo.
 
 ---
+# Phase 12: YouTube upload (Short/video), WhatsApp fix, naye popup
+
+## Kya bana
+- **Upload:** `youtube_upload` (L2). Title, caption, tags aur privacy (default private) approval se pehle poori dikhti hain. Approve karte hi Worker YouTube se ek upload session banata hai, phone video seedha YouTube ko bhejta hai (screen off ho tab bhi, notification mein progress).
+- **Do tareeke:** (1) app mein **YouTube** chip: video chuno, title/caption/tags bharo, Short ka tick (vertical + 3 min tak ho to apne aap lagta hai), **Approval maango**. (2) Chat ya Telegram par bolo: "ye short upload karo, caption aur tags tum likho": KIRA `studio_metadata` se likhti hai, approval mangti hai, phir phone par notification aata hai, tap karke video chuno.
+- **Channel manage:** `youtube_videos` (list), `youtube_update` (purani video ka title/caption/tags, pehle/baad dikhakar, approval ke baad).
+- **Naye 6 skills (ab 60):** `skill_yt_tags`, `skill_yt_hashtags`, `skill_yt_check`, `skill_yt_chapters`, `skill_yt_caption_draft`, `skill_yt_best_time`.
+- **Camera chip:** phone ke camera se photo kheencho, seedha KIRA se poochho.
+- **Popup:** sab popup ek jaise dark theme mein, ek waqt par ek hi, lamba text scroll hota hai aur button hamesha dikhte hain. Permission aur pair popup ab ek ke baad ek aate hain. Band screen par popup se crash nahi hota.
+- **WhatsApp:** naam ka match ab emoji, "(3 messages)" aur chhote-bade akshar se nahi tootta. Chat ki sabse nayi line padhti hai. Listener jud nahi paye to khud dobara judta hai. WhatsApp popup mein saaf likha aata hai ki dikkat kahan hai.
+
+## Jo pakka nahi
+- Android code compile nahi hua (yahan Android SDK nahi). Pehli build mein chhoti galti nikal sakti hai, error bhejo.
+- Asli YouTube upload yahan nahi chala. Server ka hissa test mein scripted fetch se check hua hai.
+- Ek upload 1600 quota units leta hai (roz ke 10,000 mein se), yaani din mein 5 ke aaspaas.
+- YouTube kisi bhi unverified project ki video private hi rakh sakta hai; Studio mein dekh lo.
+
+## Deploy
+```
+npm test
+npx wrangler deploy
+```
+Phir Telegram par **`/connect_google write`** bhejo aur Allow karo (naya `youtube.upload` permission chahiye). Phir naya APK banao aur install karo.
+
+## Verify
+1. Telegram: `/connect_google write`, Allow. 2. App: **YouTube** chip, 10 second ki video, title/caption/tags, **Approval maango**. 3. Approval card mein exact title/caption/tags/privacy dikhe, Approve. 4. Notification mein progress, phir "upload ho gaya". 5. YouTube Studio mein video private mile.
+6. WhatsApp: Settings > WhatsApp: jaanch. Dusre phone se allowed contact se msg bhejo. Na padhe to popup ki "Aakhri natija" line mujhe bhejo.
+7. Telegram: `/wa allow <naam>` ke baad naam emoji ke saath ho to bhi chalna chahiye.
+
 # Deploy ke baad ek-command check (smoke test)
 Live Worker abhi purana page dikha raha tha ("Dashboard Phase 9 mein aayega"), yaani naya code deploy hona baaki hai.
 ```bash
@@ -349,3 +378,45 @@ npm run smoke -- https://kira.deepanshu-kira.workers.dev <device-token>   # logi
 ```
 Ye jaanchta hai: naya version chal raha hai (/health phase 11), bina token ke /app/state aur /app/export refuse, galat pairing code refuse, /telegram bina secret refuse, dashboard aur uska security header. Kuch badalta nahi, koi secret nahi bhejta. Ek galat pairing attempt lock ke 5 mein se 1 gina jaata hai.
 `FAIL` aaye to poora output mujhe bhejo. `WARN` ka matlab chhoti dikkat hai (jaise security header lag nahi raha).
+
+
+## v2.3: sci-fi UI, 54 skills, female voice, Hindi fixes
+- **Dashboard + Android app**: naya futuristic HUD theme. Likhne wala bar ab **sabse upar** hai (keyboard kabhi nahi dhakta), naya message input ke theek neeche aata hai.
+- **Awaaz (female)**: server par Gemini TTS (voice `Aoede`, `wrangler.jsonc` mein `TTS_VOICE` se badlo: Kore, Leda, Zephyr). Chat jawab ke saath `spoken` (Devanagari) aata hai, `/app/tts` natural awaaz deta hai; na mile to phone ki female Hindi voice. Live voice bhi `Aoede`. Roz ki limit 300 clips (`TTS_DAILY_CAP`).
+- **Hindi**: memory search ab Devanagari shabd (matra) sahi dhoondhta hai; Hindi keywords se sahi specialist chunta hai; prompt mein sahi grammar + `spoken` Devanagari; mic mein Hindi/English toggle ("हिं/EN" button).
+- **Skills**: `docs/SKILLS.md`.
+- Verify: `npm test` (101 test), phir `npx wrangler deploy`, phir Android app dobara build/install (GitHub Actions android.yml).
+- Nahi chala sakte the (yahan network/Android SDK nahi): asli Gemini TTS, live weather/currency/crypto/wiki/translate APIs, Android compile. Pehli baar apne phone par check karo.
+
+## v2.4 / Phase 13: personal organizer
+- **Naya**: tasks, habits+streak, diary/mood, kharcha+budget, udhaar copy, logon ke birthday, lists, links, goals, metrics, repeat reminders, snooze, flashcards (SM-2), `/plan`, `/pref`, `/recall`, 2 planning skills, dashboard ka Life tab, briefs mein personal section, backup/restore mein sab. Detail: `docs/LIFE.md`.
+- **Deploy (aap chalao)**: pehle nayi tables: `npx wrangler d1 execute <DB_NAME> --remote --file=schema.sql` (idempotent), phir `npx wrangler deploy`.
+- **Verify**: `npm test` (135 test), `npm run typecheck`. Phir Telegram par `/life`, `/task test due:kal`, `/tasks`, `/spend 20 chai`, `/spent`, `/repeat daily 08:00 dawai`, `/plan`.
+- **Nahi chala sakte the** (yahan nahi hai): asli Cloudflare, Telegram, Gmail, YouTube, Stockky, Live voice, browser. Khaas dhyan: Live voice har tool declare karta hai, ~45 naye tools se list lambi hui hai. Pehle Live chalake dekho; na chale to `src/app/live.ts` mein tools chhote karna padega.
+
+## v2.5 / Phase 14
+- Dashboard Life tab se task/kharcha/habit add aur task done, naye repeat types (`weekdays`, `weekends`, `monthly last`), kharcha chart, weekly habit report. Detail: `docs/LIFE.md`.
+- Naya schema nahi hai, bas `npx wrangler deploy` (aap chalao). Verify: `npm test` (135 test), `npm run typecheck`, phir dashboard Life tab mein ek task jodke "Ho gaya" dabao, aur Telegram par `/repeat weekdays 09:00 test`.
+- Nahi chala sakte the: asli browser mein dashboard (buttons/chart dikhna), asli Cloudflare/Telegram, Live voice.
+
+## v2.8 (baaki kaam)
+- **Naya**: notes pin/edit, din-pehle reminder edit, dashboard par kharcha/diary/udhaar/logon ka "Hatao", Live voice se bill (photo Android Share se, "bill save karo" bolke). Detail: `docs/LIFE.md`.
+- **Schema**: nayi table `note_pins`. Deploy se pehle `npm run db:remote` zaroor chalao (safe, dobara chalane se kuch nahi bigadta).
+- **Verify**: `npm test` (165 test), `npm run typecheck`. Dashboard Life tab: ek note Pin karo (upar aana chahiye), Badlo, ek "din pehle" reminder par Badlo -> samay badlo -> Badlav save. Telegram: `/note_pin 1`, `/before_edit 1 text Test`. Naye kharche/diary/udhaar/log ke neeche "Hatao". Android: bill photo Share -> "Ye bill hai"; phir Live voice mein "bill bheja" bolo.
+
+## v2.7 (bill ke kai items)
+- **Naya**: bill photo se ab alag-alag items bhi aate hain. Dashboard par editable rows, items ka jod vs bill total, "Alag-alag save" (har item apni category mein alag kharcha). Pehle jaisa "ek total" save bhi rehta hai. Naya route `/app/life/expense/split`. Schema mein koi badlav nahi.
+- **Verify**: `npm test` (159 test). Dashboard Life tab: kisi bill (3-4 items) ki photo -> "Bill padho" -> items dikhne chahiye, ek ko "Hatao" karo, "Alag-alag save" dabao, phir `/spent` mein items alag-alag category mein dikhne chahiye.
+
+## v2.6 / Phase 15
+- **Naya**: "N din pehle" reminders (`/before`), birthday ka ek din pehle alag ping, notes + idea box (`/note /idea /notes`), Pomodoro (`/pomo`), bolke likhna (`/say`, dashboard ka mic box, Live voice), smart salah (`/suggest`, weekly brief), bill ki photo se kharcha (draft, dashboard se). Detail: `docs/LIFE.md`.
+- **Deploy (aap chalao, is baar SCHEMA BHI)**: `npx wrangler d1 execute <DB_NAME> --remote --file=schema.sql` (idempotent), phir `npx wrangler deploy`.
+- **Verify**: `npm test` (153 test), `npm run typecheck`. Phir Telegram par `/say kharcha 200 chai`, `/say kharcha 200 kapde` (200 aana chahiye), `/pomo 10` (10-15 min mein ping), `/before 1 <kal ki date> 09:00 Test` aur `/befores`, `/idea test #demo` aur `/notes #demo`. Dashboard Life tab: task jodo aur "Ho gaya", mic se "kharcha 50 chai", bill photo -> draft -> Save.
+- **Mahine-dar tulna**: `/trend` aur dashboard chart. Verify: `/trend` mein 6 mahine dikhne chahiye.
+- **Habit reminder**: `/habit_remind water 08:00`. Verify: kuch minute aage ka samay lagao (jaise abhi 14:00 hai to 14:10), ping aani chahiye; phir habit ho gaya bol ke agle din dekho.
+- **Kharcha CSV**: `/export_spend` (Telegram) ya dashboard ke buttons. Verify: `/export_spend all`, file Excel/Sheets mein kholo.
+- **Dashboard delete**: task, note, din-pehle reminder par "Hatao" button (confirm ke baad, unlocked par).
+- **Phase 14 ka ek bug theek hua**: backup restore naye repeat types (`weekdays`, `weekends`, `monthly last`) chhod deta tha; ab rakhta hai.
+- **Chala ke dekha**: sab tests (asli schema, asli Hono routes), typecheck, dashboard Life tab asli Chromium mein (mocked server ke saath: buttons, bill crop, notes search, koi JS error nahi).
+- **Nahi chala sakte the**: asli Cloudflare, Telegram, Gemini (bill padhna), Live voice, mic (SpeechRecognition), `_headers` ka security policy asli server par, Android.
+

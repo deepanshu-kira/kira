@@ -1,5 +1,5 @@
 import type { Env } from '../types.ts';
-import { gget } from './client.ts';
+import { gget, gput, gresumable } from './client.ts';
 import { addUsage, getUsage, getSetting, setSetting } from '../db.ts';
 import { redact } from '../security/filter.ts';
 
@@ -81,4 +81,82 @@ export async function recentComments(env: Env, sinceMs: number, max = 20): Promi
     out.push({ id: String(t.snippet?.topLevelComment?.id ?? '').slice(0, 80), author: oneLine(sn.authorDisplayName, 30), text: oneLine(sn.textOriginal ?? sn.textDisplay, 110), likes: Number(sn.likeCount) || 0, videoId: String(t.snippet?.videoId ?? '').slice(0, 20), at });
   }
   return out;
+}
+
+// ---------------------------------------------------------------- upload + edit helpers (Phase 12)
+
+export interface VideoMeta { title: string; description: string; tags: string[]; short: boolean }
+
+/** What YouTube accepts: title max 100 chars without < >, description max 5000 bytes, all tags together max 500 chars. */
+export function cleanMeta(a: { title?: unknown; description?: unknown; tags?: unknown; kind?: unknown }): VideoMeta {
+  const noAngle = (t: string) => t.replace(/[<>]/g, '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ');
+  const short = String(a.kind ?? '').toLowerCase() === 'short';
+  let title = noAngle(String(a.title ?? '')).replace(/\s+/g, ' ').trim();
+  let description = noAngle(String(a.description ?? '')).trim();
+  const raw = Array.isArray(a.tags) ? a.tags.map(String) : String(a.tags ?? '').split(/[,\n]/);
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  let used = 0;
+  for (const r of raw) {
+    const t = noAngle(r).replace(/^#/, '').replace(/\s+/g, ' ').replace(/,/g, '').trim().slice(0, 30);
+    const k = t.toLowerCase();
+    if (!t || seen.has(k)) continue;
+    const cost = t.length + (t.includes(' ') ? 2 : 0) + 1; // quotes around multi-word tags + comma
+    if (used + cost > 480) break;
+    seen.add(k); tags.push(t); used += cost;
+  }
+  if (short) { // YouTube calls a vertical video of 3 minutes or less a Short; #Shorts makes it explicit
+    if (!/#shorts\b/i.test(title + ' ' + description)) {
+      if (title.length + 8 <= 100 && !description) title = `${title} #Shorts`;
+      else description = `${description}${description ? '\n\n' : ''}#Shorts`;
+    }
+  }
+  title = title.slice(0, 100).trim();
+  while (new TextEncoder().encode(description).length > 4900) description = description.slice(0, -100);
+  return { title, description, tags, short };
+}
+
+/** Quota: a video upload costs 1,600 units, so only about 5 fit a day. Returns an error sentence or ''. */
+export async function uploadQuotaError(env: Env): Promise<string> {
+  return (await getUsage(env, 'yt_units')) + 1600 > 9500 ? 'Aaj ka YouTube quota upload ke liye kaafi nahi bacha (ek upload 1600 units leta hai). Kal try karte hain.' : '';
+}
+
+export async function startUpload(env: Env, m: VideoMeta, privacy: string, size: number, mime: string): Promise<string> {
+  const url = await gresumable(env, 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
+    snippet: { title: m.title, description: m.description, tags: m.tags, categoryId: '22' },
+    status: { privacyStatus: privacy, selfDeclaredMadeForKids: false, embeddable: true },
+  }, size, mime);
+  await addUsage(env, 'yt_units', 1600);
+  return url;
+}
+
+export interface MyVideo { id: string; title: string; views: string; privacy: string; at: string }
+
+/** Newest uploads (about 3 quota units): id, title, views, privacy. */
+export async function myVideos(env: Env, max = 10): Promise<MyVideo[]> {
+  if (await overCap(env)) return [];
+  const ch = await gget(env, `${B}/channels?part=contentDetails&mine=true`);
+  await addUsage(env, 'yt_units', 1);
+  const uploads = ch.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+  if (!uploads) return [];
+  const pl = await gget(env, `${B}/playlistItems?part=contentDetails&maxResults=${Math.min(25, Math.max(1, max))}&playlistId=${encodeURIComponent(uploads)}`);
+  await addUsage(env, 'yt_units', 1);
+  const ids = (pl.items ?? []).map((i: any) => i.contentDetails?.videoId).filter(Boolean).join(',');
+  if (!ids) return [];
+  const v = await gget(env, `${B}/videos?part=snippet,statistics,status&id=${ids}`);
+  await addUsage(env, 'yt_units', 1);
+  return (v.items ?? []).map((x: any) => ({ id: String(x.id), title: oneLine(x.snippet?.title, 90), views: String(x.statistics?.viewCount ?? '?'), privacy: String(x.status?.privacyStatus ?? '?'), at: String(x.snippet?.publishedAt ?? '').slice(0, 10) }));
+}
+
+export async function videoSnippet(env: Env, id: string): Promise<any | null> {
+  const v = await gget(env, `${B}/videos?part=snippet&id=${encodeURIComponent(id)}`);
+  await addUsage(env, 'yt_units', 1);
+  return v.items?.[0]?.snippet ?? null;
+}
+
+/** Changes title/description/tags of one video. YouTube needs the full snippet back, so unchanged parts are copied from the live video. */
+export async function updateVideo(env: Env, id: string, snippet: any, next: { title?: string; description?: string; tags?: string[] }): Promise<void> {
+  const body = { id, snippet: { title: next.title ?? snippet.title, description: next.description ?? snippet.description ?? '', tags: next.tags ?? snippet.tags ?? [], categoryId: snippet.categoryId ?? '22' } };
+  await gput(env, `${B}/videos?part=snippet`, body);
+  await addUsage(env, 'yt_units', 50);
 }

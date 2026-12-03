@@ -1,17 +1,57 @@
-# Stockky side: KIRA read-only router + push (apply by hand, review first)
+# Stockky se KIRA jodna
 
-Stockky handles REAL money. Nothing here has been run against your repo. Read `CHANGELOG.md` first (README rule for money paths).
+Code dono taraf likha ja chuka hai. Stockky: Round 718 (E738). Router sirf GET hai; portfolio mein sirf Real Trade ki REAL positions aati hain (Position Stocks nahi).
+Asli server par abhi kuch nahi chala, isliye har step ke baad check karo. Deploy market band hone ke baad karo.
 
-1. Decide where the router lives: **api-gateway** (public URL becomes `/api/kira/...`, set `STOCKKY_KIRA_PREFIX=/api/kira`) or **real-trade-service** (`/realtrade/kira/...`, set `STOCKKY_KIRA_PREFIX=/realtrade/kira`). Read the code and pick the one that already has safe read access to positions.
-2. Copy `kira_router.py` into that service as its own file; `app.include_router(router)`. Wire the four `_load_*` stubs to EXISTING read functions only. Use a read-only DB connection.
-3. Add `KIRA_READ_KEY` (long random, same value as the KIRA Worker secret) to that service's env in `docker compose`.
-4. nginx: add `limit_req` for the `/kira` path.
-5. Copy `kira_push.py`; call `push_to_kira(...)` next to the existing Telegram alert in `watchlist_moves` / `pattern_alerts`. Env: `KIRA_HOOK_URL`, `STOCK_WEBHOOK_SECRET` (same as KIRA's).
-6. Add one CHANGELOG.md bullet, e.g.: `- Added read-only /kira/* router (GET only, KIRA_READ_KEY, no trading writes) and signed push sink to KIRA.`
-7. Verify from your laptop:
+## 1. Do keys banao (ek baar)
 ```bash
-curl -s -H "x-kira-key: <KEY>" https://stockky.duckdns.org/api/kira/health        # {"ok":true,"as_of":...}
-curl -s https://stockky.duckdns.org/api/kira/health                               # must be 401
-curl -s -X POST -H "x-kira-key: <KEY>" https://stockky.duckdns.org/api/kira/portfolio -o /dev/null -w "%{http_code}"   # must be 405
+openssl rand -hex 32   # KIRA_READ_KEY
+openssl rand -hex 32   # STOCK_WEBHOOK_SECRET
 ```
-Never put Stockky's admin password or JWT anywhere in KIRA.
+
+## 2. Stockky VM
+Pehle `bash scripts/gates_daily.sh` (container dobara banne par purane logs chale jaate hain). Naya code VM par lao, phir `.env` mein:
+```
+KIRA_READ_KEY=<pehli key>
+STOCK_WEBHOOK_SECRET=<doosri key>
+KIRA_HOOK_URL=https://kira.deepanshu-kira.workers.dev/hooks/stock
+```
+```bash
+docker compose up -d --build real-trade-service notification-scheduler-service
+```
+nginx: dhyan se. Yeh repo wali file host ki file ko poora badal deti hai, isliye pehle farq dekho aur backup lo.
+```bash
+diff /etc/nginx/sites-available/stockky deploy/nginx-stockky.conf
+sudo cp /etc/nginx/sites-available/stockky ~/nginx-stockky.backup
+sudo cp deploy/nginx-stockky.conf /etc/nginx/sites-available/stockky
+sudo nginx -t && sudo systemctl reload nginx
+```
+Agar diff mein `/realtrade/kira` ke alawa bhi farq dikhe, to poori file copy mat karo; sirf `limit_req_zone ... stockky_kira` line aur `location /realtrade/kira/` block haath se jodo.
+
+## 3. KIRA (laptop)
+```bash
+npx wrangler secret put STOCKKY_BASE_URL        # https://stockky.duckdns.org
+npx wrangler secret put KIRA_READ_KEY
+npx wrangler secret put STOCK_WEBHOOK_SECRET
+npm run db:remote
+npx wrangler deploy
+```
+
+## 4. Check
+```bash
+curl -s -H "x-kira-key: <KEY>" https://stockky.duckdns.org/realtrade/kira/health      # {"ok":true,...}
+curl -s -o /dev/null -w "%{http_code}\n" https://stockky.duckdns.org/realtrade/kira/health   # 401
+curl -s -o /dev/null -w "%{http_code}\n" -X POST -H "x-kira-key: <KEY>" https://stockky.duckdns.org/realtrade/kira/portfolio   # 403 (nginx); service par seedha 405
+```
+Telegram: `/stockky` -> "online (kira/health)", `/portfolio` -> "REAL portfolio (Stockky) | as_of: ...".
+
+Push check (VM par, ek test message):
+```bash
+docker compose exec notification-scheduler-service python -c "import sys; sys.path.insert(0,'scheduler'); from kira_push import push_to_kira; print(push_to_kira({'type':'info','title':'test','message':'KIRA push test'}))"
+```
+`True` aana chahiye aur Telegram par "Stockky info" message.
+
+## Band karna
+`.env` mein `KIRA_READ_KEY` khali = routes 503. `KIRA_HOOK_URL` khali = push band. Dono ke liye wahi `docker compose up -d` dobara.
+
+Stockky ka admin password ya JWT KIRA mein kabhi mat daalo.

@@ -34,8 +34,7 @@ class Hud(private val act: Activity) {
 
     companion object {
         private var current: Dialog? = null
-        fun dismissCurrent() { try { current?.dismiss() } catch (_: Exception) { } current = null }
-
+        fun dismissCurrent() { try { current?.dismiss() } catch (_: Exception) { }; current = null }
         /** A styled text box for use inside a popup. */
         fun input(act: Activity, hintText: String, multiline: Boolean = false, initial: String = ""): EditText = EditText(act).apply {
             setHint(hintText); setText(initial); setHintTextColor(Color.parseColor("#4F7387")); setTextColor(Color.WHITE); textSize = 15f

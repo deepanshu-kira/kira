@@ -4,9 +4,9 @@ import { GoogleNotConnected } from '../google/client.ts';
 import { eventLines } from '../google/calendar.ts';
 import { newMails, senderName, IMPORTANT_Q } from '../google/gmail.ts';
 import { channelBrief, recentComments } from '../google/youtube.ts';
-import { sget } from '../stockky/client.ts';
+import { sget, quoteRows } from '../stockky/client.ts';
 import { stockError } from '../stockky/commands.ts';
-import { fmtGlobalCues, fmtKiraPortfolio, fmtPicks, fmtQuoteRow, parseQuotes, watchlistSymbols } from '../stockky/format.ts';
+import { fmtGlobalCues, fmtKiraPortfolio, fmtPicks, fmtQuoteRow, watchlistSymbols } from '../stockky/format.ts';
 import { formatISTShort, istDayRange } from '../lib/time.ts';
 import { istParts } from './schedule.ts';
 import { holidayWarning } from './holidays.ts';
@@ -50,7 +50,7 @@ async function stockDown(env: Env): Promise<boolean> { return (await getSetting(
 
 async function watchlistRows(env: Env) {
   const wl = watchlistSymbols(await sget(env, '/api/watchlist'));
-  const rows = parseQuotes(await sget(env, '/api/quotes/bulk-cache'));
+  const rows = await quoteRows(env, wl);
   return { wl, rows: rows.filter((r) => wl.includes(r.symbol)) };
 }
 

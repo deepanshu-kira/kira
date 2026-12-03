@@ -34,7 +34,7 @@ test('schema: re-running is safe and seeds the holiday once', async () => {
 
 test('rules: /rule creates, tick alerts once per day, stale/offline/off stay quiet', async () => {
   let q: unknown = quotes(-4);
-  const { env, f } = await setup({ '/api/quotes/bulk-cache': () => q });
+  const { env, f } = await setup({ '/api/data-feed/bulk-cache': () => q });
   try {
     assert.match((await fridayCommand(env, '/rule fall 3'))!, /Rule #1 laga diya/);
     assert.match((await fridayCommand(env, '/rules'))!, /#1 watchlist ka koi bhi stock 3%/);
@@ -66,7 +66,7 @@ test('rules: /rule creates, tick alerts once per day, stale/offline/off stay qui
 test('rules: stale quotes -> one explanation per day, never an alert; Stockky offline -> silence', async () => {
   let q: unknown = quotes(-9, 4000);
   let status = 200;
-  const { env, f } = await setup({ '/api/quotes/bulk-cache': () => (status === 200 ? q : new Response('x', { status })) });
+  const { env, f } = await setup({ '/api/data-feed/bulk-cache': () => (status === 200 ? q : new Response('x', { status })) });
   try {
     await fridayCommand(env, '/rule fall 3');
     await fridayTick(env, at(MON, 10, 0)); await fridayTick(env, at(MON, 10, 5));
@@ -81,7 +81,7 @@ test('rules: stale quotes -> one explanation per day, never an alert; Stockky of
 
 test('rules: quote without change % uses KIRA day reference (first price of the day)', async () => {
   let ltp = 100;
-  const { env, f } = await setup({ '/api/quotes/bulk-cache': () => ({ quotes: { TCS: { ltp, age_sec: 30 } } }) });
+  const { env, f } = await setup({ '/api/data-feed/bulk-cache': () => ({ quotes: { TCS: { ltp, age_sec: 30 } } }) });
   try {
     await fridayCommand(env, '/rule fall 3');
     await fridayTick(env, at(MON, 10, 0)); assert.equal(f.sent.length, 0); // first sight records the reference
@@ -92,7 +92,7 @@ test('rules: quote without change % uses KIRA day reference (first price of the 
 });
 
 test('price rule fires once and deactivates', async () => {
-  const { env, f } = await setup({ '/api/quotes/bulk-cache': () => quotes(0) });
+  const { env, f } = await setup({ '/api/data-feed/bulk-cache': () => quotes(0) });
   try {
     await fridayCommand(env, '/rule above TCS 4000');
     await fridayTick(env, at(MON, 10, 0)); assert.equal(f.sent.length, 1);
@@ -154,7 +154,7 @@ test('open brief: Stockky data with ages; skipped on holidays; offline Stockky -
   const { env, f } = await setup({
     '/api/market/global-cues': { 'DOW JONES': { price: 40000, change_pct: 0.4 } },
     '/api/stockky-hot/table': { rows: [{ symbol: 'TCS', reason: 'breakout' }], count: 1, fresh: true },
-    '/api/quotes/bulk-cache': () => quotes(1),
+    '/api/data-feed/bulk-cache': () => quotes(1),
     '/api/price-alerts': { alerts: [{ symbol: 'TCS' }], count: 1 },
     '/api/kira/portfolio': () => { throw new Error('REAL must not be fetched unless opted in'); },
   });
@@ -178,7 +178,7 @@ test('open brief: Stockky data with ages; skipped on holidays; offline Stockky -
 test('REAL portfolio in a brief: only after /brief_real on, template only', async () => {
   const { env, f } = await setup({
     '/api/kira/portfolio': { as_of: new Date().toISOString(), positions: [{ symbol: 'TCS', qty: 2, avg_price: 4000, ltp: 4100, pnl: 200 }], total_pnl: 200 },
-    '/api/stockky-hot/table': { rows: [], count: 0 }, '/api/quotes/bulk-cache': () => quotes(1),
+    '/api/stockky-hot/table': { rows: [], count: 0 }, '/api/data-feed/bulk-cache': () => quotes(1),
   }, 'off');
   try {
     env.KIRA_READ_KEY = 'k';
@@ -192,7 +192,7 @@ test('quiet hours: briefs/alerts held then ONE digest after; reminders audible; 
   const nowMin = istParts().min;
   const start = (nowMin + 1439) % 1440, end = (nowMin + 120) % 1440; // quiet right now
   const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  const { env, f } = await setup({ '/api/quotes/bulk-cache': () => quotes(-5) });
+  const { env, f } = await setup({ '/api/data-feed/bulk-cache': () => quotes(-5) });
   try {
     assert.match((await fridayCommand(env, `/quiet ${hhmm(start)} ${hhmm(end)}`))!, /Quiet hours/);
     await fridayCommand(env, '/rule fall 3');
@@ -224,7 +224,7 @@ test('quiet hours: briefs/alerts held then ONE digest after; reminders audible; 
 });
 
 test('KIRA STOP: dispatcher does nothing proactive', async () => {
-  const { env, f } = await setup({ '/api/quotes/bulk-cache': () => quotes(-5) });
+  const { env, f } = await setup({ '/api/data-feed/bulk-cache': () => quotes(-5) });
   try {
     await fridayCommand(env, '/rule fall 3');
     await setSetting(env, 'stop', '1');
@@ -302,7 +302,7 @@ test('commands: /friday status, custom slot, validation, holiday add/del, remind
 });
 
 test('safety: nothing in FRIDAY can reach a blocked Stockky route', async () => {
-  const { env, f } = await setup({ '/api/quotes/bulk-cache': () => quotes(-5), '/api/stockky-hot/table': { rows: [], count: 0 }, '/api/market/global-cues': {}, '/api/price-alerts': { count: 0 } });
+  const { env, f } = await setup({ '/api/data-feed/bulk-cache': () => quotes(-5), '/api/stockky-hot/table': { rows: [], count: 0 }, '/api/market/global-cues': {}, '/api/price-alerts': { count: 0 } });
   try {
     await fridayCommand(env, '/rule fall 3'); await fridayCommand(env, '/brief open'); await fridayCommand(env, '/brief close'); await fridayTick(env, at(MON, 10, 0));
     const bad = /\/(arm|disarm|emergency-pause|close-all|manual-order|approvals|risk-config|dhan|auth|call|notify)(\/|$|\?)|\/api\/trades|positions\/REAL/i;

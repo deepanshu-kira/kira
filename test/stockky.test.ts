@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { isAllowedPath } from '../src/stockky/guard.ts';
 import { signHmac, verifyHmac } from '../src/security/hmac.ts';
-import { fmtAge, fmtQuotes, fmtKiraPortfolio, fmtPositions, fmtPicks, fmtWatchlist, parseQuotes } from '../src/stockky/format.ts';
+import { fmtAge, fmtQuotes, fmtKiraPortfolio, fmtPositions, fmtToday, fmtScalp, fmtGlobalCues, fmtAlerts, fmtPicks, fmtWatchlist, parseQuotes } from '../src/stockky/format.ts';
 
 const P = '/api/kira';
 
 test('guard allows only listed read paths', () => {
-  for (const ok of ['/api/watchlist', '/api/stockky-hot/table?hours=24', '/api/quotes/bulk-cache', '/realtrade/positions/DEMO', `${P}/portfolio`, `${P}/quote?symbol=TCS`])
+  for (const ok of ['/api/watchlist', '/api/stockky-hot/table?hours=24', '/api/data-feed/bulk-cache', '/realtrade/positions/DEMO', `${P}/portfolio`, `${P}/quote?symbol=TCS`])
     assert.equal(isAllowedPath(ok, P), true, ok);
   for (const bad of ['/realtrade/positions/REAL', '/realtrade/arm/x', '/realtrade/emergency-pause', '/api/trades/1', '/api/watchlist/../auth/login',
     '/auth/login', '/api/call/me', '/realtrade/close-all/1', '/realtrade/approvals/approve', '/api/notify', `${P}/portfolio/../arm`, '/api/watchlist?x=<script>'])
@@ -61,4 +61,15 @@ test('Stockky shapes: /kira/portfolio, DEMO positions list, and the /realtrade/k
   assert.equal(isAllowedPath(`${R}/portfolio`, R), true);
   assert.equal(isAllowedPath(`${R}/close-all`, R), false);
   assert.equal(isAllowedPath('/realtrade/positions/REAL', R), false);
+});
+
+test('real Stockky shapes: global cues, price alerts, hot picks, quotes, today, position stocks', () => {
+  assert.match(fmtGlobalCues({ fetched_at: 'x', rows: { '^GSPC': { price: 6000, previous_close: 5970, day_change_pct: 0.5, bar_date: '2026-12-02' } }, missing: [] }), /S&P 500: 6,000 \(0.5%\) \[2026-12-02\]/);
+  assert.match(fmtAlerts({ alerts: [{ symbol: 'TCS', target_price: 4200, direction: 'above' }] }), /TCS above 4,200/);
+  assert.match(fmtPicks({ rows: [{ symbol: 'INFY', summary: '', decision: 'BUY NOW' }] }), /INFY \| BUY NOW/);
+  assert.equal(parseQuotes({ quotes: { TCS: { price: 100, day_change_pct: -1.5, previous_close: 50 } } })[0].chgPct, -1.5);
+  assert.match(fmtToday({ closed: 1, winners: 0, losers: 1, gross_pnl: -20, net_pnl: null, trades: [{ symbol: 'A', gross_pnl: -20, net_pnl: null }] }), /Net: \?/);
+  assert.match(fmtToday({ closed: 0, trades: [] }), /koi position band nahi/);
+  assert.match(fmtScalp({ positions: [{ symbol: 'A', qty: 2, avg_price: 10, ltp: 11, pnl: 2 }], total_pnl: 2 }), /A \| qty 2/);
+  for (const e of ['today', 'positionstocks', 'quotes?symbols=M%26M,TCS']) assert.equal(isAllowedPath(`/realtrade/kira/${e}`, '/realtrade/kira'), true, e);
 });

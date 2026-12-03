@@ -42,7 +42,7 @@ export function parseQuotes(d: any): QuoteRow[] {
     const sym = String(pick(x, 'symbol', 'ticker', 'name') ?? '').toUpperCase();
     if (ltp === null || !sym) continue; // metadata keys (age_sec, as_of...) are not quotes
     // Prefer Stockky's own change %. Else derive it from Stockky's own previous close (still Stockky's number, not KIRA's guess).
-    let chg = numOrNull(pick(x, 'change_pct', 'pct_change', 'chg_pct'));
+    let chg = numOrNull(pick(x, 'change_pct', 'pct_change', 'chg_pct', 'day_change_pct'));
     if (chg === null) {
       const prev = numOrNull(pick(x, 'prev_close', 'previous_close', 'prev_close_price', 'close_prev'));
       if (prev !== null && prev > 0) chg = Math.round(((ltp - prev) / prev) * 10_000) / 100;
@@ -62,24 +62,32 @@ export function fmtQuoteRow(r: QuoteRow): string {
 }
 
 export function fmtQuotes(d: any, only?: string[]): string {
-  let rows = parseQuotes(d);
-  if (!rows.length) return unknownShape(d);
+  const all = parseQuotes(d);
+  if (!all.length) return unknownShape(d);
+  return fmtRows(all, only);
+}
+
+export function fmtRows(all: QuoteRow[], only?: string[]): string {
+  let rows = all;
   if (only?.length) rows = rows.filter((r) => only.includes(r.symbol));
   if (!rows.length) return 'In symbols ka bhav cache mein nahi mila.';
   return rows.slice(0, 25).map(fmtQuoteRow).join('\n');
 }
 
+const CUE_NAMES: Record<string, string> = { '^GSPC': 'S&P 500', '^IXIC': 'Nasdaq', 'BZ=F': 'Brent', 'DX-Y.NYB': 'Dollar index', 'INR=X': 'USD/INR', 'GC=F': 'Gold' };
+
 /** Global cues: shape is unknown, so render {name: number | {price/change}} maps/arrays if they fit, else show raw (labelled). */
 export function fmtGlobalCues(d: any): string {
-  const src = d?.cues ?? d?.data ?? d;
+  const src = d?.cues ?? d?.rows ?? d?.data ?? d;
   const entries: [string, any][] = Array.isArray(src)
     ? src.map((x, i) => [String(pick(x, 'name', 'symbol', 'label') ?? i), x])
     : src && typeof src === 'object' ? Object.entries(src) : [];
   const lines: string[] = [];
   for (const [k, v] of entries) {
     const price = numOrNull(typeof v === 'object' && v ? pick(v, 'ltp', 'price', 'last', 'value', 'close') : v);
-    const chg = typeof v === 'object' && v ? numOrNull(pick(v, 'change_pct', 'pct_change', 'chg_pct', 'change')) : null;
-    if (price !== null) lines.push(`${clean(k, 24)}: ${num(price)}${chg !== null ? ` (${num(chg)}%)` : ''}`);
+    const chg = typeof v === 'object' && v ? numOrNull(pick(v, 'change_pct', 'pct_change', 'chg_pct', 'day_change_pct', 'change')) : null;
+    const bar = typeof v === 'object' && v ? pick(v, 'bar_date') : undefined;
+    if (price !== null) lines.push(`${clean(CUE_NAMES[k] ?? k, 24)}: ${num(price)}${chg !== null ? ` (${num(chg)}%)` : ''}${bar ? ` [${clean(bar, 10)}]` : ''}`);
   }
   if (lines.length) return lines.slice(0, 10).join('\n');
   return d === undefined || d === null ? 'Global cues nahi mile.' : unknownShape(d);
@@ -88,14 +96,14 @@ export function fmtGlobalCues(d: any): string {
 export function fmtPicks(d: any): string {
   const rows = arr(d, 'rows');
   if (!rows.length) return d?.count === 0 ? 'Pichhle 24 ghante mein koi hot pick nahi.' : unknownShape(d);
-  const lines = rows.slice(0, 10).map((r) => `- ${clean(pick(r, 'symbol', 'ticker', 'stock'), 20)} | ${clean(pick(r, 'reason', 'signal', 'setup', 'note') ?? '', 100)}`);
+  const lines = rows.slice(0, 10).map((r) => `- ${clean(pick(r, 'symbol', 'ticker', 'stock'), 20)} | ${clean(pick(r, 'reason', 'signal', 'setup', 'note', 'summary', 'decision') || r?.decision || '', 100)}`);
   return `Hot picks (${rows.length}${d?.fresh === false ? ', data purana ho sakta hai' : ''}):\n${lines.join('\n')}\nGeneral info, not investment advice.`;
 }
 
 export function fmtAlerts(d: any): string {
   const a = arr(d, 'alerts');
   if (!a.length) return d?.count === 0 ? 'Koi price alert laga nahi hai.' : unknownShape(d);
-  return `Price alerts (${a.length}):\n` + a.slice(0, 15).map((x) => `- ${clean(pick(x, 'symbol'), 20)} ${clean(pick(x, 'condition', 'direction', 'type') ?? '', 20)} ${num(pick(x, 'price', 'target', 'level'))}`).join('\n');
+  return `Price alerts (${a.length}):\n` + a.slice(0, 15).map((x) => `- ${clean(pick(x, 'symbol'), 20)} ${clean(pick(x, 'condition', 'direction', 'type') ?? '', 20)} ${num(pick(x, 'target_price', 'price', 'target', 'level'))}`).join('\n');
 }
 
 export function fmtPositions(d: any, label: string): string {
@@ -114,4 +122,23 @@ export function fmtKiraPortfolio(d: any): string {
   const total = d?.total_pnl !== undefined ? `\nTotal PnL: ${num(d.total_pnl)}` : '';
   const missing = Number(d?.price_missing) > 0 ? `\n${num(d.price_missing)} position ka live bhav nahi mila (?), isliye total bhi ?.` : '';
   return `${head}\n${body}${total}${missing}${stale}`;
+}
+
+const asOfLine = (d: any): string => { const t = Date.parse(d?.as_of ?? ''); return `as_of: ${Number.isFinite(t) ? formatISTShort(t) : 'pata nahi'}`; };
+
+/** REAL trades closed today from /kira/today. Template only, never passed to a model. */
+export function fmtToday(d: any): string {
+  if (typeof d?.closed !== 'number') return unknownShape(d);
+  const head = `Aaj ke band trades (Real Trade) | ${asOfLine(d)}`;
+  if (d.closed === 0) return `${head}\nAaj koi position band nahi hui.`;
+  const lines = arr(d, 'trades').slice(0, 25).map((t) => `${clean(t?.symbol, 20)} | gross ${num(t?.gross_pnl)} | net ${num(t?.net_pnl)}`);
+  return `${head}\n${lines.join('\n')}\nBand: ${num(d.closed)} (jeet ${num(d.winners)}, haar ${num(d.losers)}) | Gross: ${num(d.gross_pnl)} | Net: ${num(d.net_pnl)}`;
+}
+
+/** Open Position Stocks positions from /kira/positionstocks. Template only, never passed to a model. */
+export function fmtScalp(d: any): string {
+  if (!Array.isArray(d?.positions)) return unknownShape(d);
+  const body = fmtPositions(d, '').trim();
+  const total = d.positions.length ? `\nTotal PnL: ${num(d.total_pnl)}` : '';
+  return `Position Stocks | ${asOfLine(d)}\n${body}${total}`;
 }

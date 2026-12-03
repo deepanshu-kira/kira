@@ -23,6 +23,8 @@
     "EMBED_DIMS": "1024",
     "AI_DAILY_CAP": "800",
     "GROQ_DAILY_CAP": "800",
+    "CF_CHAT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "CF_DAILY_CAP": "300",
     "MAX_FACTS": "4000",
     "PUBLIC_URL": "https://kira.deepanshu-kira.workers.dev",
     "STOCKKY_KIRA_PREFIX": "/realtrade/kira"

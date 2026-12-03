@@ -20,6 +20,8 @@ export interface Env {
   MODEL_LIVE?: string;
   LIVE_TOOLSET?: string; // "all" (default) or "core": fewer tools declared to Live voice
   MODEL_TTS?: string;
+  CF_CHAT_MODEL?: string; // optional: Workers AI chat model used as the 3rd AI
+  CF_DAILY_CAP?: string;
   TTS_VOICE?: string;
   // vars (wrangler.jsonc)
   MODEL_REASON: string;

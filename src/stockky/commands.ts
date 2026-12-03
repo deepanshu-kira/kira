@@ -1,6 +1,6 @@
 import type { Env } from '../types.ts';
-import { sget, healthCheck, StockkyOffline, StockkyNotConfigured, StockkyHttp } from './client.ts';
-import { fmtKiraPortfolio, fmtPositions, fmtQuotes, fmtWatchlist, fmtPicks } from './format.ts';
+import { sget, quoteRows, healthCheck, StockkyOffline, StockkyNotConfigured, StockkyHttp } from './client.ts';
+import { fmtKiraPortfolio, fmtPositions, fmtRows, fmtWatchlist, fmtPicks, fmtToday, fmtScalp, fmtAlerts, fmtGlobalCues } from './format.ts';
 import { isSymbol } from './guard.ts';
 import { audit } from '../db.ts';
 
@@ -34,12 +34,21 @@ export async function stockCommand(env: Env, text: string): Promise<string | nul
       await audit(env, 'stock_portfolio', 'L0', 'demo-ok');
       return fmtPositions(d, 'DEMO (paper) positions' + (env.KIRA_READ_KEY ? '' : ' - REAL ke liye /kira router chahiye'));
     }
+    if (cmd === '/today' || cmd === '/scalp') {
+      if (!env.KIRA_READ_KEY) return 'Iske liye KIRA_READ_KEY aur Stockky ka /kira router chahiye.';
+      const d = await sget(env, `${prefix}/${cmd === '/today' ? 'today' : 'positionstocks'}`, { kira: true });
+      await audit(env, cmd === '/today' ? 'stock_today' : 'stock_scalp', 'L0', 'real-ok');
+      return cmd === '/today' ? fmtToday(d) : fmtScalp(d);
+    }
+    if (cmd === '/alerts') return fmtAlerts(await sget(env, '/api/price-alerts'));
+    if (cmd === '/global') return fmtGlobalCues(await sget(env, '/api/market/global-cues'));
     if (cmd === '/watchlist') return fmtWatchlist(await sget(env, '/api/watchlist'));
     if (cmd === '/picks') return fmtPicks(await sget(env, '/api/stockky-hot/table?hours=24'));
     if (cmd === '/quote') {
       const sym = (rest[0] ?? '').toUpperCase();
       if (!isSymbol(sym)) return 'Aise likho: /quote RELIANCE';
-      return fmtQuotes(await sget(env, '/api/quotes/bulk-cache'), [sym]);
+      const rows = await quoteRows(env, [sym]);
+      return rows.length ? fmtRows(rows, [sym]) : 'Is symbol ka bhav cache mein nahi mila.';
     }
   } catch (e) { return stockError(e); }
   return null;

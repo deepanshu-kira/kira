@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
-import { isAllowedPath } from './guard.ts';
+import { isAllowedPath, isSymbol } from './guard.ts';
+import { parseQuotes, type QuoteRow } from './format.ts';
 
 export class StockkyOffline extends Error {}
 export class StockkyNotConfigured extends Error {}
@@ -35,4 +36,23 @@ export async function healthCheck(env: Env): Promise<{ ok: boolean; via: string 
     if (e instanceof StockkyHttp && e.status === 404) return { ok: true, via: 'kira router missing (404)' };
     return { ok: false, via: String(e instanceof Error ? e.message : e) };
   }
+}
+
+/**
+ * Quote rows. With the KIRA key, asks only for the wanted symbols (/kira/quotes, 100 at a time): the whole cache can be
+ * larger than sget reads. Without the key, or while that route is not deployed (404), reads the open bulk cache.
+ */
+export async function quoteRows(env: Env, symbols: string[]): Promise<QuoteRow[]> {
+  const wanted = [...new Set(symbols.filter(isSymbol))];
+  if (env.KIRA_READ_KEY && wanted.length) {
+    const prefix = env.STOCKKY_KIRA_PREFIX || '/realtrade/kira';
+    try {
+      const rows: QuoteRow[] = [];
+      for (let i = 0; i < wanted.length && i < 300; i += 100) {
+        rows.push(...parseQuotes(await sget(env, `${prefix}/quotes?symbols=${wanted.slice(i, i + 100).map(encodeURIComponent).join(',')}`, { kira: true })));
+      }
+      return rows;
+    } catch (e) { if (!(e instanceof StockkyHttp && e.status === 404)) throw e; }
+  }
+  return parseQuotes(await sget(env, '/api/data-feed/bulk-cache'));
 }

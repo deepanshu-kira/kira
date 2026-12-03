@@ -1,6 +1,6 @@
 # Stockky se KIRA jodna
 
-Code dono taraf likha ja chuka hai. Stockky: Round 718 (E738). Router sirf GET hai; portfolio mein sirf Real Trade ki REAL positions aati hain (Position Stocks nahi).
+Code dono taraf likha ja chuka hai. Stockky: Round 718 (E738). Router sirf GET hai. `/portfolio` aur `/today` Real Trade ke REAL aankde dete hain, `/scalp` Position Stocks ki khuli positions.
 Asli server par abhi kuch nahi chala, isliye har step ke baad check karo. Deploy market band hone ke baad karo.
 
 ## 1. Do keys banao (ek baar)
@@ -43,7 +43,7 @@ curl -s -H "x-kira-key: <KEY>" https://stockky.duckdns.org/realtrade/kira/health
 curl -s -o /dev/null -w "%{http_code}\n" https://stockky.duckdns.org/realtrade/kira/health   # 401
 curl -s -o /dev/null -w "%{http_code}\n" -X POST -H "x-kira-key: <KEY>" https://stockky.duckdns.org/realtrade/kira/portfolio   # 403 (nginx); service par seedha 405
 ```
-Telegram: `/stockky` -> "online (kira/health)", `/portfolio` -> "REAL portfolio (Stockky) | as_of: ...".
+Telegram: `/stockky` -> "online (kira/health)", `/portfolio` -> "REAL portfolio (Stockky) | as_of: ...", phir `/today`, `/scalp`, `/quote RELIANCE`, `/alerts`, `/global`.
 
 Push check (VM par, ek test message):
 ```bash

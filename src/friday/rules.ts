@@ -1,7 +1,7 @@
 import type { Env } from '../types.ts';
 import { audit } from '../db.ts';
-import { sget, StockkyOffline, StockkyNotConfigured } from '../stockky/client.ts';
-import { parseQuotes, watchlistSymbols, fmtAge, type QuoteRow } from '../stockky/format.ts';
+import { sget, quoteRows, StockkyOffline, StockkyNotConfigured } from '../stockky/client.ts';
+import { watchlistSymbols, fmtAge, type QuoteRow } from '../stockky/format.ts';
 import { isSymbol } from '../stockky/guard.ts';
 import { istParts } from './schedule.ts';
 import { proactive } from './notify.ts';
@@ -132,8 +132,8 @@ export async function pollRules(env: Env): Promise<{ fired: number }> {
   let rows: QuoteRow[];
   let watchlist: Set<string> | null = null;
   try {
-    rows = parseQuotes(await sget(env, '/api/quotes/bulk-cache'));
     if (rules.some((r) => r.scope === 'watchlist')) watchlist = new Set(watchlistSymbols(await sget(env, '/api/watchlist')));
+    rows = await quoteRows(env, [...rules.map((r) => r.scope).filter((x) => x !== 'watchlist'), ...(watchlist ?? [])]);
   } catch (e) {
     if (e instanceof StockkyOffline || e instanceof StockkyNotConfigured) return { fired: 0 }; // the offline watcher already tells Boss
     throw e;

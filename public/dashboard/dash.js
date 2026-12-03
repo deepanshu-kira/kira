@@ -128,7 +128,10 @@ const TABS = {
       const typing = el('div', { class: 'b ai typing' }, el('span', { class: 'who' }, 'KIRA'), el('span', { class: 'dots' }, el('span'), el('span'), el('span')));
       log.prepend(typing); setOrb('think');
       let reply = '';
-      try { const r = await send('/chat', 'POST', { text }); reply = r.spoken || r.say || ''; chatLog.push({ who: 'ai', text: r.say || r.error || '...', pending: r.pending || [] }); }
+      try {
+        if (text.startsWith('/')) { const r = await send('/cmd', 'POST', { text }); chatLog.push({ who: 'ai', text: r.text || r.error || '...', pending: r.pending || [] }); }
+        else { const r = await send('/chat', 'POST', { text }); reply = r.spoken || r.say || ''; chatLog.push({ who: 'ai', text: r.say || r.error || '...', pending: r.pending || [] }); }
+      }
       catch (e) { chatLog.push({ who: 'ai', text: 'Connection me dikkat: ' + String(e.message || e) }); }
       busy = false; paint(); if (reply) speak(reply); else setOrb('idle');
     };
@@ -151,6 +154,59 @@ const TABS = {
     spk.addEventListener('click', () => { unlockAudio(); speakOn = !speakOn; localStorage.setItem('kira_speak', speakOn ? '1' : '0'); spk.textContent = speakOn ? '🔊' : '🔇'; if (!speakOn) { stopSpeaking(); setOrb('idle'); } });
     paint();
     v.append(el('div', {}, el('div', { class: 'composer' }, spk, box, lang, mic, el('button', { class: 'go', onclick: () => ask(box.value) }, '➤')), log));
+  },
+  Commands: async (v) => {
+    const out = el('div', { class: 'card' }, 'Button dabao ya neeche command likho. Result yahin dikhega.');
+    const run = async (text) => {
+      out.textContent = 'Chal raha hai...';
+      try {
+        const r = await send('/cmd', 'POST', { text });
+        out.textContent = r.text || r.error || 'Ho gaya.';
+        for (const p of r.pending || []) {
+          const note = el('div', { class: 'msg' });
+          const act = (verb) => async () => { note.textContent = (await send(`/approvals/${p.id}/${verb}`, 'POST', {})).say || 'Ho gaya.'; };
+          out.append(el('div', { class: 'ap' }, p.preview, el('div', { class: 'row' }, el('button', { class: 'go', onclick: act('approve') }, 'APPROVE'), el('button', { class: 'no', onclick: act('reject') }, 'REJECT')), note));
+        }
+      } catch (e) { out.textContent = String(e.message || e); }
+    };
+    const box = el('input', { placeholder: '/rule fall 3   ya   /quote TCS', autocomplete: 'off', autocapitalize: 'none', enterkeyhint: 'send' });
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && box.value.trim()) { run(box.value.trim()); } });
+    const fill = (t) => () => { box.value = t; box.focus(); };
+    const GROUPS = [
+      ['Stockky (sirf padhna)', [['Online?', '/stockky'], ['Portfolio', '/portfolio'], ['Portfolio demo', '/portfolio demo'], ['Aaj ke trades', '/today'], ['Position Stocks', '/scalp'], ['Watchlist', '/watchlist'], ['Hot picks', '/picks'], ['Price alerts', '/alerts'], ['Global cues', '/global'], ['Quote...', null, '/quote RELIANCE']]],
+      ['Briefs', [['Morning', '/brief morning'], ['Market open', '/brief open'], ['Market close', '/brief close'], ['Night', '/brief night'], ['Weekly', '/brief weekly'], ['REAL in brief ON', '/brief_real on'], ['REAL in brief OFF', '/brief_real off']]],
+      ['Rules / alerts', [['Meri rules', '/rules'], ['Girne par...', null, '/rule fall 3'], ['Chadhne par...', null, '/rule rise 5 TCS'], ['Upar...', null, '/rule above RELIANCE 3000'], ['Niche...', null, '/rule below INFY 1400'], ['Rule hatao...', null, '/rule_del 1']]],
+      ['FRIDAY / samay', [['FRIDAY haal', '/friday'], ['Quiet hours', '/quiet'], ['Quiet set...', null, '/quiet 23:00 07:00'], ['Holidays', '/holiday'], ['Holiday jodo...', null, '/holiday add 2026-12-25 Christmas'], ['Reminders', '/reminders']]],
+      ['Life organizer', [['Aaj ka plan', '/plan'], ['Tasks', '/tasks'], ['Kharcha', '/spent today'], ['Habits', '/habits'], ['Sab commands', '/life'], ['Task jodo...', null, '/task Bijli bill due:kal'], ['Kharcha jodo...', null, '/spend 250 food chai']]],
+      ['System', [['Status', '/status'], ['Health', '/health'], ['AI haal', '/ai'], ['Yaadein', '/facts'], ['Audit', '/audit'], ['Automations', '/automations'], ['Devices', '/devices'], ['WhatsApp list', '/wa list'], ['Google jodo', '/connect_google'], ['Google (likhna bhi)', '/connect_google write'], ['Backup Telegram par', '/backup'], ['Help', '/help']]],
+    ];
+    v.append(el('div', { class: 'composer' }, box, el('button', { class: 'go', onclick: () => box.value.trim() && run(box.value.trim()) }, '▶')), out);
+    for (const [title, items] of GROUPS) {
+      v.append(el('h3', {}, title), el('div', { class: 'row' }, ...items.map(([label, cmd, tpl]) => el('button', { onclick: cmd ? () => run(cmd) : fill(tpl) }, label))));
+    }
+    v.append(el('p', { class: 'dim' }, 'Jin buttons par "..." hai wo input box mein ek namuna bhar dete hain: usse badalke ▶ dabao.'));
+  },
+  AI: async (v) => {
+    const msg = el('p', { class: 'msg' });
+    const BADGE = { ok: '🟢 chal raha hai', cooldown: '🟠 thodi der aaram (5 min)', off: '⚫ band', 'no-key': '🔴 key/setup nahi', capped: '🟠 aaj ka limit poora' };
+    const ago = (t) => { if (!t) return '-'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'abhi' : m < 90 ? m + ' min pehle' : Math.round(m / 60) + ' ghante pehle'; };
+    const { items } = await getJson('/ai');
+    v.append(el('p', { class: 'dim' }, 'KIRA upar se neeche in AI ko try karti hai. Koi AI limit, error ya down ho to wahi poora kaam (baatcheet + tools ka data) agle AI ko turant de diya jata hai. Order badalne ke liye ▲▼ dabao.'));
+    const names = items.map((i) => i.name);
+    const save = async (body) => { await send('/ai', 'POST', body); openTab('AI'); };
+    items.forEach((a, idx) => {
+      const test = el('button', {}, 'Test');
+      test.addEventListener('click', async () => { test.textContent = '...'; const r = await send('/ai/test', 'POST', { name: a.name }); msg.className = 'msg' + (r.ok ? '' : ' err'); msg.textContent = r.text; test.textContent = 'Test'; });
+      v.append(el('div', { class: 'card' },
+        `#${a.position}  ${a.label}\n${BADGE[a.status] || a.status}\nAaj: ${a.used}/${a.cap} calls\nModel: ${a.model}\nAakhri safal: ${ago(a.lastOk)}` + (a.lastErr ? `\nAakhri error (${ago(a.lastErrAt)}): ${a.lastErr}` : ''),
+        el('div', { class: 'row' },
+          el('button', { class: a.enabled ? 'no' : 'go', onclick: () => save({ name: a.name, on: !a.enabled }) }, a.enabled ? 'BAND KARO' : 'CHALU KARO'),
+          idx > 0 ? el('button', { onclick: () => { const o = [...names]; [o[idx - 1], o[idx]] = [o[idx], o[idx - 1]]; save({ order: o }); } }, '▲') : '',
+          idx < items.length - 1 ? el('button', { onclick: () => { const o = [...names]; [o[idx + 1], o[idx]] = [o[idx], o[idx + 1]]; save({ order: o }); } }, '▼') : '',
+          test)));
+    });
+    v.append(msg);
+    v.append(el('p', { class: 'dim' }, 'Gemini aur Groq ki key Cloudflare secrets mein hoti hai (GEMINI_API_KEY, GROQ_API_KEY). Cloudflare Workers AI ko key nahi chahiye, wo free quota se chalta hai.'));
   },
   Status: async (v) => {
     const s = await getJson('/state');
@@ -448,7 +504,8 @@ const TABS = {
   Devices: async (v) => {
     const { items, me } = await getJson('/devices');
     for (const d of items) v.append(el('div', { class: 'card' }, `${d.id} | ${d.name}${d.id === me ? ' (ye browser)' : ''}${d.revoked ? ' | HATAYA GAYA' : ''}`, d.revoked ? '' : el('div', { class: 'row' }, el('button', { class: 'no', onclick: async () => { if (confirm('Is device ko hata doon?')) { await api('/devices/' + d.id, { method: 'DELETE' }); openTab('Devices'); } } }, 'Revoke'))));
-    v.append(el('div', { class: 'row' }, el('button', { onclick: () => { localStorage.removeItem(KEY); show(); } }, 'Is browser se logout')));
+    const codeBox = el('p', { class: 'msg' });
+    v.append(el('div', { class: 'row' }, el('button', { class: 'go', onclick: async () => { const r = await send('/pair/new', 'POST', {}); codeBox.textContent = `Naya code: ${r.code} (10 minute, ek baar). Server: ${r.server}`; } }, 'Naya device code'), el('button', { onclick: () => { localStorage.removeItem(KEY); show(); } }, 'Is browser se logout')), codeBox);
   },
   Backup: async (v) => {
     const msg = el('p', { class: 'msg' });

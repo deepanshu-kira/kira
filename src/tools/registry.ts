@@ -7,9 +7,9 @@ import { unreadMails, readMail } from '../google/gmail.ts';
 import { eventLines } from '../google/calendar.ts';
 import { channelSummary } from '../google/youtube.ts';
 import { istDayRange } from '../lib/time.ts';
-import { sget } from '../stockky/client.ts';
+import { sget, quoteRows } from '../stockky/client.ts';
 import { stockError } from '../stockky/commands.ts';
-import { fmtAlerts, fmtPicks, fmtPositions, fmtQuotes, fmtWatchlist } from '../stockky/format.ts';
+import { fmtAlerts, fmtGlobalCues, fmtPicks, fmtPositions, fmtRows, fmtWatchlist } from '../stockky/format.ts';
 import { isSymbol } from '../stockky/guard.ts';
 import { phoneTools } from './phone.ts';
 import { writeTools } from './write.ts';
@@ -147,12 +147,13 @@ const tools: Tool[] = [
     run: (env, a) => stk(async () => {
       const sym = String(a.symbol).toUpperCase();
       if (!isSymbol(sym)) return 'Symbol galat hai.';
-      return fmtQuotes(await sget(env, '/api/quotes/bulk-cache'), [sym]);
+      const rows = await quoteRows(env, [sym]);
+      return rows.length ? fmtRows(rows, [sym]) : 'Is symbol ka bhav cache mein nahi mila.';
     }),
   },
   {
     name: 'stock_global_cues', level: 'L0', description: 'Global market cues from Stockky (raw, truncated).', schema: {},
-    run: (env) => stk(async () => JSON.stringify(await sget(env, '/api/market/global-cues')).slice(0, 1200)),
+    run: (env) => stk(async () => fmtGlobalCues(await sget(env, '/api/market/global-cues'))),
   },
   {
     name: 'stock_demo_positions', level: 'L0', description: 'DEMO (paper) positions only. REAL portfolio is NOT available to you.', schema: {},

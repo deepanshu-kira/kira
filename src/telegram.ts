@@ -54,7 +54,8 @@ Seedha likho ya bolo: baat, reminder ("kal 4 baje yaad dilana"), note ("ye yaad 
 /pending - approvals
 /audit - aakhri tool calls
 /portfolio - Stockky (REAL agar router laga ho, "/portfolio demo" paper)
-/quote RELIANCE, /watchlist, /picks, /stockky (health)
+/quote RELIANCE, /watchlist, /picks, /alerts, /global, /stockky (health)
+/today (aaj ke band REAL trades), /scalp (Position Stocks)
 /friday - apne-aap kaam ka haal (subah 08:30, market 09:10 / 15:45, raat 21:30)
 /brief morning|open|close|night - abhi brief maango
 /rule fall 3 (watchlist ka koi stock 3% gire), /rule above RELIANCE 3000, /rules, /rule_del <id>

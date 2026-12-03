@@ -102,8 +102,8 @@ Gemini free tier ka data Google apne products sudharne mein use kar sakta hai. O
 Stockky ka read-only `/kira/*` router ab Stockky repo mein hai (`services/real-trade-service/kira_router.py`, Round 718 / E738). Jodne ke steps: `docs/stockky/INSTALL.md`. Asli Stockky par abhi test nahi hua.
 
 ### Do tarah ke raaste
-1. **Abhi se (bina Stockky badle):** `/api/stockky-hot/table`, `/api/watchlist`, `/api/price-alerts`, `/api/quotes/bulk-cache`, `/api/market/global-cues`, `/realtrade/positions/DEMO`.
-2. **Router lagne ke baad:** `/kira/health|portfolio|quote|watchlist|signals` (KIRA_READ_KEY header). REAL portfolio sirf yahin se.
+1. **Abhi se (bina Stockky badle):** `/api/stockky-hot/table`, `/api/watchlist`, `/api/price-alerts`, `/api/data-feed/bulk-cache`, `/api/market/global-cues`, `/realtrade/positions/DEMO`.
+2. **Router lagne ke baad:** `/kira/health|portfolio|today|positionstocks|quote|quotes|watchlist|signals` (KIRA_READ_KEY header). REAL aankde sirf yahin se.
 
 Code mein hard allowlist hai (`src/stockky/guard.ts`): sirf GET, sirf ye exact paths. `/arm`, `/close-all`, `/manual-order`, `/approvals`, `/risk-config`, `/dhan`, `/auth`, `/call`, `/notify`, `/api/trades` kisi bhi haal mein nahi chalte; REAL positions ka open route bhi nahi.
 
@@ -114,7 +114,7 @@ Code mein hard allowlist hai (`src/stockky/guard.ts`): sirf GET, sirf ye exact p
 - Note: Telegram par aaya REAL data aapke Telegram chat history mein rehta hai.
 
 ### Commands
-`/stockky` (online?), `/portfolio [demo]`, `/quote RELIANCE`, `/watchlist`, `/picks`. Ye sab bina AI call ke chalte hain.
+`/stockky` (online?), `/portfolio [demo]`, `/today`, `/scalp`, `/quote RELIANCE`, `/watchlist`, `/picks`, `/alerts`, `/global`. Ye sab bina AI call ke chalte hain.
 
 ### Setup
 ```bash

@@ -6,11 +6,11 @@ export const OPEN_PATHS = [
   '/api/stockky-hot/table',
   '/api/watchlist',
   '/api/price-alerts',
-  '/api/quotes/bulk-cache',
+  '/api/data-feed/bulk-cache',
   '/api/market/global-cues',
   '/realtrade/positions/DEMO', // DEMO only; REAL needs admin login and is never called directly
 ];
-export const KIRA_ENDPOINTS = ['health', 'portfolio', 'quote', 'watchlist', 'signals'];
+export const KIRA_ENDPOINTS = ['health', 'portfolio', 'today', 'positionstocks', 'quote', 'quotes', 'watchlist', 'signals'];
 
 export function isAllowedPath(pathAndQuery: string, kiraPrefix: string): boolean {
   if (BLOCKED_RE.test(pathAndQuery)) return false;

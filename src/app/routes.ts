@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { audit, getSetting, getUsage, isStopped, setSetting } from '../db.ts';
-import { authDevice, listDevices, redeemPairCode, revokeDevice } from './devices.ts';
+import { authDevice, createPairCode, listDevices, redeemPairCode, revokeDevice } from './devices.ts';
+import { dashCommand, DASH_HELP } from './cmd.ts';
+import { aiStatus, setEnabled, setOrder, testProvider } from '../ai/provider.ts';
 import { claimOutbox, finishOutbox } from './outbox.ts';
 import { incomingWhatsApp } from './wa.ts';
 import { saveMeeting } from './meeting.ts';
@@ -284,5 +286,36 @@ appRoutes.post('/share', async (c) => {
   try { return c.json({ summary: await summarizeShared(c.env, { url: b.url ? String(b.url) : undefined, text: b.text ? String(b.text) : undefined }) }); }
   catch (e) { return c.json({ error: e instanceof AIUnavailable ? AI_DOWN : (friendlyError(e) ?? 'Ye share nahi padh payi.') }, 422); }
 });
+
+
+// Dashboard is the control room: any "/command" runs here (same handlers as Telegram, no AI call).
+appRoutes.post('/cmd', async (c) => {
+  const b = await json(c);
+  const text = String(b.text ?? '').trim().slice(0, 1000);
+  if (!text.startsWith('/')) return c.json({ error: 'command / se shuru hona chahiye' }, 400);
+  if (b.locked && !['/help', '/stockky', '/health', '/ai'].includes(text.split(/\s+/)[0].toLowerCase())) return c.json({ error: LOCKED_MSG }, 403);
+  const low = text.split(/\s+/)[0].toLowerCase();
+  if (low === '/stop' || low === '/kira') return c.json({ text: 'STOP/START ke liye Status tab ka button use karo.' });
+  try {
+    const r = await dashCommand(c.env, text);
+    return c.json(r ?? { text: DASH_HELP });
+  } catch (e) {
+    if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400);
+    console.error('dash cmd failed', String(e).slice(0, 200));
+    return c.json({ error: 'Command chalate waqt dikkat aayi.' }, 500);
+  }
+});
+appRoutes.post('/pair/new', async (c) => c.json({ code: await createPairCode(c.env), server: c.env.PUBLIC_URL }));
+
+// "AI" tab: every AI KIRA has, failover order, on/off, today's use, health, and a test button.
+appRoutes.get('/ai', async (c) => c.json({ items: await aiStatus(c.env) }));
+appRoutes.post('/ai', async (c) => {
+  const b = await json(c);
+  if (Array.isArray(b.order)) await setOrder(c.env, b.order.map(String));
+  if (typeof b.name === 'string' && typeof b.on === 'boolean') await setEnabled(c.env, b.name, b.on);
+  await audit(c.env, 'ai_config', 'L3', 'ok', JSON.stringify({ order: b.order, name: b.name, on: b.on }).slice(0, 200));
+  return c.json({ items: await aiStatus(c.env) });
+});
+appRoutes.post('/ai/test', async (c) => c.json(await testProvider(c.env, String((await json(c)).name ?? ''))));
 
 appRoutes.get('/health', async (c) => c.json(await healthReport(c.env)));

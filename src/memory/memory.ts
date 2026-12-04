@@ -70,9 +70,12 @@ export async function listFacts(env: Env, limit = 20): Promise<Fact[]> {
   return results;
 }
 
+// Filler words that match half the facts and drown the useful ones (Hinglish + English + Hindi).
+const FILLER = new Set(['hai', 'hain', 'ho', 'hoga', 'hogi', 'tha', 'thi', 'the', 'kya', 'kyun', 'kyu', 'kab', 'kaise', 'kaun', 'kahan', 'ka', 'ki', 'ke', 'ko', 'se', 'me', 'mein', 'mai', 'main', 'mera', 'meri', 'mere', 'tum', 'aap', 'tumhe', 'mujhe', 'hum', 'yeh', 'ye', 'woh', 'wo', 'vo', 'toh', 'to', 'bhi', 'aur', 'par', 'pe', 'kar', 'karo', 'kiya', 'bata', 'batao', 'dikhao', 'is', 'are', 'was', 'what', 'when', 'how', 'who', 'my', 'of', 'in', 'on', 'and', 'or', 'does', 'did', 'please', 'plz', 'zara', 'है', 'हैं', 'का', 'की', 'के', 'को', 'से', 'में', 'मैं', 'मेरा', 'मेरी', 'मेरे', 'क्या', 'कब', 'कैसे', 'कौन', 'कहाँ', 'और', 'भी', 'पर', 'तो', 'यह', 'वह', 'कर', 'करो', 'बताओ', 'दिखाओ']);
+
 /** FTS first (free, no AI). Vector search only if FTS finds < 3 (saves Workers AI neurons). */
 export async function searchFacts(env: Env, query: string, limit = 6): Promise<Fact[]> {
-  const tokens = (query.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => w.length >= 2).slice(0, 8);
+  const tokens = (query.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => w.length >= 2 && !FILLER.has(w)).slice(0, 8);
   const found = new Map<number, Fact>();
   if (tokens.length) {
     const q = tokens.map((w) => `"${w}"`).join(' OR ');

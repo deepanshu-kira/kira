@@ -1,3 +1,4 @@
+import { syncOffline } from './offline.ts';
 import { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { audit, getSetting, getUsage, isStopped, setSetting } from '../db.ts';
@@ -30,6 +31,12 @@ import { expensesCsv, addDated, addNote, deleteDated, deleteNote, editDated, edi
 import { quickEntry } from '../life/quick.ts';
 import { readBill, holdBill, billSummary } from '../ai/bill.ts';
 import { ToolRefusal } from '../tools/errors.ts';
+import { ackOps, dayView, loadFit, pendingOps, saveFit } from '../fitness/store.ts';
+import { progressText, todayText, weekText } from '../fitness/format.ts';
+import { addCustom, logFood, logWater, logWeight, markTask, nudgeSetting, setNudge } from '../fitness/actions.ts';
+import { fmtSlot } from '../life/logic.ts';
+import { istParts } from '../friday/schedule.ts';
+import { saveLocation, getLocation } from '../lib/location.ts';
 
 type Vars = { Bindings: Env; Variables: { dev: string } };
 export const appRoutes = new Hono<Vars>();
@@ -67,6 +74,7 @@ appRoutes.post('/chat', async (c) => {
   const b = await json(c);
   const text = String(b.text ?? '').trim().slice(0, 2000);
   if (!text) return c.json({ error: 'text khali hai' }, 400);
+  if (b.lat != null && b.lon != null) await saveLocation(c.env, b.lat, b.lon, b.acc).catch(() => null);
   if (await isStopped(c.env)) return c.json({ say: 'STOP mode on hai. Telegram par "KIRA START" bhejo.', pending: [] });
   try {
     const r = await handleText(c.env, 'app', text, { locked: !!b.locked });
@@ -76,6 +84,14 @@ appRoutes.post('/chat', async (c) => {
     return c.json({ say: 'Boss, andar kuch gadbad ho gayi.', pending: [] }, 500);
   }
 });
+
+// Phone/browser location (Boss's own device, stored only in D1 settings, never in backups).
+appRoutes.post('/location', async (c) => {
+  const b = await json(c);
+  const l = await saveLocation(c.env, b.lat, b.lon, b.acc);
+  return l ? c.json({ ok: true, place: l.place ?? null }) : c.json({ error: 'location galat' }, 400);
+});
+appRoutes.get('/location', async (c) => c.json({ loc: await getLocation(c.env) }));
 
 appRoutes.get('/approvals', async (c) => c.json({ pending: await listPending(c.env) }));
 appRoutes.post('/approvals/:id/:verb', async (c) => {
@@ -135,6 +151,54 @@ appRoutes.get('/life/notes', async (c) => {
   try { return c.json({ items: (await findNotes(c.env, { query: c.req.query('q'), tag: c.req.query('tag'), kind: c.req.query('kind'), limit: 20 })).map((n) => ({ id: n.id, kind: n.kind, text: n.text, tags: n.tags.trim(), pinned: !!n.pinned })) }); }
   catch (e) { if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400); throw e; }
 });
+// Phase 16: Fitness. The /fitness/ page is the only writer of the plan state; KIRA's own logs wait here as ops until the page applies and acknowledges them.
+// Personal health data, so never while locked. Text is data: the page renders it with its own escaping, the dashboard card with textContent.
+appRoutes.get('/fitness/state', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  const f = await loadFit(c.env);
+  return c.json({ exists: !!f, d: f?.raw ?? '', u: f?.u ?? 0, ops: await pendingOps(c.env) });
+});
+appRoutes.put('/fitness/state', async (c) => {
+  const text = await c.req.text();
+  if (text.length > 450_000) return c.json({ error: 'bahut bada' }, 413);
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { return c.json({ error: 'JSON galat' }, 400); }
+  const r = await saveFit(c.env, body);
+  return r.ok ? c.json({ ok: true, u: r.u }) : c.json({ error: r.error, u: r.u }, r.status);
+});
+appRoutes.post('/fitness/ops/ack', async (c) => c.json({ acked: await ackOps(c.env, (await json(c)).ids) }));
+appRoutes.get('/fitness/summary', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  const day = istParts().day;
+  return c.json({ text: todayText(await dayView(c.env, day), day) });
+});
+// Dashboard fitness panel: everything the Telegram commands do, without Telegram. Same actions, same validation (a ToolRefusal is a plain 400 message).
+const fitDo = async (c: any, fn: () => Promise<string>) => {
+  try { return c.json({ text: await fn() }); } catch (e) { if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400); throw e; }
+};
+appRoutes.get('/fitness/today', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  const day = istParts().day, v = await dayView(c.env, day), n = await nudgeSetting(c.env);
+  return c.json({ day, linked: !!v, view: v, nudge: n === null ? 'off' : fmtSlot(n) });
+});
+appRoutes.post('/fitness/log', async (c) => {
+  const b = await json(c);
+  switch (b.kind) {
+    case 'water': return fitDo(c, () => logWater(c.env, b.glasses ?? 1));
+    case 'weight': return fitDo(c, () => logWeight(c.env, b.kg, b.waist));
+    case 'food': return fitDo(c, () => logFood(c.env, b.name, b.kcal, b.protein));
+    case 'task': return fitDo(c, () => markTask(c.env, b.task));
+    case 'custom': return fitDo(c, () => addCustom(c.env, b.text));
+    default: return c.json({ error: 'kind galat hai' }, 400);
+  }
+});
+appRoutes.get('/fitness/report', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  const day = istParts().day, k = c.req.query('kind');
+  if (k !== 'week' && k !== 'progress') return c.json({ error: 'kind galat hai' }, 400);
+  return c.json({ text: k === 'week' ? await weekText(c.env, day) : await progressText(c.env, day) });
+});
+appRoutes.post('/fitness/nudge', async (c) => { const b = await json(c); return fitDo(c, () => setNudge(c.env, String(b.value ?? ''))); });
 // The dashboard form (date + time + repeat) -> the same "offsets + when-words" text the Telegram command uses.
 const datedSpec = (b: any): string => {
   const date = String(b.date ?? ''), time = String(b.time ?? ''), rep = String(b.repeat ?? 'once');
@@ -218,6 +282,14 @@ appRoutes.post('/yt/draft', async (c) => {
     title: b.title, description: b.description, tags: b.tags, kind: b.kind, privacy: b.privacy, size: b.size, mime: b.mime, ref: b.ref,
   }, 'owner', { locked: !!b.locked });
   return c.json({ say: r.text, pending: r.pending ? [r.pending] : [] });
+});
+
+// ---- Offline sync: entries the phone wrote with no internet (max 50 per call; see offline.ts)
+appRoutes.post('/offline/sync', async (c) => {
+  const b = await json(c);
+  if (!Array.isArray(b.items)) return c.json({ error: 'items chahiye' }, 400);
+  if (await isStopped(c.env)) return c.json({ results: [], stopped: true }, 409);
+  return c.json({ results: await syncOffline(c.env, b.items) });
 });
 
 // ---- Phone command queue

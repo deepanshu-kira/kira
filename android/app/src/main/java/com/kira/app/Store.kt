@@ -17,6 +17,10 @@ class Store(ctx: Context) {
     var wakeKey: String
         get() = p.getString("wakeKey", "") ?: ""
         set(v) { p.edit().putString("wakeKey", v.trim()).apply() }
+    /** 0.8 = stricter (fewer false wakes), 1.0 normal, 1.25 = easier to wake. */
+    var wakeSens: Float
+        get() = p.getFloat("wakeSens", 1.0f)
+        set(v) { p.edit().putFloat("wakeSens", v).apply() }
     var sleep: Boolean
         get() = p.getBoolean("sleep", false)
         set(v) { p.edit().putBoolean("sleep", v).apply() }

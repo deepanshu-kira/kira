@@ -68,6 +68,7 @@ test('live token: no key, or Google error -> clear refusal, nothing leaked', asy
 
 test('live tool bridge: same lock policy and approvals as the text agent; STOP blocks', async () => {
   const { env, db, f } = await setup();
+  await setSetting(env, 'voice_open', '0'); // strict lock policy = Boss's voice_open switch OFF
   try {
     assert.equal((await liveTool(env, 'phone_torch', { state: 'on' }, true)).ok, true);
     assert.equal((await claimOutbox(env)).length, 1);

@@ -4,6 +4,7 @@ import { proactive } from './friday/notify.ts';
 import { fridayTick } from './friday/tick.ts';
 import { materializeRecurring } from './life/store.ts';
 import { lifeTick } from './life/tick.ts';
+import { fitTick } from './fitness/tick.ts';
 import { expirePending } from './tools/exec.ts';
 import { getSetting, setSetting } from './db.ts';
 import { healthCheck } from './stockky/client.ts';
@@ -15,6 +16,7 @@ import { healthCheck } from './stockky/client.ts';
 export async function dispatch(env: Env): Promise<void> {
   await expirePending(env);
   await env.DB.prepare('DELETE FROM seen_hooks WHERE ts < ?').bind(Date.now() - 86_400_000).run();
+  await env.DB.prepare('DELETE FROM offline_seen WHERE ts < ?').bind(Date.now() - 40 * 86_400_000).run();
   if (await isStopped(env)) return; // KIRA STOP disables automations
   await stockkyWatch(env).catch((e) => console.error('stockky watch failed', String(e).slice(0, 200)));
 
@@ -23,6 +25,9 @@ export async function dispatch(env: Env): Promise<void> {
 
   // Phase 15: "N din pehle" reminders, Pomodoro pings and the birthday-eve ping (1 D1 query when nothing is due).
   await lifeTick(env).catch((e) => console.error('life tick failed', String(e).slice(0, 160)));
+
+  // Phase 16: one gentle evening fitness nudge (only 17:00-22:30 IST, one D1 read; plain code).
+  await fitTick(env).catch((e) => console.error('fit tick failed', String(e).slice(0, 160)));
 
   // Reminders first: they are time-critical and always audible, even in quiet hours (Boss asked for that exact time).
   // At most 8 per tick (the rest follow 5 minutes later) so reminders can never eat the free 50-subrequest budget that briefs need.

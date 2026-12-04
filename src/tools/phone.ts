@@ -41,9 +41,8 @@ export const phoneTools: Tool[] = [
     },
   },
   {
-    name: 'phone_open_app', level: 'L2', description: 'Open an installed app by its name on the phone.',
+    name: 'phone_open_app', level: 'L3', description: "Open an installed app on Boss's phone. \"name\" = the app name in English (WhatsApp, YouTube, Camera, Chrome, Maps, Gallery, Settings, Calculator ...).",
     schema: { name: { type: 'string', required: true, maxLen: 40 } },
-    preview: async (_e, a) => `Phone par app kholna: ${a.name}`,
     run: async (env, a) => { await enqueue(env, 'phone', { action: 'open_app', name: String(a.name) }); return `App kholne ka kaam bhej diya. ${queued}`; },
   },
   {

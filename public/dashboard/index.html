@@ -1,36 +1,62 @@
 <!doctype html>
-<html lang="hi">
+<html lang="hi" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#02040a">
+<meta name="theme-color" content="#0a0c11">
+<meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KIRA">
 <title>KIRA</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="fonts/inter-400.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="fonts/inter-600.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="fonts/poppins-700.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="dash.css">
+<script src="theme.js"></script>
 </head>
 <body>
-<canvas id="bg" aria-hidden="true"></canvas>
-<div class="scan" aria-hidden="true"></div>
-<header>
-  <canvas id="core" width="96" height="96" aria-hidden="true"></canvas>
-  <div class="brand"><h1>K I R A</h1><div class="sub" id="sub">NEURAL ASSISTANT // ONLINE</div></div>
-  <span id="who" class="pill">ONLINE</span>
-</header>
+<div id="netbar" class="netbar" hidden>Internet nahi hai. Wapas aate hi KIRA khud jud jayegi.</div>
 
-<main id="login" class="hero" hidden>
-  <canvas id="bigcore" width="320" height="320" aria-hidden="true"></canvas>
-  <h2>NAMASTE, BOSS</h2>
-  <p>Telegram par <b>/pair</b> bhejo, jo 8 akshar ka code aaye wo yahan likho.</p>
-  <input id="code" placeholder="CODE" autocomplete="off" maxlength="8">
-  <button id="pairBtn" class="go">JODO</button>
-  <p id="loginMsg" class="msg"></p>
+<main id="login" class="login" hidden>
+  <section class="lg-card" aria-labelledby="lgTitle">
+    <canvas id="bigcore" width="320" height="320" aria-hidden="true"></canvas>
+    <div>
+      <h1 class="hero-t" id="lgTitle">Namaste, <span class="grad">Boss</span></h1>
+      <p class="dim mt-s">KIRA aapka private AI assistant hai. Sirf aapke device se khulta hai.</p>
+    </div>
+    <div class="steps">
+      <div class="st"><i>1</i><span>Telegram mein KIRA ko <b>/pair</b> bhejo.</span></div>
+      <div class="st"><i>2</i><span>Jo 8 akshar ka code aaye, neeche likho.</span></div>
+    </div>
+    <label class="sr" for="code">Pairing code</label>
+    <input id="code" placeholder="••••••••" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" inputmode="text" enterkeyhint="go">
+    <button id="pairBtn" class="btn pri" type="button">Jodo</button>
+    <p id="loginMsg" class="msg" role="status" aria-live="polite"></p>
+    <p class="lg-foot"><a href="/privacy.html">Privacy Policy</a> &middot; <a href="/">KIRA kya hai?</a></p>
+  </section>
 </main>
 
-<main id="app" hidden>
-  <nav id="tabs"></nav>
-  <section id="view"></section>
-</main>
+<div id="shell" class="app" hidden>
+  <aside class="sidebar" aria-label="Navigation">
+    <div class="brand"><canvas id="core2" width="96" height="96" aria-hidden="true"></canvas><div><b>KIRA</b><small>Personal AI Assistant</small></div></div>
+    <nav id="tabs" aria-label="Sections"></nav>
+    <div class="side-foot" id="sideFoot"></div>
+  </aside>
+  <div class="main-col">
+    <header class="topbar">
+      <canvas id="core" width="96" height="96" aria-hidden="true"></canvas>
+      <div class="titlebox"><h1 id="pageTitle">KIRA</h1><div class="sub" id="sub">Online</div></div>
+      <div class="tb-actions" id="tbActions"></div>
+    </header>
+    <main id="app"><section id="view" aria-live="polite"></section></main>
+  </div>
+  <nav class="bottomnav" id="bottomnav" aria-label="Main"></nav>
+</div>
+<div id="toasts" role="status" aria-live="polite"></div>
 <script src="dash.js"></script>
 </body>
 </html>

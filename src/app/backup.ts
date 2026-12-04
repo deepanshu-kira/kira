@@ -1,10 +1,11 @@
 import type { Env } from '../types.ts';
 import { audit } from '../db.ts';
+import { restoreFit } from '../fitness/store.ts';
 import { istParts } from '../friday/schedule.ts';
 import { datedDue, parseOffsets, type DatedRule } from '../life/logic.ts';
 
 // Only these settings travel in a backup. Google tokens, FCM data and every secret are NEVER included.
-const SETTING_OK = /^(quiet_(start|end)|job_[a-z]+|brief_real|wa_allow|pref_(home_city|monthly_budget|bday_ping))$/;
+const SETTING_OK = /^(quiet_(start|end)|job_[a-z]+|brief_real|wa_allow|pref_(home_city|monthly_budget|bday_ping|fit_nudge))$/;
 const RULE_KINDS = new Set(['fall', 'rise', 'above', 'below']);
 
 export async function buildBackup(env: Env): Promise<Record<string, unknown>> {
@@ -36,6 +37,8 @@ export async function buildBackup(env: Env): Promise<Record<string, unknown>> {
     notes: await q('SELECT kind,text,tags,ts,EXISTS(SELECT 1 FROM note_pins p WHERE p.note_id=notes.id) pinned FROM notes ORDER BY id'),
     dated: await q('SELECT text,kind,day,dom,bday,offsets,slot FROM dated WHERE active=1'),
     settings: (await q('SELECT key,value FROM settings')).filter((r: any) => SETTING_OK.test(r.key)),
+    // Phase 16: the fitness app's own state (plan progress, weights, water, calories). The plan export and pending ops are rebuilt by the app.
+    fitness: (await env.DB.prepare('SELECT data AS d, u FROM fit_state WHERE id=1').first()) ?? null,
   };
 }
 
@@ -102,8 +105,15 @@ export async function restoreBackup(env: Env, data: any): Promise<string> {
   for (const s of arr(data.settings).slice(0, 50)) if (SETTING_OK.test(String(s?.key))) stmts.push(env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(s.key, String(s.value).slice(0, 300)));
   for (let i = 0; i < stmts.length; i += 40) await env.DB.batch(stmts.slice(i, i + 40));
   await env.DB.prepare('INSERT INTO facts_fts(text,fact_id) SELECT text,id FROM facts WHERE id NOT IN (SELECT fact_id FROM facts_fts)').run();
+  // Fitness state is put back only when the server has none yet, or the backup is newer (never overwrites newer data).
+  let fitBack = false;
+  const fb = data.fitness;
+  if (fb && typeof fb.d === 'string') {
+    const cur = await env.DB.prepare('SELECT u FROM fit_state WHERE id=1').first<{ u: number }>();
+    if (!cur || Number(fb.u) > cur.u) fitBack = await restoreFit(env, fb.d, fb.u, now);
+  }
   await audit(env, 'backup_restore', 'L2', 'ok', `facts<=${nf}`);
-  return `Restore ho gaya: ${nf} yaadein tak, reminders, watchlist, rules, holidays, meetings, tasks, habits, diary, kharche, logon, lists, goals, notes/ideas, "din pehle" reminders aur settings (jo missing thi wahi judi).`;
+  return `${fitBack ? 'Fitness data bhi wapas aaya. ' : ''}Restore ho gaya: ${nf} yaadein tak, reminders, watchlist, rules, holidays, meetings, tasks, habits, diary, kharche, logon, lists, goals, notes/ideas, "din pehle" reminders aur settings (jo missing thi wahi judi).`;
 }
 
 /** Weekly Sunday backup as a file in Telegram. */

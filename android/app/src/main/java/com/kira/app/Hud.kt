@@ -38,12 +38,12 @@ class Hud(private val act: Activity) {
 
         /** A styled text box for use inside a popup. */
         fun input(act: Activity, hintText: String, multiline: Boolean = false, initial: String = ""): EditText = EditText(act).apply {
-            setHint(hintText); setText(initial); setHintTextColor(Color.parseColor("#4F7387")); setTextColor(Color.WHITE); textSize = 15f
+            setHint(hintText); setText(initial); setHintTextColor(Color.parseColor("#6F7889")); setTextColor(Color.WHITE); textSize = 15f
             inputType = if (multiline) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                         else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             if (multiline) { minLines = 3; maxLines = 6; gravity = Gravity.TOP or Gravity.START }
             val d = act.resources.displayMetrics.density
-            background = GradientDrawable().apply { setColor(Color.parseColor("#030C18")); cornerRadius = 10 * d; setStroke((1 * d).toInt(), Color.parseColor("#0B5A6E")) }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#13171F")); cornerRadius = 10 * d; setStroke((1 * d).toInt(), Color.parseColor("#2A3040")) }
             setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
         }
     }
@@ -82,20 +82,20 @@ class Hud(private val act: Activity) {
         val screen = act.resources.displayMetrics
         val panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = bg(Color.parseColor("#061020"), 18, Color.parseColor("#0B5A6E"))
+            background = bg(Color.parseColor("#13171F"), 18, Color.parseColor("#2A3040"))
             setPadding(dp(20), dp(18), dp(20), dp(14))
         }
         if (titleText.isNotEmpty()) panel.addView(TextView(act).apply {
-            text = titleText; textSize = 17f; setTextColor(Color.parseColor("#00F0FF")); typeface = Typeface.DEFAULT_BOLD
+            text = titleText; textSize = 17f; setTextColor(Color.parseColor("#7B6CFF")); typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(10))
         })
 
         val content = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-        msg?.let { m -> content.addView(TextView(act).apply { text = m; textSize = 14.5f; setTextColor(Color.parseColor("#D8F6FF")); setLineSpacing(0f, 1.15f); setTextIsSelectable(true); setPadding(0, 0, 0, dp(8)) }) }
+        msg?.let { m -> content.addView(TextView(act).apply { text = m; textSize = 14.5f; setTextColor(Color.parseColor("#ECEEF4")); setLineSpacing(0f, 1.15f); setTextIsSelectable(true); setPadding(0, 0, 0, dp(8)) }) }
         body?.let { v -> (v.parent as? ViewGroup)?.removeView(v); content.addView(v, LinearLayout.LayoutParams(-1, -2)) }
         labels?.forEachIndexed { i, l ->
             content.addView(TextView(act).apply {
-                text = l; textSize = 14f; setTextColor(Color.parseColor("#D8F6FF")); background = bg(Color.parseColor("#0A1428"), 10, Color.parseColor("#0A3A4A"))
+                text = l; textSize = 14f; setTextColor(Color.parseColor("#ECEEF4")); background = bg(Color.parseColor("#191E28"), 10, Color.parseColor("#2A3040"))
                 setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true
                 setOnClickListener { d.dismiss(); onItem?.invoke(i) }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
@@ -111,9 +111,9 @@ class Hud(private val act: Activity) {
                     text = b.label; isAllCaps = false; textSize = 13.5f; stateListAnimator = null
                     minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
                     when (b.kind) {
-                        0 -> { setTextColor(Color.WHITE); background = bg(Color.parseColor("#7A5CFF"), 12) }
+                        0 -> { setTextColor(Color.WHITE); background = bg(Color.parseColor("#7B6CFF"), 12) }
                         1 -> { setTextColor(Color.parseColor("#F87171")); background = bg(Color.TRANSPARENT, 12, Color.parseColor("#F87171")) }
-                        else -> { setTextColor(Color.parseColor("#9FD8E6")); background = bg(Color.TRANSPARENT, 12, Color.parseColor("#0B5A6E")) }
+                        else -> { setTextColor(Color.parseColor("#A5ADBD")); background = bg(Color.TRANSPARENT, 12, Color.parseColor("#2A3040")) }
                     }
                     setPadding(dp(18), dp(10), dp(18), dp(10))
                     setOnClickListener { d.dismiss(); b.cb?.invoke() }

@@ -8,6 +8,7 @@ import { executeTool } from '../src/tools/exec.ts';
 import { handleText } from '../src/brain/agent.ts';
 import { addAutomation, claimDueAutomation, deleteAutomation, describeAuto, listAutomations, parseWhen } from '../src/friday/automations.ts';
 import { fridayTick } from '../src/friday/tick.ts';
+import { istParts } from '../src/friday/schedule.ts';
 import { healthReport } from '../src/app/health.ts';
 import { weeklyReview } from '../src/friday/briefs.ts';
 import { checkSkills, skillTools } from '../src/skills/index.ts';
@@ -139,7 +140,7 @@ test('health: connection, quota, failed job, errors and stale backup become plai
     assert.ok(h.problems.some((p) => /Google connect nahi/.test(p)));
     assert.ok(!h.problems.some((p) => /Backup/.test(p)), 'a fresh install is not nagged about backups');
     for (let i = 0; i < 9; i++) await bumpUsage(env, 'gemini');
-    db.prepare("INSERT INTO job_runs(job,day,ts,status) VALUES('morning',?,?,'failed')").run(new Date().toISOString().slice(0, 10), Date.now());
+    db.prepare("INSERT INTO job_runs(job,day,ts,status) VALUES('morning',?,?,'failed')").run(istParts().day, Date.now());
     db.prepare("INSERT INTO audit(ts,tool,level,status,detail) VALUES(?,?,?,?,?)").run(Date.now(), 'mail_read', 'L0', 'error', 'boom');
     for (let i = 0; i < 20; i++) db.prepare("INSERT INTO facts(category,text,norm,source,created_at,last_used) VALUES('fact',?,?,'user',1,1)").run(`fact ${i}`, `fact ${i}`);
     h = await healthReport(env);

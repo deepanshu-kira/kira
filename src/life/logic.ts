@@ -325,6 +325,17 @@ export const QUICK_HELP = 'Aise bolo: "kharcha 200 chai" | "task report bhejna k
 const AMT = '(?:₹\\s*|rs\\.?\\s*)?(\\d[\\d,]*(?:\\.\\d+)?k?)(?![a-zA-Z\\d\\u0900-\\u097F])';
 const RUPEE_WORD = '(?:rupaye|rupay|rupees|rupee|rs|रुपये|रुपए)?';
 
+const SEE_WORDS = new Set(['dikhao', 'dikha', 'dikhana', 'batao', 'bata', 'show', 'list', 'kholo', 'khol', 'open', 'padho', 'padh', 'dekho', 'check', 'दिखाओ', 'बताओ', 'खोलो', 'पढ़ो']);
+const ASK_WORDS = new Set(['pending', 'baaki', 'baki', 'sab', 'all', 'kitne', 'kitna', 'kitni', 'kaun', 'kaunse', 'kya', 'suno', 'सब', 'कितने', 'क्या']);
+/** "task dikhao", "note padho", "kaam kya hai": a request to SEE entries, not text to save as a new entry. */
+export function asksToSee(rest: string): boolean {
+  const tk = rest.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tk.length) return false;
+  if (SEE_WORDS.has(tk[0])) return true;
+  if (ASK_WORDS.has(tk[0])) return tk.length <= 3;
+  return tk.length <= 2 && tk.some((w) => SEE_WORDS.has(w) || ASK_WORDS.has(w));
+}
+
 export function parseQuickEntry(input: string): QuickEntry | null {
   const s = asciiDigits(input).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.!।]+$/, '');
   if (s.length < 3) return null;
@@ -352,6 +363,7 @@ export function parseQuickEntry(input: string): QuickEntry | null {
 
   // task
   if ((m = /^(?:task|todo|to-do|टास्क|kaam|काम)(?:\s+(?:add|jodo|likho))?\s+(.+)$/i.exec(s))) {
+    if (asksToSee(m[1])) return null;
     const t = parseTaskTokens(m[1]);
     const words = t.title.split(' ');
     const last = (words[words.length - 1] ?? '').toLowerCase();
@@ -360,17 +372,18 @@ export function parseQuickEntry(input: string): QuickEntry | null {
   }
 
   // habit: "habit water" / "habit water ho gaya" / "water ho gaya"
-  if ((m = /^(?:habit|aadat|आदत)\s+(.+?)(?:\s+(?:ho gaya|ho gayi|done|kar liya|complete))?$/i.exec(s)) && m[1].length >= 2) return { kind: 'habit', name: m[1] };
+  if ((m = /^(?:habit|aadat|आदत)\s+(.+?)(?:\s+(?:ho gaya|ho gayi|done|kar liya|complete))?$/i.exec(s)) && m[1].length >= 2 && !asksToSee(m[1])) return { kind: 'habit', name: m[1] };
   if ((m = /^(.{2,40}?)\s+(?:ho gaya|ho gayi|kar liya|done)$/i.exec(s))) return { kind: 'habit', name: m[1] };
 
   // notes and ideas
   if ((m = /^(note|नोट|idea|आइडिया|vichar|विचार)\s*(?:karo|likho|:|-)?\s+(.+)$/i.exec(s))) {
+    if (asksToSee(m[2])) return null;
     return { kind: /^(idea|आइडिया|vichar|विचार)$/i.test(m[1]) ? 'idea' : 'note', text: m[2] };
   }
 
   // diary and mood
   if ((m = /^(?:mood|मूड)\s+([1-5])(?:\s+(.+))?$/i.exec(s))) return { kind: 'journal', text: m[2] ?? `Mood ${m[1]}/5`, mood: Number(m[1]) };
-  if ((m = /^(?:diary|journal|डायरी)\s+(.+)$/i.exec(s))) return { kind: 'journal', text: m[1] };
+  if ((m = /^(?:diary|journal|डायरी)\s+(.+)$/i.exec(s)) && !asksToSee(m[1])) return { kind: 'journal', text: m[1] };
   return null;
 }
 

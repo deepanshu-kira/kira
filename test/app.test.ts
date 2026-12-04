@@ -136,6 +136,7 @@ test('proactive: lock-screen push carries only a label, the app feed keeps the t
 
 test('lock policy: locked phone may set an alarm but not read mail or approve-type actions', async () => {
   const { env, db, f } = await setup();
+  await setSetting(env, 'voice_open', '0'); // strict lock policy = Boss's voice_open switch OFF
   try {
     const r = await executeTool(env, 'mail_unread', {}, 'ai', { locked: true });
     assert.equal(r.ok, false); assert.match(r.text, /lock/i);

@@ -14,6 +14,7 @@ import { healthReport } from '../app/health.ts';
 import { fmtNews, fetchNews, marketNewsUrl, watchlistNewsUrl, type NewsItem } from './rss.ts';
 import { describeQuiet, getQuiet } from './notify.ts';
 import { lifeMorningLines, lifeNightLines, lifeWeekLines } from '../life/digest.ts';
+import { fitMorningLines, fitNightLines } from '../fitness/digest.ts';
 
 export const DISCLAIMER = 'General info, not investment advice.';
 const clean = (s: string, n: number) => s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -71,6 +72,8 @@ export async function morningBrief(env: Env, now = Date.now()): Promise<string> 
   parts.push(await section(b, 3, '📅 Aaj ka calendar', async () => (await dayLines(env, 0, now)).join('\n') || 'Aaj koi event nahi.'));
   const life = await lifeMorningLines(env, now).catch((e) => { console.error('life morning failed', String(e).slice(0, 160)); return ''; });
   if (life) parts.push(life);
+  const fitM = await fitMorningLines(env, now).catch((e) => { console.error('fit morning failed', String(e).slice(0, 160)); return ''; });
+  if (fitM) parts.push(fitM);
   parts.push(await section(b, 7, '📧 Important unread mail', async () => {
     const r = await newMails(env, IMPORTANT_Q, new Set(), 5);
     const lines = r.items.map((m) => `- ${senderName(m.from)}: ${clean(m.subject, 90)}`);
@@ -149,6 +152,8 @@ export async function nightReview(env: Env, now = Date.now()): Promise<string> {
   parts.push(await section(b, 3, '📅 Kal ka calendar', async () => (await dayLines(env, 1, now)).join('\n') || 'Kal koi event nahi.'));
   const lifeNight = await lifeNightLines(env, now).catch((e) => { console.error('life night failed', String(e).slice(0, 160)); return ''; });
   if (lifeNight) parts.push(lifeNight);
+  const fitN = await fitNightLines(env, now).catch((e) => { console.error('fit night failed', String(e).slice(0, 160)); return ''; });
+  if (fitN) parts.push(fitN);
   const { results: rem } = await env.DB.prepare('SELECT text,due_at FROM reminders WHERE done=0 ORDER BY due_at LIMIT 5').all<{ text: string; due_at: number }>();
   parts.push(`⏰ Reminders\n${rem.length ? rem.map((r) => `- ${formatISTShort(r.due_at)}: ${clean(r.text, 80)}`).join('\n') : 'Koi reminder pending nahi.'}`);
   parts.push(await section(b, 3, '💬 YouTube comments (24 ghante)', async () => {

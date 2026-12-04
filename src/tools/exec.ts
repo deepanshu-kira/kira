@@ -3,8 +3,10 @@ import { audit, isStopped } from '../db.ts';
 import { validateArgs } from '../lib/validate.ts';
 import { randomId } from '../security/auth.ts';
 import { getTool } from './registry.ts';
+import { FIT_LOCKED_OK } from './fitness.ts';
 import { friendlyError } from './errors.ts';
 import { pushToDevices } from '../app/push.ts';
+import { flagOn } from '../app/openvoice.ts';
 
 export interface PendingInfo { id: string; preview: string }
 export interface ToolResult { ok: boolean; text: string; pending?: PendingInfo }
@@ -12,9 +14,9 @@ export interface ToolResult { ok: boolean; text: string; pending?: PendingInfo }
 const APPROVAL_TTL_MS = 10 * 60_000;
 
 /** Lock-screen policy (Phase 6): while the phone says it is locked, only these low-risk tools run. Mail, REAL portfolio and every L2 action wait for unlock. */
-export const LOCKED_OK = new Set(['get_time', 'set_reminder', 'list_reminders', 'stock_global_cues', 'save_note', 'phone_alarm', 'phone_timer', 'phone_torch', 'task_add', 'habit_log', 'expense_add', 'metric_log', 'journal_add', 'notebox_add']);
+export const LOCKED_OK = new Set(['get_time', 'set_reminder', 'list_reminders', 'stock_global_cues', 'save_note', 'phone_alarm', 'phone_timer', 'phone_torch', 'task_add', 'habit_log', 'expense_add', 'metric_log', 'journal_add', 'notebox_add', 'my_location', 'phone_maps', 'phone_open_app', ...FIT_LOCKED_OK]);
 /** locked: phone is locked. allow: only these tools may run (specialist agent). readOnly: unattended automation, L0 tools only. */
-export interface ToolCtx { locked?: boolean; allow?: ReadonlySet<string>; readOnly?: boolean }
+export interface ToolCtx { locked?: boolean; allow?: ReadonlySet<string>; readOnly?: boolean; team?: boolean; forceAgent?: string }
 
 /** Names KIRA may never run, whatever the model asks for (money, auth, Stockky trading/admin). */
 const BLOCKED = /^(bank|upi|payment|pay_|otp|password|passwd|stockky_(arm|disarm|emergency|close|manual|order|approv|reject|risk|dhan|auth|notify|call))/i;
@@ -39,7 +41,7 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
     await audit(env, name, tool.level, 'readonly', `source=${source}`);
     return { ok: false, text: 'Automation sirf padhne wale kaam kar sakti hai.' };
   }
-  if (ctx.locked && !LOCKED_OK.has(name) && !name.startsWith('skill_')) {
+  if (ctx.locked && !LOCKED_OK.has(name) && !name.startsWith('skill_') && !(await flagOn(env, 'voice_open'))) {
     await audit(env, name, tool.level, 'locked', `source=${source}`);
     return { ok: false, text: 'Phone lock hai, Boss. Ye kaam unlock karne ke baad karungi.' };
   }
@@ -68,7 +70,7 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
   }
 
   try {
-    const text = await tool.run(env, v.value);
+    const text = await tool.run(env, v.value, ctx);
     await audit(env, name, tool.level, 'ok', `source=${source}`);
     return { ok: true, text };
   } catch (e) {

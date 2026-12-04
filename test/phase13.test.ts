@@ -378,6 +378,7 @@ test('tool policy: adds are L3, every delete/clear is L2, reads are L0, speciali
   for (const [text, want] of cases) assert.equal(routeAgent(text), want, text);
 
   const { env, f } = await setup();
+  await setSetting(env, 'voice_open', '0'); // strict lock policy = Boss's voice_open switch OFF
   try {
     assert.equal((await run(env, 'task_add', { title: 'phone lock hai tab bhi' }, { locked: true })).ok, true, 'quick capture works on a locked phone');
     assert.equal((await run(env, 'expense_add', { amount: 20, category: 'chai' }, { locked: true })).ok, true);

@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
 import type { ArgSchema } from '../lib/validate.ts';
+import type { ToolCtx } from './exec.ts';
 import { formatIST } from '../lib/time.ts';
 import { addFact, deleteFact, getFact, searchFacts } from '../memory/memory.ts';
 import { GoogleNotConnected } from '../google/client.ts';
@@ -18,6 +19,8 @@ import { studioTools } from './studio.ts';
 import { automationTools } from './automation.ts';
 import { opsTools } from './ops.ts';
 import { lifeTools } from './life.ts';
+import { fitnessTools } from './fitness.ts';
+import { teamTools } from './team.ts';
 import { skillTools } from '../skills/index.ts';
 import { activeRules, addRule, buildRule, deleteRule, ruleText } from '../friday/rules.ts';
 
@@ -42,7 +45,8 @@ export interface Tool {
   schema: ArgSchema;
   /** Shown to the owner before an L2 action runs. */
   preview?: (env: Env, args: Record<string, unknown>) => Promise<string>;
-  run: (env: Env, args: Record<string, unknown>) => Promise<string>;
+  /** ctx is only passed by executeTool (tools like team_ask need the caller's limits). */
+  run: (env: Env, args: Record<string, unknown>, ctx?: ToolCtx) => Promise<string>;
 }
 
 const tools: Tool[] = [
@@ -203,6 +207,8 @@ const tools: Tool[] = [
   ...automationTools,
   ...opsTools,
   ...lifeTools,
+  ...fitnessTools,
+  ...teamTools,
   ...skillTools,
 ];
 

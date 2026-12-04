@@ -247,10 +247,10 @@ Worker (69 tests pass) + Android app ka source + dashboard. **Android app mere y
 - **Backup:** har Sunday 03:30 par Telegram mein file (`/backup` se abhi). Isme secret, Google token, FCM kuch nahi. Restore dashboard se (sirf jo missing hai wo jodta hai, kuch delete nahi).
 
 ## Jo abhi NAHI hai (seedhi baat)
-- **Wake word "Hey Kira" tab tak band hai jab tak aap apni keyword file + Picovoice AccessKey na do** (`docs/WAKEWORD.md`). Code taiyar hai par device par chala nahi. Tab tak Mic button, widget aur quick-settings tile se bolo.
+- **Wake word "Hey Kira"**: ab apni awaaz se phone par seekha jaata hai (Settings > Wake word sikhao), Picovoice ki zaroorat nahi (`docs/WAKEWORD.md`). Asli phone par accuracy abhi check nahi hui; na jame to sensitivity badlo ya Mic button, widget, quick-settings tile se bolo.
 - Default digital assistant ban-na, boot par auto-start: nahi.
 - YouTube video **upload** nahi (Worker badi video file nahi sambhal sakta).
-- Gemini TTS toggle nahi; Android ki apni awaaz (hi-IN) hai.
+- Awaaz: server ki Gemini female voice pehle, na mile to Android ki apni hi-IN awaaz (neeche "Awaaz (female)" dekho).
 - Meeting mode Android ki speech recognition par chalta hai: beech beech mein shabd chhoot sakte hain; ise notes samjho, record nahi.
 - GitHub par backup nahi; Telegram file hai (usse GitHub private repo mein daal sakte ho).
 - Android versions (AGP 8.7.3, Kotlin 2.0.21, Firebase BoM 33.7.0, compileSdk 35) mere yaad se likhe hain, online check nahi kiye.
@@ -352,7 +352,7 @@ npx wrangler deploy
 - **WhatsApp:** naam ka match ab emoji, "(3 messages)" aur chhote-bade akshar se nahi tootta. Chat ki sabse nayi line padhti hai. Listener jud nahi paye to khud dobara judta hai. WhatsApp popup mein saaf likha aata hai ki dikkat kahan hai.
 
 ## Jo pakka nahi
-- Android code compile nahi hua (yahan Android SDK nahi). Pehli build mein chhoti galti nikal sakti hai, error bhejo.
+- Android Kotlin ka compile-check ho chuka hai (`scripts/android-check.sh`, 0 error), par Gradle build aur phone par chalna nahi hua. Pehli build mein Gradle/Manifest ki chhoti galti nikal sakti hai, error bhejo.
 - Asli YouTube upload yahan nahi chala. Server ka hissa test mein scripted fetch se check hua hai.
 - Ek upload 1600 quota units leta hai (roz ke 10,000 mein se), yaani din mein 5 ke aaspaas.
 - YouTube kisi bhi unverified project ki video private hi rakh sakta hai; Studio mein dekh lo.
@@ -382,7 +382,7 @@ Ye jaanchta hai: naya version chal raha hai (/health phase 11), bina token ke /a
 
 ## v2.3: sci-fi UI, 54 skills, female voice, Hindi fixes
 - **Dashboard + Android app**: naya futuristic HUD theme. Likhne wala bar ab **sabse upar** hai (keyboard kabhi nahi dhakta), naya message input ke theek neeche aata hai.
-- **Awaaz (female)**: server par Gemini TTS (voice `Aoede`, `wrangler.jsonc` mein `TTS_VOICE` se badlo: Kore, Leda, Zephyr). Chat jawab ke saath `spoken` (Devanagari) aata hai, `/app/tts` natural awaaz deta hai; na mile to phone ki female Hindi voice. Live voice bhi `Aoede`. Roz ki limit 300 clips (`TTS_DAILY_CAP`).
+- **Awaaz (female)**: server par Gemini TTS (model `gemini-3.1-flash-tts-preview`, na mile to `gemini-2.5-flash-preview-tts`; voice `Aoede`, `wrangler.jsonc` mein `TTS_VOICE` se badlo: Kore, Leda, Zephyr). Chat jawab ke saath `spoken` (Devanagari) aata hai, `/app/tts` natural awaaz deta hai; na mile to phone ki female Hindi voice. Live voice bhi `Aoede`. Roz ki limit 300 clips (`TTS_DAILY_CAP`).
 - **Hindi**: memory search ab Devanagari shabd (matra) sahi dhoondhta hai; Hindi keywords se sahi specialist chunta hai; prompt mein sahi grammar + `spoken` Devanagari; mic mein Hindi/English toggle ("हिं/EN" button).
 - **Skills**: `docs/SKILLS.md`.
 - Verify: `npm test` (101 test), phir `npx wrangler deploy`, phir Android app dobara build/install (GitHub Actions android.yml).
@@ -420,3 +420,70 @@ Ye jaanchta hai: naya version chal raha hai (/health phase 11), bina token ke /a
 - **Chala ke dekha**: sab tests (asli schema, asli Hono routes), typecheck, dashboard Life tab asli Chromium mein (mocked server ke saath: buttons, bill crop, notes search, koi JS error nahi).
 - **Nahi chala sakte the**: asli Cloudflare, Telegram, Gemini (bill padhna), Live voice, mic (SpeechRecognition), `_headers` ka security policy asli server par, Android.
 
+
+
+## Dec 2026 round: voice-first, teammates, location, wake word
+- **Voice se sab kuch, bina `/command` ke**: `src/brain/intents.ts` (portfolio, PnL, scalp, watchlist, quote, reminders, plan, tasks, location, "open <app>", "<jagah> ka rasta") bina AI ke seedha chalta hai. Baaki cheezein AI `run_command` tool se karta hai (sirf padhne wali commands). REAL portfolio chat history mein save nahi hoti.
+- **Switches** (Telegram ya dashboard par): `/voice_open on|off` (lock screen par bhi padhna), `/portfolio_ai on|off` (AI ko REAL portfolio dikhana), `/access` (haal). Dono default ON.
+- **Voice approval**: "approve kar do" / "reject" (sirf jab ek hi approval pending ho aur phone unlocked ho). Ye plain code mein hota hai, AI kabhi khud approve nahi kar sakta.
+- **Team**: FRIDAY (stocks), JARVIS (general), EDITH (news/web), mail, tube, phone, life. `team_ask` sirf coordinator ke paas hai, teammate aage kisi ko nahi puchhta, aur automation (readOnly) teammate ke zariye bhi likh nahi sakti.
+- **Location**: app (aur dashboard ka location button, aur Telegram ka Location share) se `/app/location`. Mausam, "main kahan hoon", maps isko use karte hain. Backup mein nahi jaati.
+- **App kholna**: `phone_open_app` ab turant chalta hai (L3). Hindi/English naam, WhatsApp/YouTube/Camera/Settings wagairah. Maps: `phone_maps`.
+- **Chat order**: dashboard aur Android dono mein purana upar, naya neeche, input bar neeche. Dashboard ka background ab ~15 fps aur blur band (phone par tez).
+- **Wake word**: docs/WAKEWORD.md (apni awaaz se, phone ke andar).
+- Tests: `npm test` (184 pass, 0 fail), `npm run typecheck` clean. Purana `health: ...` fail test ki galti thi (UTC vs IST din), ab theek.
+- Android: `scripts/android-check.sh` poora Kotlin source compile karta hai (80 classes, 0 error; okhttp/Firebase ke chhote stand-in `scripts/android-stubs/` mein). Ye app chalata nahi, aur asli Gradle build ka badal nahi.
+
+## Dec 4 2026: voice model update
+- Google ne 1 Dec 2026 se Gemini 2.5 Flash/Pro ko naye models par route karna shuru kiya. KIRA ka chat (`gemini-3.8-flash`, `gemini-3.5-flash-lite`) aur Live (`gemini-3.1-flash-live-preview`) pehle se naye naam par the; sirf awaaz (TTS) purane 2.5 par thi.
+- Ab `MODEL_TTS` = `gemini-3.1-flash-tts-preview`. Agar koi model band ho jaye to `src/app/tts.ts` agla try karta hai, aur sab fail hon to phone ki apni awaaz. `npm test`: 184 pass.
+- Asli awaaz sun-ni baaki hai (yahan Gemini ka network nahi). Pasand na aaye to `wrangler.jsonc` mein `TTS_VOICE` badlo (Kore, Leda, Zephyr).
+
+## Dec 4 2026 (round 2): sab kuch voice / Telegram se, bina `/` type kiye
+- **AI ab sab commands khud chalata hai** (`run_command`): dekhna (/portfolio, /today, /plan, /tasks, /notes, /spent, /trend ...) aur karna (/task, /done, /spend, /udhaar, /note, /idea, /habit, /list, /goal, /log, /repeat, /before, /pomo, /snooze, /reminder_del, /quiet ...). Ye Boss ka apna organizer data hai, to bina approval ke. Unattended automation sirf padh sakti hai.
+- **Jo ab bhi Boss khud karta hai (jaanbujhkar)**: paisa/UPI/Stockky orders, rule laga/hata (approval wale tools: bolo "rule laga do", phir "approve kar do"), forget (approval), switches (/voice_open, /portfolio_ai, /brief_real), Google connect/disconnect, devices, /wa, /backup. Inhe AI khud nahi chalata, kyunki mail/web ke text se koi AI ko bahka sakta hai.
+- **Telegram par voice message**: bhejo, Gemini use text mein badalta hai (aapko "🎤 ..." dikhta hai), phir wahi chalta hai jaise aapne type kiya ho, "approve kar do" bhi. Max ~2.5 minute. Ek Gemini call lagti hai.
+- **Telegram par bill ki photo**: padhkar draft banta hai, phir "bill save karo" bolo/likho. Dusri photo par bata deti hai ki abhi sirf bill padhti hai.
+- **Dashboard tez**: phone/touch screen par background ek baar banta hai (chalta grid band), orb halka; slow device apne-aap lite mode mein chala jata hai (`localStorage kira_lite` = 0 se band, 1 se zabardasti). `sw.js` cache `kira-shell-7`.
+- Tests: `npm test` 184 pass, `tsc` clean. Dashboard asli browser mein is round nahi chalaya (sirf `node --check`).
+
+---
+# Dashboard v3.0 (naya UI)
+- **Poora naya design system**: Inter + Poppins fonts (Hindi ke liye Poppins Devanagari), self-hosted `public/dashboard/fonts/` (CSP sirf `'self'` allow karta hai, isliye Google Fonts nahi). Dark / Light / Auto theme, 4 font sizes, animations on/off.
+- **Naya layout**: laptop par sidebar, phone par bottom bar + "Aur" sheet. Approvals ka red badge.
+- **Naye features**: Home overview (tasks, kharcha, habits, approvals, reminders, activity), Ctrl/Cmd+K command palette, Settings tab, toasts, custom confirm dialogs, loading skeletons, offline banner, chat mein markdown, copy, dobara jawab, "/" command suggestions, chat download, session chat history, Life tab 4 hisson mein (Aaj / Paise / Notes / Yaad) with charts aur budget bar, Commands search + recent, Feed filter, Audit/Memory search, PWA shortcuts aur install button.
+- Server routes, security rules (textContent only, no innerHTML, CSP) bilkul wahi. Service worker cache ab `kira-shell-8`.
+- **Nahi hua**: Android app ka native UI (Kotlin) nahi badla; asli Cloudflare par deploy nahi kiya; `npm test` yahan nahi chala (node_modules nahi the). Dashboard ko mock server par Chromium mein phone aur laptop size par chalaya, koi console/CSP error nahi aaya.
+
+## v3.1 / Phase 16: Fitness (Deepanshu Fitness System ab KIRA ke andar)
+- `/fitness/` par poora fitness app (plan, timer, dhyaan, calorie, progress). KIRA ko plan pata hai: chat, voice, `/fit`, briefs, shaam ka nudge. Setup aur kaise kaam karta hai: **`docs/FITNESS.md`**.
+- Naye: `src/fitness/`, `src/tools/fitness.ts`, `public/fitness/`, 2 tables (`fit_state`, `fit_ops`), `test/fitness.test.ts`, `test/ui/`.
+- Deploy: schema dobara chalao, deploy karo, dashboard se pair, `/fitness/` ek baar kholo.
+
+
+## v3.2 Offline mode
+Android app ab bina internet ke bhi kaam karta hai (alarm, timer, call, SMS, gaana, kharcha/task likhna, padhna). Detail: `docs/OFFLINE.md`. Naya table `offline_seen`: `npm run db:remote`.
+
+### v3.2.1 - v3.2.5 (offline fix)
+- Bug fix: Roman "teen" (3) ko 10 padha jaata tha ("teen minute ka timer" 10 minute ka lag jaata tha, "teen baje alarm" 10 baje ka). Ab sahi.
+- Naye: "sqrt of 144", "2 power 10", "100 mein se 20 percent" (aur "... kam"), bolke likhe number ("ek sau bees jama paanch", "paanch sau guna do", "do hazaar plus paanch sau"). Offline brain ka selftest (`scripts/offline-selftest.kt`) ab `scripts/android-check.sh` ke saath chalta hai.
+- Is baar asli Kotlin compiler se Android code compile hua (0 error) aur server ke 200 test + typecheck pass.
+- v3.2.3: "somvar se shukravar subah 7 baje alarm" (aur "monday to friday") ab un dinon ka repeat alarm lagata hai; pehle sirf ek somvar ka lagta tha.
+- v3.2.4: "parso kya tareekh hai" aaj ki tareekh bata deta tha, ab parso/kal (aur "kal kya din tha") sahi din batate hain. BMI ab "bmi weight 80 height 180", "bmi 65 kg 1.7 meter", "bmi 70 175" bhi samajhta hai.
+- v3.2.5: "task dikhao", "kaam batao", "note dikhao", "diary padho" ko ab naya task/note/diary nahi banaya jaata (pehle "dikhao" naam ka task ban jaata tha: phone offline, Telegram `/say`, dashboard mic, sync). Asli entry jaise "task report kal" pehle ki tarah save hoti hai.
+
+## v3.3 Smart KIRA (server side)
+Sab plain code hai, free-tier ka koi naya AI call nahi. Detail ke liye `test/smart.test.ts` dekho.
+- **Wake word / politeness ab chalta hai:** "Kira, zara mera portfolio dikhao please", "hey kira reliance ka bhav batao", Devanagari ank ("kharcha २०० chai"). Pehle aise vakya seedhe AI ke paas jaate the (ya ghalat match hote the).
+- **Seedha likhna bina AI ke:** "kharcha 200 chai", "task report kal", "note ...", "idea ...", "diary ...", "mood 4 ...", "habit water" ab ek second mein save hote hain (pehle AI call lagta tha). Sirf tab jab vakya in shabdon se SHURU ho; "task manager kya hota hai", "kaam ho gaya", "note" akela, ya Kira ko sambodhit sawal ab save nahi hote, AI ke paas jaate hain. Locked phone par wahi limit jo pehle thi (kharcha, task, habit, note, idea, diary). Automation (readOnly) kabhi nahi likhti. STOP mode mein band.
+- **Naye seedhe jawab:** "kitne baje hain", "aaj kya tareekh hai", "mere notes / habits / goals / rules / alerts dikhao", "kharcha kitna hua", "system status", "morning / raat / weekly brief do".
+- **Private cheezein lock par band:** notes, kharcha report, habits, goals, rules, alerts, facts ab locked phone par (jab `/voice_open off` ho) unlock maangte hain, REAL portfolio ki tarah.
+- **Follow-up samajhna:** "nifty ka outlook?" ke baad "aur uska target?" ab usi specialist (stock) ke paas jaata hai. 15 minute baad purana topic nahi chipakta; naya keyword aaye to wahi jeetta hai.
+- **Model ka jawab bigad jaye to:** JSON ke aas-paas likha text, extra comma ya beech mein kata hua JSON ab sambhal liya jaata hai; kachha JSON Boss ko kabhi nahi dikhta ya sunaya jaata.
+- **Ek hi tool do baar nahi chalta:** agar model wahi tool wahi arguments ke saath dobara maange to result wapas de diya jaata hai (double add/send nahi hota).
+- **Yaadein dhoondhna:** "kya", "hai", "mera" jaise faltu shabd search se hata diye; "mera birthday kab hai" ab seedha "birthday" dhoondhta hai.
+- **Bug fix:** "reliance ka bhav batao" pehle `/quote BATAO` ban jaata tha. Ab `/quote RELIANCE`.
+- **AI band ho to:** error ke saath ab batata hai ki kaun se kaam phir bhi chalenge.
+
+Deploy: `npm install`, `npm test`, `npx wrangler deploy`. Naya table nahi, `db:remote` ki zaroorat nahi.
+Check NAHI hua: asli Cloudflare/Telegram/Gemini, aur Android (is round mein Kotlin ko chhua nahi; yahan kotlinc nahi tha).

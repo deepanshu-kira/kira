@@ -1,0 +1,9 @@
+# Browser tests (Chromium, not part of `npm test`)
+
+Setup once: `pip install playwright && playwright install chromium`
+
+- `fitness_ui.py` : /fitness/ page with a small mock Kira API and the real CSP from `public/_headers` (sync, ops, 401, adopt newer data).
+- `fitness_e2e.py`: the same page against the REAL Worker routes and the real schema (needs `npm install`). 11 checks.
+- `dashboard_fitness_e2e.py`: the dashboard Fitness tab (desktop + phone 'Aur' menu), real routes, real dashboard CSP. 17 checks.
+- `legacy/`       : the 24 original regression scripts of the fitness app, pointed at `public/fitness/index.html`. Run `bash legacy/run_all.sh`.
+  Known: `eve.py` depends on the clock (9pm), `med*.py` and `rt.py` are long (minutes), and font errors appear when offline.

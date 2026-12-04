@@ -1,4 +1,5 @@
 import { getSetting } from '../db.ts';
+import { getLocation } from '../lib/location.ts';
 import type { Tool } from '../tools/registry.ts';
 import { getJson, rs, trim } from './util.ts';
 
@@ -8,14 +9,17 @@ const fail = (what: string) => `${what} abhi nahi mil paya (internet ya service 
 
 export const weather: Tool = {
   name: 'skill_weather', level: 'L0',
-  description: 'Current weather and 3-day forecast for any city (name in "place"; empty = Boss\'s saved home_city). Live data.',
+  description: 'Current weather and 3-day forecast for any city (name in "place"; empty = Boss\'s live location or saved home_city). Live data.',
   schema: { place: { type: 'string', maxLen: 60 } },
   run: async (e, a) => {
     try {
-      const place = String(a.place ?? '').trim() || (await getSetting(e, 'pref_home_city')) || '';
-      if (!place) return 'Kaun sa shehar? Bolo, ya "home city Lucknow set karo" kaho to hamesha wahi use karungi.';
-      const g = await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`);
-      const p = g?.results?.[0]; if (!p) return `'${place}' shehar nahi mila.`;
+      const place = String(a.place ?? '').trim();
+      const here = !place ? await getLocation(e) : null; // no city said: use Boss's live phone location first
+      const home = !place && !here ? (await getSetting(e, 'pref_home_city')) || '' : '';
+      if (!place && !here && !home) return 'Kaun sa shehar? Bolo, ya phone app kholke Location ki permission do to main tumhari location se bata dungi.';
+      const g = here ? null : await getJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place || home)}&count=1`);
+      const p = here ? { latitude: here.lat, longitude: here.lon, name: here.place?.split(',')[1]?.trim() || here.place || 'Yahan', admin1: '' } : g?.results?.[0];
+      if (!p) return `'${place || home}' shehar nahi mila.`;
       const w = await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`);
       const c = w.current, d = w.daily; if (!c || !d) return fail('Mausam');
       const days = [0, 1, 2].map((i) => `${i === 0 ? 'aaj' : i === 1 ? 'kal' : 'parso'} ${Math.round(d.temperature_2m_min[i])}-${Math.round(d.temperature_2m_max[i])}°C, baarish ${d.precipitation_probability_max[i] ?? 0}%`).join(' | ');

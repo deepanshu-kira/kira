@@ -6,9 +6,9 @@
 2b. **Phase 15 ka verify:** `docs/LIFE.md` ya README ke "v2.6" ke steps (`/say`, `/pomo 10`, `/before`, `/idea`, dashboard bill photo).
 3. **Live voice check:** ~55 naye tools ki wajah se declaration lambi hai. Na chale to `wrangler.jsonc` vars mein `"LIVE_TOOLSET": "core"` daalo.
 4. **Asli accounts par verify:** README ke verify steps (Phase 4 se 11). Jo error aaye (`npx wrangler tail`, `adb logcat`, Gradle build output) mujhe bhejo.
-5. **Android build:** `docs/ANDROID.md`. Ye code kabhi compile nahi hua; chhoti galtiyan nikal sakti hain.
+5. **Android build:** `docs/ANDROID.md`. Kotlin source ka compile-check `scripts/android-check.sh` se ho chuka hai (0 error), par Gradle build aur phone par chalna nahi hua; chhoti galtiyan nikal sakti hain.
 6. **Firebase push (optional):** `docs/ANDROID.md`.
-7. **Wake word (optional):** `docs/WAKEWORD.md` (Picovoice account + "Hey Kira" training + AccessKey).
+7. **Wake word (optional):** `docs/WAKEWORD.md` (app ke Settings mein apni awaaz se "Hey Kira" sikhao, Picovoice ki zaroorat nahi).
 8. **Holiday list 2027:** NSE ki official list aane par `/holiday add ...`.
 9. **Smart-home:** pehle batao ghar mein kaunse devices hain (type, company).
 
@@ -36,6 +36,34 @@
 - Paise bhejna, UPI, Stockky mein order ya arm/disarm, mail/web ke text ka hukm maanna (AGENTS.md ke rules ke khilaf).
 
 ## Jo yahan check nahi ho saka
-- Android ka naya bill-Share code (compile nahi hua, wo bhi "kabhi compile nahi hua" wale hisse mein hai).
+- Android ka Gradle build aur phone par chalna (Kotlin compile-check ho chuka hai, `scripts/android-check.sh`).
 - Asli Cloudflare (D1, cron), Telegram, Gemini (bill padhna, Live), Firebase push, Google write scopes, `_headers` ka security policy, Android compile, mic (SpeechRecognition). Inka koi bhi "pass" maine nahi bola.
-- Jo check hua: 165 test (asli schema.sql aur asli Hono routes), typecheck, dashboard Life tab (bill items, pin/edit, delete ke saath) asli Chromium mein mocked server ke saath. Typecheck is baar nahi chala (types package offline install nahi hua), aap `npm run typecheck` chalana.
+- Jo check hua: 201 test (asli schema.sql aur asli Hono routes), `npm run typecheck` clean, dashboard asli Chromium mein mocked server ke saath, Android Kotlin ka compile-check (`scripts/android-check.sh`).
+
+# v3.1 Fitness
+- Fitness app ab `/fitness/` par aur KIRA se juda (`docs/FITNESS.md`). Yahan check nahi hua: asli Cloudflare, Telegram, phone browser, Android app. Delete/edit entries sirf fitness app me hota hai (KIRA ke paas delete tool nahi, jaan-bujhkar).
+
+# v3.2 Offline mode
+Poori list `docs/OFFLINE.md` mein. Ho gaya: offline alarm/timer/torch/volume/gaana/call/SMS/maps/location/maths/likhna/padhna, net aate hi sync (dedupe ke saath), offline meeting, offline mic.
+
+## Sirf aap kar sakte ho (offline)
+1. `npm run db:remote` (naya `offline_seen` table), `npm install && npm test`, `npx wrangler deploy`.
+2. Android build (`docs/ANDROID.md`): v3.2 ka Kotlin ab compile ho chuka hai (0 error) aur offline selftest pass hai; Gradle build aur phone par chalna abhi aapko dekhna hai. Error aaye to bhejo.
+3. Phone mein offline Hindi/English speech pack download karo (OFFLINE.md). App mein Settings > "Offline: naam se call / SMS" se Contacts permission do.
+4. Airplane mode mein try karo: "kharcha 50 chai", "2 glass paani", "10 minute ka timer", phir net on karke dekho entry save hui.
+
+## Abhi baaki / jaan-bujhkar nahi
+- WiFi/Bluetooth/Location seedha on-off: Android 10+ app ko nahi deta (sirf settings page).
+- Bina net ke AI jawab, mail, portfolio, search, WhatsApp, Live voice, YouTube, bill photo: internet chahiye.
+- Offline reminder phone ke Clock alarm ke roop mein lagta hai (naam/label ke saath); server wale reminder jaisa nahi.
+- Offline bolne ki quality phone ke offline speech pack par nirbhar hai; Hinglish mein kabhi galat sunega.
+- Pomodoro offline nahi; delete/edit entries offline nahi (sirf jodna).
+- Offline cache sirf tasks, habits, kharcha summary, birthdays, reminders ka hai; mail/portfolio ka nahi (privacy ke liye).
+- Fitness (water/weight) ke alawa baaki fitness logging offline nahi.
+- Offline brain ka selftest ab chalta hai (`scripts/android-check.sh`). Phone par asli chalna Gradle build ke baad dekhna hai.
+
+# v3.3 Smart KIRA
+Detail README ke "v3.3" mein. Sirf aap kar sakte ho: `npm install && npm test && npx wrangler deploy` (naya table nahi). Phir bolke dekho: "Kira, kharcha 50 chai", "kitne baje hain", "mere notes dikhao", "nifty ka outlook" -> "aur uska target?".
+## Jaan-bujhkar nahi badla
+- Locked phone par purane shortcuts (`/tasks`, `/plan`, `/reminders`, `/watchlist`, `/fit`, `/workout`, `/meals`) abhi bhi bina unlock chalte hain (sirf REAL portfolio/PnL/scalp rukte hain). Wake word ka kaam isi par tika hai, isliye maine unhe nahi chheda; chaho to `LOCK_PRIVATE` mein `tasks|plan` jod do.
+- Android offline brain (Kotlin) is round mein nahi badla: yahan kotlinc nahi tha, compile-check chala nahi sakta tha.

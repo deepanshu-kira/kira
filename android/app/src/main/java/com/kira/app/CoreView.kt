@@ -22,12 +22,13 @@ class CoreView(ctx: Context) : View(ctx) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var phase = 0f
+    private var lastDraw = 0L
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f; strokeCap = Paint.Cap.ROUND }
     private val box = RectF()
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 2400
         repeatCount = ValueAnimator.INFINITE
-        addUpdateListener { phase = it.animatedValue as Float; invalidate() }
+        addUpdateListener { phase = it.animatedValue as Float; val now = System.currentTimeMillis(); if (now - lastDraw > 33) { lastDraw = now; invalidate() } } // ~30 fps is enough and keeps old phones fast
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
@@ -38,10 +39,10 @@ class CoreView(ctx: Context) : View(ctx) {
         val cy = height / 2f
         val base = min(width, height) * 0.26f
         val (cycles, amp, inner, outer) = when (state) {
-            State.IDLE -> Look(1, 0.05f, 0xFF00F0FF.toInt(), 0xFF7A5CFF.toInt())
-            State.LISTENING -> Look(2, 0.12f, 0xFF67E8F9.toInt(), 0xFF22D3EE.toInt())
-            State.THINKING -> Look(4, 0.08f, 0xFFFF2BD6.toInt(), 0xFF7A5CFF.toInt())
-            State.SPEAKING -> Look(3, 0.16f, 0xFF00F0FF.toInt(), 0xFFFF2BD6.toInt())
+            State.IDLE -> Look(1, 0.05f, 0xFF7B6CFF.toInt(), 0xFF38BDF8.toInt())
+            State.LISTENING -> Look(2, 0.12f, 0xFF38BDF8.toInt(), 0xFF38BDF8.toInt())
+            State.THINKING -> Look(4, 0.08f, 0xFFFBBF24.toInt(), 0xFF7B6CFF.toInt())
+            State.SPEAKING -> Look(3, 0.16f, 0xFF7B6CFF.toInt(), 0xFFFBBF24.toInt())
         }
         val r = base * (1f + amp * sin(phase * 2f * PI.toFloat() * cycles))
         paint.shader = RadialGradient(cx, cy, r * 1.9f, intArrayOf(outer and 0x00FFFFFF or 0x66000000, Color.TRANSPARENT), floatArrayOf(0.3f, 1f), Shader.TileMode.CLAMP)
@@ -59,7 +60,7 @@ class CoreView(ctx: Context) : View(ctx) {
         box.set(cx - r2, cy - r2, cx + r2, cy + r2)
         ring.color = 0x33FF2BD6
         canvas.drawArc(box, 0f, 360f, false, ring)
-        ring.color = 0xFFFF2BD6.toInt()
+        ring.color = 0xFFFBBF24.toInt()
         canvas.drawArc(box, -phase * 360f * (cycles + 1), 50f, false, ring)
     }
 

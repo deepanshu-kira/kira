@@ -9,7 +9,7 @@ import { marketState } from '../src/skills/market.ts';
 import { sunTimes } from '../src/skills/health.ts';
 import { routeAgent, agentTools } from '../src/brain/router.ts';
 import { parseModelJson } from '../src/brain/parse.ts';
-import { cleanForSpeech } from '../src/app/tts.ts';
+import { cleanForSpeech, synthesize } from '../src/app/tts.ts';
 import { addFact, searchFacts } from '../src/memory/memory.ts';
 
 const env0 = () => { const { D1 } = makeDb(); return makeEnv(D1, { GEMINI_API_KEY: 'k' } as any); };
@@ -90,4 +90,22 @@ test('voice: spoken text is parsed and cleaned for the TTS voice', () => {
   assert.equal(o.spoken, 'हो गया');
   assert.equal(parseModelJson('plain').spoken, '');
   assert.equal(cleanForSpeech('**Boss** https://x.com/a skill_coin_flip 😀 24°C'), 'Boss link skill coin flip 24 degree celsius');
+});
+
+test('voice: if the newest TTS model is gone, the next one is tried; if all fail, null so the phone voice is used', async () => {
+  const { D1 } = makeDb(); const env = makeEnv(D1, { GEMINI_API_KEY: 'k', MODEL_TTS: 'gemini-3.1-flash-tts-preview' } as any);
+  const real = globalThis.fetch; const urls: string[] = [];
+  try {
+    globalThis.fetch = (async (u: any) => {
+      urls.push(String(u));
+      if (String(u).includes('gemini-3.1-flash-tts-preview')) return new Response('{}', { status: 404 });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: 'AAAA' } }] } }] }));
+    }) as any;
+    const r = await synthesize(env, 'Namaste Boss');
+    assert.deepEqual(r, { pcm: 'AAAA', rate: 24000 });
+    assert.equal(urls.length, 2);
+    assert.match(urls[0], /gemini-3\.1-flash-tts-preview/); assert.match(urls[1], /gemini-2\.5-flash-preview-tts/);
+    globalThis.fetch = (async () => new Response('{}', { status: 500 })) as any;
+    assert.equal(await synthesize(env, 'Namaste Boss'), null);
+  } finally { globalThis.fetch = real; }
 });

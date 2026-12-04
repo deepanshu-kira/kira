@@ -4,6 +4,7 @@ import type { Env } from '../types.ts';
 import { stockCommand } from '../stockky/commands.ts';
 import { fridayCommand } from '../friday/commands.ts';
 import { lifeCommand } from '../life/commands.ts';
+import { fitCommand } from '../fitness/commands.ts';
 import { listFacts } from '../memory/memory.ts';
 import { executeTool, type PendingInfo } from '../tools/exec.ts';
 import { healthReport } from './health.ts';
@@ -14,6 +15,8 @@ import { describeAuto, listAutomations } from '../friday/automations.ts';
 import { startConnect, disconnect, isConnected, writeEnabled } from '../google/client.ts';
 import { formatIST } from '../lib/time.ts';
 import { aiStatus } from '../ai/provider.ts';
+import { flagCommand } from './openvoice.ts';
+import { locationLine } from '../lib/location.ts';
 
 export interface CmdResult { text: string; pending?: PendingInfo[] }
 
@@ -21,6 +24,8 @@ export const DASH_HELP = `Dashboard se sab kuch:
 STOCKKY: /stockky /portfolio /portfolio demo /today /scalp /watchlist /picks /alerts /global /quote RELIANCE
 FRIDAY: /friday /brief morning|open|close|night|weekly /brief_real on|off /rule fall 3 /rules /rule_del 3 /quiet 23:00 07:00 /holiday /reminders /reminder_del 3
 LIFE: /life (poori list) /plan /task /tasks /habit /spend /udhaar /journal /note ...
+FITNESS: /fit (aaj ka plan) /fit week /fit progress /workout /meals /water 2 /weight 73.5 96 /ate 300 paneer p20 /fdone wa /ftask ... /fitnudge 19:30 (poora app: /fitness/)
+VOICE: /access /voice_open on|off /portfolio_ai on|off /location
 SYSTEM: /status /health /ai /facts /forget 3 /audit /automations /devices /revoke <id> /wa list /backup /connect_google /disconnect_google
 Telegram sirf backup hai: dashboard na khule to wahi commands wahan bhi chalte hain.`;
 
@@ -32,6 +37,8 @@ export async function dashCommand(env: Env, raw: string): Promise<CmdResult | nu
   const cmd = first.toLowerCase().replace(/@\w+$/, '');
 
   if (cmd === '/help' || cmd === '/start') return { text: DASH_HELP };
+  if (cmd === '/location') return { text: (await locationLine(env, true)) ?? 'Location abhi nahi mili. Phone app kholo ya dashboard mein location button dabao.' };
+  { const f = await flagCommand(env, text); if (f !== null) return { text: f }; }
 
   if (cmd === '/status') {
     const c = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM facts) AS facts, (SELECT COUNT(*) FROM reminders WHERE done=0) AS rem').first<{ facts: number; rem: number }>();
@@ -88,7 +95,7 @@ export async function dashCommand(env: Env, raw: string): Promise<CmdResult | nu
   if (cmd === '/disconnect_google') { await disconnect(env); return { text: 'Google disconnect kar diya, tokens mita diye.' }; }
   if (cmd === '/pair') return { text: 'Ye browser pehle se juda hai. Naya device jodne ke liye Telegram par /pair bhejo (ya Devices tab mein "Naya code" dabao).' };
 
-  for (const fn of [fridayCommand, lifeCommand, stockCommand]) {
+  for (const fn of [fridayCommand, lifeCommand, fitCommand, stockCommand]) {
     const r = await fn(env, text);
     if (r !== null) return { text: r };
   }

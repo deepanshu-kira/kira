@@ -69,6 +69,9 @@ CREATE TABLE IF NOT EXISTS devices (
 -- Phase 3: replay protection for signed Stockky webhooks
 CREATE TABLE IF NOT EXISTS seen_hooks (sig TEXT PRIMARY KEY, ts INTEGER NOT NULL);
 
+-- Offline sync (phone app): one row per entry id, claimed before the entry is applied so a retry never saves twice.
+CREATE TABLE IF NOT EXISTS offline_seen (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+
 -- Phase 4 (FRIDAY). All statements are IF NOT EXISTS / INSERT OR IGNORE, so re-running is safe.
 -- One row per (job, IST day): the dispatcher claims a job by inserting here, so a brief never goes out twice.
 CREATE TABLE IF NOT EXISTS job_runs (job TEXT NOT NULL, day TEXT NOT NULL, ts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'ok', PRIMARY KEY (job, day));
@@ -208,3 +211,11 @@ CREATE INDEX IF NOT EXISTS idx_pomo_active ON pomo(active, end_at);
 
 -- Habit nudges: "ask me about this habit every day at HH:MM (IST) unless it is already done". last_day = the day the nudge was last handled (sent or skipped).
 CREATE TABLE IF NOT EXISTS habit_nudge (habit_id INTEGER PRIMARY KEY, slot INTEGER NOT NULL, last_day TEXT);
+
+-- v2.9 / Phase 16: Fitness (the Deepanshu Fitness System merged into KIRA). All IF NOT EXISTS, safe to re-run.
+-- fit_state: ONE row. `data` is the fitness app's own state JSON (the browser app is its only writer), `u` its last-change time (last write wins),
+-- `plan` is a small read-only export of the plan (tasks, meals, workout for ~9 days + short history) made by the app, so KIRA can answer without re-implementing the plan.
+CREATE TABLE IF NOT EXISTS fit_state (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL, u INTEGER NOT NULL DEFAULT 0, plan TEXT NOT NULL DEFAULT '{}', synced_at INTEGER NOT NULL);
+-- fit_ops: things KIRA logs (chat, Telegram, voice). The app applies them to its own state and acknowledges them (applied=1); until then KIRA adds them on top when it answers.
+CREATE TABLE IF NOT EXISTS fit_ops (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, day TEXT NOT NULL, val REAL NOT NULL DEFAULT 0, p REAL NOT NULL DEFAULT 0, txt TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS idx_fit_ops_pending ON fit_ops(applied, id);

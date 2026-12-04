@@ -228,6 +228,7 @@ test('telegram commands: /before /befores /note /idea /notes /pomo /say /suggest
 
 test('tools: new tools exist with the right trust level, notes work on a locked phone but timers and deletes do not, router finds them', async () => {
   const { env, db, f } = await setup();
+  await setSetting(env, 'voice_open', '0'); // strict lock policy = Boss's voice_open switch OFF
   try {
     for (const [n, lv] of [['reminder_before_add', 'L3'], ['reminder_before_list', 'L0'], ['reminder_before_delete', 'L2'], ['reminder_before_edit', 'L3'], ['notebox_add', 'L3'], ['notebox_find', 'L0'], ['notebox_pin', 'L3'], ['notebox_edit', 'L3'], ['bill_draft_read', 'L0'], ['bill_draft_save', 'L3'], ['notebox_delete', 'L2'], ['pomodoro_start', 'L3'], ['pomodoro_status', 'L0'], ['pomodoro_stop', 'L3'], ['smart_suggest', 'L0']] as const) {
       assert.equal(getTool(n)?.level, lv, n);
@@ -563,7 +564,7 @@ test('safety: Phase 15 files hold no payment/UPI/Stockky-write code and the dash
   const life = dash.slice(dash.indexOf('  Life: async'), dash.indexOf('  Meetings: async'));
   assert.ok(!/src\s*[=:]\s*URL\.createObjectURL/.test(life), 'the bill photo is loaded as a data: URL (the CSP allows data: images, not blob:); blob is only used for the CSV download link');
   const sw = readFileSync(new URL('../public/dashboard/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /kira-shell-5/);
+  assert.match(sw, /kira-shell-\d+/);
 });
 
 // ------------------------------------------------------------------ v2.8: notes pin/edit, reminder edit, more dashboard deletes, bill draft for Live voice
@@ -624,6 +625,7 @@ test('din-pehle edit: text only, schedule only, both; old pings forgotten, due-n
 
 test('Telegram: /note_pin /note_unpin /note_edit, /udhaar del; notebox_pin and notebox_edit tools', async () => {
   const { env, db, f } = await setup();
+  await setSetting(env, 'voice_open', '0'); // strict lock policy = Boss's voice_open switch OFF
   try {
     const c = (t: string) => lifeCommand(env, t, NOW);
     await c('/note pehla #a'); await c('/note doosra');

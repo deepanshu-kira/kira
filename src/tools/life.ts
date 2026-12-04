@@ -262,4 +262,4 @@ export const lifeTools: Tool[] = [
 
 export const lifeToolNames = lifeTools.map((t) => t.name);
 /** The few life tools the General agent also gets, so quick requests work even when no keyword routed to the Life agent. */
-export const GENERAL_LIFE_TOOLS = ['task_add', 'task_list', 'task_done', 'habit_log', 'expense_add', 'journal_add', 'notebox_add', 'day_plan', 'history_search'];
+export const GENERAL_LIFE_TOOLS = ['task_add', 'task_list', 'task_done', 'habit_log', 'expense_add', 'journal_add', 'notebox_add', 'day_plan', 'history_search', 'bill_draft_read', 'bill_draft_save'];

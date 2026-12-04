@@ -33,7 +33,8 @@ export const LIFE_HELP = `Personal organizer (sab bina AI ke, turant):
 /trend - pichhle 6 mahine ka kharcha, pichhle mahine se tulna
 /export_spend [month|all|2026-11] - kharcha ki CSV file (Excel/Sheets ke liye)
 /suggest - is hafte kharche aur habits par smart salah (bina AI)
-/pref home_city Lucknow | /pref bday_ping off | /recall <shabd> - purani baat-cheet mein dhoondho`;
+/pref home_city Lucknow | /pref bday_ping off | /recall <shabd> - purani baat-cheet mein dhoondho
+/fit - fitness plan, workout, meals, paani, weight (/fit help)`;
 
 const idOf = (s: string | undefined): number => {
   const n = Number(s);

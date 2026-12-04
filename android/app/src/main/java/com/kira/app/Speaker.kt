@@ -78,7 +78,7 @@ class Speaker private constructor(private val ctx: Context) {
         stopAudio(); tts?.stop()
         if (text.isBlank()) { done(); return }
         bg {
-            val r = if (store.token.isEmpty()) null else Api.call(ctx, "POST", "/tts", JSONObject().put("text", text.take(1500)))
+            val r = if (store.token.isEmpty() || !Net.online(ctx)) null else Api.call(ctx, "POST", "/tts", JSONObject().put("text", text.take(700)))
             val pcm = r?.json?.optString("pcm").orEmpty()
             if (g != gen) return@bg
             if (r != null && r.ok && pcm.isNotEmpty()) {

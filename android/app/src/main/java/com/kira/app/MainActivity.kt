@@ -69,13 +69,13 @@ class MainActivity : Activity() {
         text = label; isAllCaps = false; textSize = 13f; stateListAnimator = null
         minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
         if (kind == 1) { setTextColor(c("#F87171")); background = roundBg(Color.TRANSPARENT, 12, c("#F87171")) }
-        else { setTextColor(Color.WHITE); background = roundBg(c("#7A5CFF"), 12) }
+        else { setTextColor(Color.WHITE); background = roundBg(c("#7B6CFF"), 12) }
         setPadding(dp(18), dp(8), dp(18), dp(8)); setOnClickListener { onClick() }
     }
 
     private fun chip(label: String, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 13f; setTextColor(c("#D8F6FF")); gravity = Gravity.CENTER
-        background = roundBg(c("#06182A"), 20, c("#0B5A6E"))
+        text = label; textSize = 13f; setTextColor(c("#ECEEF4")); gravity = Gravity.CENTER
+        background = roundBg(c("#191E28"), 20, c("#2A3040"))
         setPadding(dp(14), dp(8), dp(14), dp(8)); isClickable = true; setOnClickListener { onClick() }
     }
 
@@ -90,15 +90,22 @@ class MainActivity : Activity() {
         speaker = Speaker.get(this)
         speaker.onDone = { ui { core.state = CoreView.State.IDLE } }
         Notifs.channels(this)
+        NetWatch.register(this)
 
-        window.statusBarColor = c("#02040A"); window.navigationBarColor = c("#02040A")
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c("#02040A")); setPadding(dp(14), dp(28), dp(14), dp(12)) }
-        root.setOnApplyWindowInsetsListener { v, ins -> v.setPadding(dp(14), ins.systemWindowInsetTop + dp(8), dp(14), ins.systemWindowInsetBottom + dp(10)); ins }
+        window.statusBarColor = c("#0A0C11"); window.navigationBarColor = c("#0A0C11")
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c("#0A0C11")); setPadding(dp(14), dp(28), dp(14), dp(12)) }
+        root.setOnApplyWindowInsetsListener { v, ins ->
+            if (Build.VERSION.SDK_INT >= 35) { // Android 15 draws edge-to-edge and does not lift the screen for the keyboard: add the bars and the keyboard height ourselves
+                val bars = ins.getInsets(android.view.WindowInsets.Type.systemBars()); val ime = ins.getInsets(android.view.WindowInsets.Type.ime())
+                v.setPadding(dp(14), bars.top + dp(8), dp(14), maxOf(bars.bottom, ime.bottom) + dp(10))
+            } else v.setPadding(dp(14), ins.systemWindowInsetTop + dp(8), dp(14), ins.systemWindowInsetBottom + dp(10))
+            ins
+        }
 
-        val title = TextView(this).apply { text = "K I R A"; setTextColor(c("#00F0FF")); textSize = 18f; typeface = Typeface.MONOSPACE; setTypeface(typeface, Typeface.BOLD); letterSpacing = 0.3f; setShadowLayer(14f, 0f, 0f, c("#00F0FF")) }
+        val title = TextView(this).apply { text = "KIRA"; setTextColor(c("#7B6CFF")); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTypeface(typeface, Typeface.BOLD); letterSpacing = 0.3f; setShadowLayer(14f, 0f, 0f, c("#7B6CFF")) }
         status = TextView(this).apply {
-            setTextColor(c("#6F93A8")); textSize = 11f; gravity = Gravity.CENTER
-            background = roundBg(c("#061020"), 20, c("#0A3A4A")); setPadding(dp(12), dp(5), dp(12), dp(5))
+            setTextColor(c("#A5ADBD")); textSize = 11f; gravity = Gravity.CENTER
+            background = roundBg(c("#13171F"), 20, c("#2A3040")); setPadding(dp(12), dp(5), dp(12), dp(5))
         }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); head.addView(status)
@@ -117,18 +124,18 @@ class MainActivity : Activity() {
         val panelScroll = HorizontalScrollView(this).apply { addView(panels); isHorizontalScrollBarEnabled = false }
 
         input = EditText(this).apply {
-            hint = "Likho ya bolo..."; setHintTextColor(c("#4F7387")); setTextColor(Color.WHITE); textSize = 15f
+            hint = "Likho ya bolo..."; setHintTextColor(c("#6F7889")); setTextColor(Color.WHITE); textSize = 15f
             background = null; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; maxLines = 3
         }
-        val sendB = roundBtn("\u27A4", c("#7A5CFF")) { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
-        val micB = roundBtn("\uD83C\uDFA4", c("#00A3B4")) { listen() }.apply { setOnLongClickListener { lang = if (lang == "hi-IN") "en-IN" else "hi-IN"; toast("Bhasha: $lang"); true } }
-        val langB = roundBtn("\u0939\u093F\u0902", c("#061020")) { }.apply {
-            textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(c("#00F0FF")); background = roundBg(c("#061020"), 20, c("#0B5A6E"), false)
+        val sendB = roundBtn("\u27A4", c("#7B6CFF")) { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
+        val micB = roundBtn("\uD83C\uDFA4", c("#38BDF8")) { listen() }.apply { setOnLongClickListener { lang = if (lang == "hi-IN") "en-IN" else "hi-IN"; toast("Bhasha: $lang"); true } }
+        val langB = roundBtn("\u0939\u093F\u0902", c("#13171F")) { }.apply {
+            textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(c("#7B6CFF")); background = roundBg(c("#13171F"), 20, c("#2A3040"), false)
             setOnClickListener { lang = if (lang == "hi-IN") "en-IN" else "hi-IN"; text = if (lang == "hi-IN") "\u0939\u093F\u0902" else "EN"; toast(if (lang == "hi-IN") "Bolne ki bhasha: Hindi" else "Bolne ki bhasha: English") }
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = roundBg(c("#030C18"), 10, c("#00F0FF")); setPadding(dp(16), dp(4), dp(6), dp(4))
+            background = roundBg(c("#13171F"), 10, c("#7B6CFF")); setPadding(dp(16), dp(4), dp(6), dp(4))
         }
         bar.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(langB, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(6) })
@@ -136,36 +143,39 @@ class MainActivity : Activity() {
         bar.addView(sendB, LinearLayout.LayoutParams(dp(42), dp(42)))
 
         root.addView(head)
-        root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         root.addView(panelScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(4) })
         root.addView(core, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.75f))
         root.addView(approvals)
         root.addView(logScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.5f))
+        root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         setContentView(root)
 
         // Ask for permissions FIRST and open the pairing popup only afterwards, so the two popups never fight for the screen.
-        val need = buildList { add(Manifest.permission.RECORD_AUDIO); if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS) }
+        val need = buildList { add(Manifest.permission.RECORD_AUDIO); add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION); if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS) }
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (need.isEmpty()) afterPermissions() else requestPermissions(need.toTypedArray(), 1)
     }
 
     private fun afterPermissions() {
+        Where.sync(this)
         if (store.token.isEmpty()) pair() else append("KIRA: Namaste Boss. Likho ya bolo, main sun rahi hoon.")
     }
 
     override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(req, perms, results)
         if (req == 1) afterPermissions()
+        if (req == 3) toast(if (results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED) "Ab 'Rahul ko call karo' bina net ke bhi chalega" else "Contacts ki permission nahi mili")
     }
 
     override fun onResume() {
         super.onResume(); visible = true
         WaStore.ensureBound(this) // reconnect the WhatsApp reader if Android dropped it
+        Where.sync(this)
         refresh()
         if (intent?.getBooleanExtra("listen", false) == true) { intent.removeExtra("listen"); listen() }
         if (intent?.getBooleanExtra("ytgo", false) == true) { intent.removeExtra("ytgo"); ytContinue() }
     }
-    override fun onPause() { visible = false; live?.stop(); super.onPause() } // Live mic is only on while the app is on screen
+    override fun onPause() { visible = false; live?.stop(); if (live != null) MicService.resumeMic(); super.onPause() } // Live mic is only on while the app is on screen
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i }
     override fun onDestroy() { Hud.dismissCurrent(); recognizer?.destroy(); meeting?.stop(); Notifs.clearOngoing(this); super.onDestroy() }
 
@@ -176,23 +186,31 @@ class MainActivity : Activity() {
         val bubble = TextView(this).apply {
             text = body; textSize = 15f; setTextColor(Color.WHITE)
             maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
-            background = if (mine) roundBg(c("#0A2A38"), 8, c("#00F0FF")) else roundBg(c("#150A2E"), 8, c("#FF2BD6"))
+            background = if (mine) roundBg(c("#3B31B8"), 8, c("#7B6CFF")) else roundBg(c("#13171F"), 8, c("#FBBF24"))
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
-        log.addView(bubble, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        log.addView(bubble, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = if (mine) Gravity.END else Gravity.START; bottomMargin = dp(8)
         })
-        logScroll.post { logScroll.fullScroll(View.FOCUS_UP) }
+        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun refresh() {
-        status.text = if (store.token.isEmpty()) "Pair nahi hua" else store.server.removePrefix("https://") + if (locked()) "  |  LOCKED" else ""
+        val online = Net.online(this)
+        val label = (if (store.token.isEmpty()) "Pair nahi hua" else store.server.removePrefix("https://")) + (if (!online) "  |  OFFLINE" else "") + (if (locked()) "  |  LOCKED" else "")
+        ui { status.text = label } // refresh() is also called from background threads
         if (store.token.isEmpty()) return
+        if (!online) return // everything below needs the internet; phone-only commands and offline notes still work
         Push.register(this)
         OutboxSync.run(this)
+        // Entries written offline (kharcha, task, paani ...) are saved on the server now, and the offline copy of tasks/habits/kharcha is refreshed.
+        OfflineQueue.sync(this) { msg -> ui { append("KIRA: $msg") } }
+        PendingMeetings.upload(this) { msg -> ui { append("KIRA: $msg") } }
+        OfflineCache.refresh(this, locked())
         bg {
             val r = Api.call(this, "GET", "/approvals")
             val arr = r.json?.optJSONArray("pending")
+            if (!r.ok) return@bg // no answer: keep what is on screen
             ui {
                 approvals.removeAllViews()
                 if (arr != null) for (i in 0 until arr.length()) addApproval(arr.getJSONObject(i))
@@ -201,9 +219,9 @@ class MainActivity : Activity() {
     }
 
     private fun addApproval(p: JSONObject) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = roundBg(c("#0A1428"), 16, c("#FF2BD6")); setPadding(dp(14), dp(12), dp(14), dp(12)) }
-        box.addView(TextView(this).apply { text = "APPROVAL CHAHIYE"; setTextColor(c("#FF2BD6")); textSize = 11f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.15f })
-        box.addView(TextView(this).apply { text = p.optString("preview"); setTextColor(c("#D8F6FF")); textSize = 14f; setPadding(0, dp(4), 0, dp(8)) })
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = roundBg(c("#191E28"), 16, c("#FBBF24")); setPadding(dp(14), dp(12), dp(14), dp(12)) }
+        box.addView(TextView(this).apply { text = "APPROVAL CHAHIYE"; setTextColor(c("#FBBF24")); textSize = 11f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.15f })
+        box.addView(TextView(this).apply { text = p.optString("preview"); setTextColor(c("#ECEEF4")); textSize = 14f; setPadding(0, dp(4), 0, dp(8)) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val id = p.getString("id")
         row.addView(btn("Approve") { decide(id, "approve") }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
@@ -221,12 +239,34 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Shows and speaks an answer the phone worked out by itself (OfflineBrain). */
+    private fun showReply(r: OReply) {
+        append("KIRA: ${r.say}")
+        if (r.spoken.isNotEmpty()) { core.state = CoreView.State.SPEAKING; speaker.say(r.spoken) } else core.state = CoreView.State.IDLE
+    }
+
+    private fun offlineReply(text: String) {
+        val r = try { OfflineBrain.fallback(this, text) } catch (e: Exception) { OReply("Boss, ye abhi offline nahi ho paya.", "बॉस, ये अभी ऑफलाइन नहीं हो पाया।") }
+        ui { showReply(r) }
+    }
+
+    /**
+     * Order: 1) what the phone can do alone (alarm, timer, torch, volume, call by name, maths ... works with no internet and no pairing),
+     * 2) the server (AI, mail, notes ...), 3) if there is no internet or the server cannot be reached: the offline fallback
+     * (reminders as phone alarms, entries saved for later, the last copy of tasks/kharcha read out, or a clear "needs internet").
+     */
     private fun ask(text: String) {
-        if (store.token.isEmpty()) { pair(); return }
         append("Boss: $text")
         core.state = CoreView.State.THINKING
+        val online = Net.online(this)
         bg {
-            val r = Api.call(this, "POST", "/chat", JSONObject().put("text", text).put("locked", locked()))
+            val local = try { OfflineBrain.tryLocal(this, text, online) } catch (e: Exception) { null }
+            if (local != null) { ui { showReply(local) }; return@bg }
+            if (store.token.isEmpty() && online) { ui { core.state = CoreView.State.IDLE; pair() }; return@bg }
+            if (!online || store.token.isEmpty()) { offlineReply(text); return@bg }
+            val r = Api.call(this, "POST", "/chat", Where.attach(this, JSONObject().put("text", text).put("locked", locked())))
+            // code 0 = the request never got through; 502-504 = Cloudflare could not reach the Worker. Both: use the offline fallback.
+            if (r.code == 0 || r.code in 502..504) { offlineReply(text); return@bg }
             val say = if (r.ok) r.json?.optString("say").orEmpty() else if (r.code == 401) "Pairing hat gaya hai. Dobara pair karo." else "Network ya server ka masla hai, Boss."
             val spoken = if (r.ok) r.json?.optString("spoken").orEmpty().ifEmpty { say } else say
             ui {
@@ -243,16 +283,18 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("Is phone par speech recognition nahi hai"); return }
         speaker.stop()
+        MicService.pauseMic(25_000)
         recognizer?.destroy()
         core.state = CoreView.State.LISTENING
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { r ->
             r.setRecognitionListener(object : RecognitionListener {
                 override fun onResults(b: Bundle?) {
+                    MicService.resumeMic()
                     val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     input.setText("")
                     if (t.isNullOrBlank()) core.state = CoreView.State.IDLE else ask(t)
                 }
-                override fun onError(error: Int) { core.state = CoreView.State.IDLE; if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) toast("Sunne mein dikkat ($error)") }
+                override fun onError(error: Int) { MicService.resumeMic(); core.state = CoreView.State.IDLE; if (error == 12 || error == 13) toast("Offline bolne ke liye phone mein Hindi/English offline speech pack chahiye: Settings > Google > Voice > Offline speech recognition") else if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) toast("Sunne mein dikkat ($error)") }
                 override fun onReadyForSpeech(p: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(v: Float) {}
@@ -264,7 +306,7 @@ class MainActivity : Activity() {
             r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1))
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !Net.online(this)).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1))
         }
     }
 
@@ -281,7 +323,7 @@ class MainActivity : Activity() {
                 bg {
                     val r = Api.call(this, "POST", "/pair", JSONObject().put("code", code.text.toString().trim()).put("name", Build.MODEL), auth = false)
                     val t = r.json?.optString("token").orEmpty()
-                    ui { if (t.isNotEmpty()) { store.token = t; toast("Jud gaya"); append("KIRA: Jud gayi, Boss."); refresh() } else toast("Code galat ya expire ho gaya") }
+                    ui { if (t.isNotEmpty()) { store.token = t; OfflineCache.clear(this); toast("Jud gaya"); append("KIRA: Jud gayi, Boss."); refresh() } else toast("Code galat ya expire ho gaya") }
                 }
             }.negative("Baad mein").show()
     }
@@ -289,6 +331,7 @@ class MainActivity : Activity() {
     // ---- panels (all need an unlocked phone; the server refuses when locked)
     private fun panel(title: String, path: String) {
         if (store.token.isEmpty()) { pair(); return }
+        if (!Net.online(this)) { toast("$title ke liye internet chahiye"); return }
         bg {
             val sep = if (path.contains("?")) "&" else "?"
             val r = Api.call(this, "GET", "$path${sep}locked=${if (locked()) 1 else 0}")
@@ -346,10 +389,12 @@ class MainActivity : Activity() {
         val l = live
         if (l != null && l.active) { l.stop(); return }
         if (store.token.isEmpty()) { pair(); return }
+        if (!Net.online(this)) { toast("Live voice ke liye internet chahiye. Bina net ke mic button se bolo: alarm, timer, call, kharcha sab chalega."); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
         speaker.stop()
+        MicService.pauseMic(6 * 3_600_000L)
         live = LiveClient(this, object : LiveClient.Listener {
-            override fun onState(text: String) { ui { status.text = text; if (text == "Live band") core.state = CoreView.State.IDLE else if (text.startsWith("Live: bolo")) core.state = CoreView.State.LISTENING } }
+            override fun onState(text: String) { ui { status.text = text; if (text == "Live band") { MicService.resumeMic(); core.state = CoreView.State.IDLE } else if (text.startsWith("Live: bolo")) core.state = CoreView.State.LISTENING } }
             override fun onSpeaking(on: Boolean) { ui { core.state = if (on) CoreView.State.SPEAKING else CoreView.State.LISTENING } }
             override fun onTurn(boss: String, kira: String) { ui { if (boss.isNotEmpty()) append("Boss: $boss"); if (kira.isNotEmpty()) append("KIRA: $kira") } }
             override fun onApproval() { refresh() }
@@ -409,10 +454,10 @@ class MainActivity : Activity() {
         val title = Hud.input(this, "Title (max 100 akshar)", initial = info.name.substringBeforeLast('.').replace('_', ' ').replace('-', ' ').take(100))
         val caption = Hud.input(this, "Caption / description (hashtags bhi yahin likho)", multiline = true)
         val tags = Hud.input(this, "Tags, comma se alag: vlog, delhi, food")
-        val short = CheckBox(this).apply { text = "Ye YouTube Short hai (vertical, 3 min tak)"; isChecked = info.short; setTextColor(Color.parseColor("#D8F6FF")); textSize = 13f }
+        val short = CheckBox(this).apply { text = "Ye YouTube Short hai (vertical, 3 min tak)"; isChecked = info.short; setTextColor(Color.parseColor("#ECEEF4")); textSize = 13f }
         val names = listOf("Private", "Unlisted", "Public")
         val priv = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        names.forEachIndexed { i, n -> priv.addView(RadioButton(this).apply { text = n; id = 1000 + i; setTextColor(Color.parseColor("#D8F6FF")); textSize = 13f }) }
+        names.forEachIndexed { i, n -> priv.addView(RadioButton(this).apply { text = n; id = 1000 + i; setTextColor(Color.parseColor("#ECEEF4")); textSize = 13f }) }
         priv.check(1000)
         val gap = { LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
         box.addView(title, gap()); box.addView(caption, gap()); box.addView(tags, gap()); box.addView(short, gap()); box.addView(priv, gap())
@@ -466,16 +511,21 @@ class MainActivity : Activity() {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
             Hud(this).title("Meeting mode").message("Pehle sabko bata do ki aap notes ke liye record kar rahe ho. Awaaz save ya upload nahi hoti; sirf likha hua text server par jaakar summary banta hai, aur wo text bhi save nahi hota.")
                 .positive("Shuru karo") {
+                    MicService.pauseMic(6 * 3_600_000L)
                     meeting = MeetingRecorder(this) { n -> status.text = "● REC MEETING  ($n akshar)" }.also { it.start() }
                     status.setTextColor(Color.parseColor("#F87171")); status.text = "● REC MEETING"
                     Notifs.ongoing(this, "Meeting record ho rahi hai")
                 }.negative("Raho").show()
         } else {
-            val transcript = m.stop(); meeting = null
-            status.setTextColor(Color.parseColor("#6F93A8")); Notifs.clearOngoing(this); refresh()
+            val transcript = m.stop(); meeting = null; MicService.resumeMic()
+            status.setTextColor(Color.parseColor("#A5ADBD")); Notifs.clearOngoing(this); refresh()
             if (transcript.length < 40) { toast("Kuch khaas sunai nahi diya"); return }
             val title = Hud.input(this, "Meeting ka naam")
             Hud(this).title("Summary banau?").view(title).positive("Banao") {
+                if (!Net.online(this)) {
+                    toast(if (PendingMeetings.add(this, title.text.toString(), transcript)) "Net nahi hai: likha hua text rakh liya, net aate hi summary banegi" else "Pehle se 3 meeting ruki hain")
+                    return@positive
+                }
                 core.state = CoreView.State.THINKING
                 bg {
                     val r = Api.call(this, "POST", "/meeting", JSONObject().put("title", title.text.toString()).put("transcript", transcript))
@@ -496,10 +546,59 @@ class MainActivity : Activity() {
             (if (store.sleep) "Sleep mode band karo" else "Sleep mode chalu karo (WhatsApp bolna band)") to { store.sleep = !store.sleep; toast(if (store.sleep) "Sleep mode chalu" else "Sleep mode band") },
             "WhatsApp: jaanch aur setup" to { whatsApp() },
             "KIRA STOP / START" to { Hud(this).message("KIRA ko rokna hai ya chalu karna hai?").danger("STOP") { setStop(true) }.positive("START") { setStop(false) }.show() },
-            "Wake word chalu karo" to { if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startForegroundService(Intent(this, MicService::class.java)) else toast("Mic ki permission do") },
-            "Wake word: Picovoice AccessKey daalo" to { accessKeyDialog() },
+            "Wake word sikhao (apni awaaz se: Hey Kira, Hello Kira, Kira, Suno Kira)" to { trainWake() },
+            "Wake word chalu karo" to { wakeOn() },
+            "Wake word band karo" to { stopService(Intent(this, MicService::class.java)); toast("Wake word band") },
+            "Wake word sensitivity (galat jaagna / na jaagna)" to { wakeSensDialog() },
+            "App apne-aap khule (Display over other apps)" to { overlaySettings() },
+            "Meri location abhi KIRA ko bhejo" to { sendLocationNow() },
+            "Offline: naam se call / SMS (Contacts permission)" to { if (ContactLookup.granted(this)) toast("Contacts ki permission pehle se hai") else requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 3) },
+            "Offline: ruki hui entries abhi sync karo (${OfflineQueue.count(this)} baaki)" to { if (!Net.online(this)) toast("Net nahi hai") else OfflineQueue.sync(this) { msg -> ui { append("KIRA: $msg") } } },
+            "Wake word: Picovoice AccessKey (purana raasta)" to { accessKeyDialog() },
         )
         Hud(this).title("Settings").items(items.map { it.first }) { i -> items[i].second() }.show()
+    }
+
+    // ---- wake word (on-device, trained on Boss's own voice)
+    private fun wakeOn() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
+        if (!WakeFiles.trained(this) && store.wakeKey.isEmpty()) { toast("Pehle 'Wake word sikhao' mein apni awaaz record karo"); trainWake(); return }
+        store.sleep = false
+        startForegroundService(Intent(this, MicService::class.java))
+        toast(if (Settings.canDrawOverlays(this)) "Wake word chalu: bolo 'Hey Kira'" else "Wake word chalu. Bolne par app khud kholne ke liye 'Display over other apps' ki permission bhi do.")
+    }
+
+    private fun trainWake() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
+        stopService(Intent(this, MicService::class.java)) // the training needs the microphone to itself
+        val tv = TextView(this).apply { text = "Shaant jagah par, normal awaaz mein bolo. Har beep ke baad bolna hai (~2 minute).\n\nShuru ho raha hai..."; setTextColor(c("#ECEEF4")); textSize = 15f; setLineSpacing(0f, 1.2f) }
+        Hud(this).title("Wake word sikhao").view(tv).negative("Roko") { WakeTrainer.cancel = true }.onCancel { WakeTrainer.cancel = true }.show()
+        WakeTrainer.run(this, { text, step, total -> ui { tv.text = "$text\n\n($step/$total)" } }) { result ->
+            ui {
+                Hud.dismissCurrent()
+                if (result == null) toast("Training roki gayi")
+                else if (result.startsWith("OK")) {
+                    Hud(this).title("Wake word taiyaar").message("Ab 'Hey Kira', 'Hello Kira', 'Kira' ya 'Suno Kira' bolo. Agar bahut galat jaagti hai ya jaagti nahi, Settings mein sensitivity badlo.").positive("Chalu karo") { wakeOn() }.negative("Baad mein").show()
+                } else Hud(this).title("Wake word").message(result).positive("Theek hai").show()
+            }
+        }
+    }
+
+    private fun wakeSensDialog() {
+        val opts = listOf("Strict (kam galat jaagna)" to 0.8f, "Normal" to 1.0f, "Easy (aasani se jaage)" to 1.25f, "Bahut easy" to 1.5f)
+        Hud(this).title("Wake word sensitivity").message("Abhi: " + opts.minByOrNull { Math.abs(it.second - store.wakeSens) }!!.first).items(opts.map { it.first }) { i ->
+            store.wakeSens = opts[i].second; toast("Save ho gaya"); if (MicService.running()) startForegroundService(Intent(this, MicService::class.java))
+        }.show()
+    }
+
+    private fun overlaySettings() {
+        if (Settings.canDrawOverlays(this)) { toast("Ye permission pehle se di hui hai"); return }
+        try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) { appInfo() }
+    }
+
+    private fun sendLocationNow() {
+        if (!Where.granted(this)) { requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2); return }
+        Where.refresh(this) { l -> ui { toast(if (l != null) "Location bhej di" else "Location nahi mili. Phone ki Location (GPS) ON karo.") } }
     }
 
     private fun accessKeyDialog() {

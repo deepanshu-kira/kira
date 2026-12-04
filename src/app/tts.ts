@@ -5,6 +5,8 @@ import { redact } from '../security/filter.ts';
 export const TTS_DAILY_CAP = 300;
 /** Warm, natural female prebuilt Gemini voice. Override with the TTS_VOICE var (e.g. Kore, Leda, Zephyr). */
 export const TTS_VOICE = 'Aoede';
+/** Newest first. Same request format for all. */
+export const TTS_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
 
 /** Text a voice should actually say: no markdown, emojis, tool names or URLs. */
 export function cleanForSpeech(t: string): string {
@@ -24,26 +26,30 @@ export async function synthesize(env: Env, text: string): Promise<{ pcm: string;
   if (!clean) return null;
   if ((await getUsage(env, 'tts')) >= TTS_DAILY_CAP) return null;
   await bumpUsage(env, 'tts');
-  const model = env.MODEL_TTS || 'gemini-2.5-flash-preview-tts';
-  const hindi = /[ऀ-ॿ]/.test(clean);
+  // Google retires preview model names (2.5 models are being routed away from Dec 2026), so try the chosen one, then the others.
+  const models = [...new Set([env.MODEL_TTS || TTS_MODELS[0], ...TTS_MODELS])];
+  const hindi = /[\u0900-\u097F]/.test(clean);
   const style = hindi
     ? 'Speak in clear, natural, expressive Hindi like a friendly young Indian woman, relaxed pace, correct Hindi pronunciation, small natural pauses'
     : 'Speak warmly and naturally like a friendly young Indian woman, relaxed pace';
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-      signal: AbortSignal.timeout(20_000),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `${style}: ${clean}` }] }],
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: env.TTS_VOICE || TTS_VOICE } } } },
-      }),
-    });
-    if (!res.ok) { console.error('tts failed', res.status); return null; }
-    const j = (await res.json()) as any;
-    const part = (j?.candidates?.[0]?.content?.parts ?? []).find((p: any) => p?.inlineData?.data);
-    const data: string | undefined = part?.inlineData?.data;
-    if (!data) return null;
-    const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType ?? '')?.[1]) || 24000;
-    return { pcm: data, rate };
-  } catch (e) { console.error('tts error', String(e).slice(0, 120)); return null; }
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: `${style}: ${clean}` }] }],
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: env.TTS_VOICE || TTS_VOICE } } } },
+  });
+  for (const model of models) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+        signal: AbortSignal.timeout(12_000), body,
+      });
+      if (!res.ok) { console.error('tts failed', model, res.status); continue; }
+      const j = (await res.json()) as any;
+      const part = (j?.candidates?.[0]?.content?.parts ?? []).find((p: any) => p?.inlineData?.data);
+      const data: string | undefined = part?.inlineData?.data;
+      if (!data) continue;
+      const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType ?? '')?.[1]) || 24000;
+      return { pcm: data, rate };
+    } catch (e) { console.error('tts error', model, String(e).slice(0, 120)); }
+  }
+  return null;
 }

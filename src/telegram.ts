@@ -7,12 +7,19 @@ import { formatIST } from './lib/time.ts';
 import { stockCommand } from './stockky/commands.ts';
 import { fridayCommand } from './friday/commands.ts';
 import { lifeCommand } from './life/commands.ts';
+import { fitCommand } from './fitness/commands.ts';
 import { startConnect, finishConnect, disconnect, isConnected, writeEnabled } from './google/client.ts';
 import { createPairCode, listDevices, revokeDevice } from './app/devices.ts';
 import { waAllow, waList } from './app/wa.ts';
 import { sendBackup } from './app/backup.ts';
 import { healthReport } from './app/health.ts';
+import { flagCommand } from './app/openvoice.ts';
+import { saveLocation, locationLine } from './lib/location.ts';
 import { describeAuto, listAutomations } from './friday/automations.ts';
+import { transcribe, toBase64, MAX_VOICE_BYTES, MAX_VOICE_SEC } from './ai/transcribe.ts';
+import { readBill, holdBill, billSummary } from './ai/bill.ts';
+import { AIUnavailable } from './ai/provider.ts';
+import { ToolRefusal } from './tools/errors.ts';
 
 type Markup = { inline_keyboard: { text: string; callback_data: string }[][] };
 
@@ -28,6 +35,16 @@ export async function sendMessage(env: Env, chatId: string, text: string, markup
   for (let i = 0; i < chunks.length; i++) {
     await tg(env, 'sendMessage', { chat_id: chatId, text: chunks[i], ...(opts.silent ? { disable_notification: true } : {}), ...(i === chunks.length - 1 && markup ? { reply_markup: markup } : {}) });
   }
+}
+
+/** Downloads a file Boss sent to the bot (voice note, photo). */
+async function tgDownload(env: Env, fileId: string): Promise<Uint8Array> {
+  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`);
+  const path = ((await r.json()) as any)?.result?.file_path;
+  if (!path) throw new Error('telegram getFile failed');
+  const f = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${path}`);
+  if (!f.ok) throw new Error(`telegram file ${f.status}`);
+  return new Uint8Array(await f.arrayBuffer());
 }
 
 /** Sends a text file (used for backups). */
@@ -47,7 +64,7 @@ async function sendPending(env: Env, chatId: string, p: PendingInfo): Promise<vo
 }
 
 const HELP = `Main KIRA hoon. Phase 9 tak ka backend chalu hai (phone app alag).
-Seedha likho ya bolo: baat, reminder ("kal 4 baje yaad dilana"), note ("ye yaad rakho ...").
+Seedha likho ya VOICE MESSAGE bhejo (koi / command type karne ki zaroorat nahi): "mera portfolio dikhao", "task jodo doodh lana", "200 chai kharcha", "approve kar do", reminder ("kal 4 baje yaad dilana"). Bill ki photo bhejo to main padh leti hoon ("bill save karo" bolne par save).
 /status - system haal
 /facts - jo yaad hai
 /forget <id> - yaad mitao (approval ke baad)
@@ -74,7 +91,7 @@ KIRA STOP / KIRA START - sab automation band / chalu`;
 
 export async function handleUpdate(env: Env, update: any): Promise<void> {
   const cb = update.callback_query;
-  const msg = update.message;
+  const msg = update.message ?? update.edited_message; // edited_message = Telegram live-location updates
   const chatId = String(cb?.message?.chat?.id ?? msg?.chat?.id ?? '');
   if (!chatId || chatId !== String(env.OWNER_CHAT_ID)) return; // strangers get silence
 
@@ -91,8 +108,17 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
     return;
   }
 
-  const text: string = (msg?.text ?? '').trim();
-  if (!text) { await sendMessage(env, chatId, 'Abhi sirf text samajhti hoon Boss. Photo/voice aage ke phases mein.'); return; }
+  const edited = !update.message && !!update.edited_message;
+  if (msg?.location) { // Boss shared his location from Telegram (the paperclip menu > Location)
+    const l = await saveLocation(env, msg.location.latitude, msg.location.longitude, msg.location.horizontal_accuracy);
+    if (!edited) await sendMessage(env, chatId, l ? `Location mil gayi Boss: ${l.place ?? 'naam nahi mila'}.` : 'Ye location samajh nahi aayi.');
+    return;
+  }
+  if (edited) return;
+  let text: string = (msg?.text ?? '').trim();
+  const voice = msg?.voice ?? msg?.audio;
+  const photo = Array.isArray(msg?.photo) && msg.photo.length ? msg.photo : null;
+  if (!text && !voice && !photo) { await sendMessage(env, chatId, 'Boss, text, voice message ya bill ki photo bhejo. Baaki cheezein abhi nahi samajh pati.'); return; }
 
   const up = text.toUpperCase();
   if (up === 'KIRA STOP') {
@@ -104,6 +130,33 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
     await sendMessage(env, chatId, 'Wapas online, Boss.'); return;
   }
   if (await isStopped(env)) { await sendMessage(env, chatId, 'STOP mode on hai. "KIRA START" bhejo.'); return; }
+
+  // Voice message: turned into text and then handled exactly like something Boss typed ("mera portfolio dikhao", "approve kar do" ...).
+  if (!text && voice) {
+    if ((voice.duration ?? 0) > MAX_VOICE_SEC || (voice.file_size ?? 0) > MAX_VOICE_BYTES) { await sendMessage(env, chatId, 'Voice message bahut lamba hai Boss. Ek-do minute se chhota bhejo.'); return; }
+    try {
+      text = await transcribe(env, { mime: String(voice.mime_type ?? 'audio/ogg').split(';')[0], b64: toBase64(await tgDownload(env, voice.file_id)) });
+    } catch (e) {
+      await sendMessage(env, chatId, e instanceof AIUnavailable ? 'Boss, abhi awaaz samajhne wala AI nahi chal raha ya aaj ki free limit khatam hai. Text mein likh do.' : e instanceof ToolRefusal ? e.message : 'Voice message download nahi ho paya. Dobara bhejo.');
+      return;
+    }
+    if (!text) { await sendMessage(env, chatId, 'Awaaz saaf nahi aayi Boss, dobara bolo.'); return; }
+    await sendMessage(env, chatId, `🎤 ${text}`, undefined, { silent: true });
+  }
+  // Bill photo: read into a draft; saving happens when Boss says "bill save karo" (voice or text), same as from the phone app.
+  if (!text && photo) {
+    const caption = String(msg?.caption ?? '').trim();
+    if (caption && !/bill|receipt|rasid|kharcha|kharch|expense|खर्च|बिल/i.test(caption)) { await sendMessage(env, chatId, 'Photo mili Boss, par abhi main sirf bill/receipt padh sakti hoon (caption mein "bill" likh do).'); return; }
+    try {
+      const pick = [...photo].reverse().find((p: any) => (p.file_size ?? 0) <= 4_000_000) ?? photo[0];
+      const d = await readBill(env, { mime: 'image/jpeg', b64: toBase64(await tgDownload(env, pick.file_id)) });
+      await holdBill(env, d);
+      await sendMessage(env, chatId, `${billSummary(d)}\n\nSave karne ke liye bolo ya likho: "bill save karo" (ek total ke roop mein) ya "bill items alag save karo".`);
+    } catch (e) {
+      await sendMessage(env, chatId, e instanceof ToolRefusal ? e.message : e instanceof AIUnavailable ? 'Boss, abhi bill padhne wala AI nahi chal raha. Thodi der baad bhejo.' : 'Bill padh nahi paayi, dobara bhejo.');
+    }
+    return;
+  }
 
   if (text === '/start' || text === '/help') { await sendMessage(env, chatId, HELP); return; }
 
@@ -167,11 +220,18 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
     await sendMessage(env, chatId, results.length ? results.map((a) => `${formatIST(a.ts)} | ${a.tool} ${a.level} ${a.status}`).join('\n') : 'Audit khali hai.'); return;
   }
 
+  if (text === '/location') { await sendMessage(env, chatId, (await locationLine(env, true)) ?? 'Location abhi nahi mili. Phone app kholo, ya Telegram mein Location share karo.'); return; }
+  const flag = await flagCommand(env, text);
+  if (flag !== null) { await sendMessage(env, chatId, flag); return; }
+
   const friday = await fridayCommand(env, text);
   if (friday !== null) { await sendMessage(env, chatId, friday); return; }
 
   const life = await lifeCommand(env, text);
   if (life !== null) { await sendMessage(env, chatId, life); return; }
+
+  const fit = await fitCommand(env, text);
+  if (fit !== null) { await sendMessage(env, chatId, fit); return; }
 
   const stock = await stockCommand(env, text);
   if (stock !== null) { await sendMessage(env, chatId, stock); return; }

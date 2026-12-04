@@ -34,6 +34,7 @@ test('cleanMeta: limits, tag budget, Shorts tag, no angle brackets', () => {
 
 test('youtube_upload: exact preview, private by default, session goes to the phone only after approval and is wiped afterwards', async () => {
   const { env, db, f } = await setup({ 'upload/youtube/v3/videos': new Response('{}', { status: 200, headers: { location: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=ABC' } }) });
+  await setSetting(env, 'voice_open', '0'); // strict lock policy = Boss's voice_open switch OFF
   try {
     const r = await executeTool(env, 'youtube_upload', { title: 'Delhi vlog', description: 'Maza aaya', tags: 'delhi, vlog', kind: 'short', size: 5_000_000, mime: 'video/mp4', ref: 'r1' }, 'owner');
     assert.ok(r.pending); assert.match(r.pending!.preview, /SHORT/); assert.match(r.pending!.preview, /PRIVATE/); assert.match(r.pending!.preview, /delhi, vlog/);

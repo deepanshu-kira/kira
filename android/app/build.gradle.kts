@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Wake word is OFF until you add your own trained keyword file (see docs/WAKEWORD.md). With it, the Porcupine code is compiled in.
+// Wake word now trains on-device from Boss's own voice (Settings > Wake word sikhao, see docs/WAKEWORD.md). The Porcupine code below is the old optional route.
 val wakeKeyword = file("src/main/assets/hey_kira.ppn")
 
 android {
@@ -13,8 +13,8 @@ android {
         applicationId = "com.kira.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0"
+        versionCode = 7
+        versionName = "3.2.5"
     }
     sourceSets { if (wakeKeyword.exists()) getByName("main").java.srcDir("src/wake/kotlin") }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

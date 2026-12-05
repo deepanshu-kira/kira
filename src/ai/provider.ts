@@ -12,6 +12,8 @@ export interface GenOpts {
   maxTokens?: number;
   /** opt-in: reuse an identical short single-turn reply for 90s (saves free-tier tokens). Off by default. */
   cache?: boolean;
+  /** v5.8: background work (WhatsApp summary, judge, chat summary). It may use at most 70% of a provider's daily cap, so chat always keeps 30%. */
+  background?: boolean;
   /** v4.9: called with ALL the text received so far while Gemini is still writing (word-by-word answers). Only Gemini streams; others just return at the end. */
   onText?: (soFar: string) => void;
   /** called when text already passed to onText must be forgotten (the stream broke and the call starts again, maybe on another AI) */
@@ -20,7 +22,34 @@ export interface GenOpts {
 export class AIUnavailable extends Error {}
 class HttpError extends Error {
   status: number;
-  constructor(status: number, msg: string) { super(msg); this.status = status; }
+  /** v5.8: how long the provider itself asked us to wait (Retry-After header, Gemini "retryDelay", Groq "try again in 12.5s"). */
+  retryMs?: number;
+  constructor(status: number, msg: string, retryMs?: number) { super(msg); this.status = status; this.retryMs = retryMs; }
+}
+
+/** v5.8: the wait a provider asked for, in ms, or undefined. Reads the Retry-After header first, then the error text. */
+export function retryAfterMs(res: Response | null, body: string): number | undefined {
+  const h = res?.headers.get('retry-after');
+  if (h && /^\d+(\.\d+)?$/.test(h.trim())) return Math.round(Number(h) * 1000);
+  const g = /retryDelay"?\s*:\s*"(\d+(?:\.\d+)?)s"/i.exec(body);
+  if (g) return Math.round(Number(g[1]) * 1000);
+  const m = /try again in\s+(?:(\d+)m)?\s*(\d+(?:\.\d+)?)s/i.exec(body);
+  if (m) return Math.round((Number(m[1] ?? 0) * 60 + Number(m[2])) * 1000);
+  return undefined;
+}
+
+/**
+ * v5.8: how long a provider is skipped after a failure. It used to be a flat 5 minutes for every 429, but most 429s are a PER-MINUTE limit that clears
+ * in under 60 s, so one busy minute put every AI to sleep for 5 minutes ("koi AI jawab nahi de pa raha").
+ * Now: a per-day quota -> 30 min; the provider's own Retry-After (+1 s, at most 10 min) when it gives one; any other 429 -> 60 s; timeout -> 45 s; 5xx -> 2 min.
+ */
+export function cooldownMs(e: unknown): number {
+  if (!(e instanceof HttpError)) return 0;
+  if (e.status === 429 && /per ?day|daily|PerDay|RPD|TPD|requests per day|tokens per day/i.test(e.message)) return 30 * 60_000;
+  if (e.retryMs !== undefined && (e.status === 429 || e.status === 413 || e.status >= 500)) return Math.min(10 * 60_000, Math.max(5_000, e.retryMs + 1_000));
+  if (e.status === 429 || e.status === 413) return 60_000;
+  if (e.status === 408) return 45_000;
+  return 2 * 60_000;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -92,9 +121,9 @@ async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[])
     }
     clearTimeout(first);
     if (!res.ok) {
-      const body = (await res.text()).slice(0, 200);
+      const full = await res.text(), body = full.slice(0, 200);
       if (res.status === 400 && 'thinkingConfig' in think && /think/i.test(body)) { noThinking.add(model); clearTimeout(total); return callGemini(env, model, o, turns); }
-      throw new HttpError(res.status, body);
+      throw new HttpError(res.status, (/per ?day|PerDay|daily/i.test(full) ? 'PerDay ' : '') + body, retryAfterMs(res, full));
     }
     if (stream) {
       try { return await readGeminiStream(res, o); }
@@ -107,25 +136,41 @@ async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[])
   } finally { clearTimeout(total); clearTimeout(first); }
 }
 
-async function callGroq(env: Env, o: GenOpts, turns: ChatMsg[]): Promise<string> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+/** Groq, Cerebras and Mistral all speak the same "OpenAI chat completions" language, so ONE function calls all three (v5.8). */
+async function callOpenAICompat(url: string, key: string | undefined, model: string, name: string, o: GenOpts, turns: ChatMsg[]): Promise<string> {
+  const res = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${env.GROQ_API_KEY}` },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     signal: AbortSignal.timeout(25000),
     body: JSON.stringify({
-      model: env.GROQ_MODEL,
+      model,
       temperature: 0.6,
       max_tokens: o.maxTokens ?? 1024,
       messages: [{ role: 'system', content: o.system }, ...turns],
       ...(o.json ? { response_format: { type: 'json_object' } } : {}),
     }),
   });
-  if (!res.ok) throw new HttpError(res.status, (await res.text()).slice(0, 200));
+  if (!res.ok) { const full = await res.text(); throw new HttpError(res.status, (/per ?day|tokens per day|requests per day/i.test(full) ? 'PerDay ' : '') + full.slice(0, 200), retryAfterMs(res, full)); }
   const data = (await res.json()) as any;
-  const text = data?.choices?.[0]?.message?.content;
-  if (!text) throw new HttpError(502, 'empty groq reply');
+  const text = stripThink(data?.choices?.[0]?.message?.content);
+  if (!text) throw new HttpError(502, `empty ${name} reply`);
   return text;
 }
+/** Some models (Qwen3, gpt-oss) may put their thinking inside <think>...</think>; the JSON answer parser must never see it. */
+const stripThink = (t: unknown): string => (typeof t === 'string' ? t.replace(/<think>[\s\S]*?<\/think>/g, '').trim() : '');
+
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+/** v5.8: a small Groq model has its own rate-limit bucket: when the big one answers 429, the small one still can. */
+const callGroq = async (env: Env, o: GenOpts, turns: ChatMsg[]) => {
+  try { return await callOpenAICompat(GROQ_URL, env.GROQ_API_KEY, env.GROQ_MODEL, 'groq', o, turns); }
+  catch (e) {
+    const small = (env as any).GROQ_MODEL_SMALL || 'llama-3.1-8b-instant';
+    if (e instanceof HttpError && (e.status === 429 || e.status === 413) && small !== env.GROQ_MODEL) return callOpenAICompat(GROQ_URL, env.GROQ_API_KEY, small, 'groq', o, turns);
+    throw e;
+  }
+};
+const callCerebras = (env: Env, o: GenOpts, turns: ChatMsg[]) => callOpenAICompat('https://api.cerebras.ai/v1/chat/completions', env.CEREBRAS_API_KEY, env.CEREBRAS_MODEL || CEREBRAS_DEFAULT_MODEL, 'cerebras', o, turns);
+const callMistral = (env: Env, o: GenOpts, turns: ChatMsg[]) => callOpenAICompat('https://api.mistral.ai/v1/chat/completions', env.MISTRAL_API_KEY, env.MISTRAL_MODEL || MISTRAL_DEFAULT_MODEL, 'mistral', o, turns);
 
 async function callCloudflare(env: Env, o: GenOpts, turns: ChatMsg[]): Promise<string> {
   const ai = env.AI as unknown as { run?: (model: string, input: unknown) => Promise<any> } | undefined;
@@ -135,8 +180,10 @@ async function callCloudflare(env: Env, o: GenOpts, turns: ChatMsg[]): Promise<s
     max_tokens: o.maxTokens ?? 1024,
     temperature: 0.6,
   });
-  const text = typeof out === 'string' ? out : out?.response ?? out?.result?.response;
-  if (!text || typeof text !== 'string') throw new HttpError(502, 'empty cloudflare reply');
+  // Older Workers AI models answer { response }; newer ones (Qwen3, gpt-oss) answer in the OpenAI shape { choices[0].message.content }.
+  const raw = typeof out === 'string' ? out : out?.response ?? out?.result?.response ?? out?.choices?.[0]?.message?.content;
+  const text = stripThink(raw);
+  if (!text) throw new HttpError(502, 'empty cloudflare reply');
   return text;
 }
 
@@ -154,18 +201,22 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // ---- Provider registry, order, on/off and health (all editable from the dashboard "AI" tab) ----
-export const CF_DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-export const PROVIDER_NAMES = ['gemini', 'groq', 'cloudflare'] as const;
+// v5.8: Qwen3-30B-A3B costs ~6x fewer Workers AI "neurons" per call than Llama 3.3 70B, so the free 10,000 neurons/day last for ~270 calls instead of ~45.
+export const CF_DEFAULT_MODEL = '@cf/qwen/qwen3-30b-a3b-fp8';
+export const CEREBRAS_DEFAULT_MODEL = 'gpt-oss-120b';
+export const MISTRAL_DEFAULT_MODEL = 'mistral-small-latest';
+/** Default failover order for a NEW install: Gemini, Cerebras, Cloudflare, Groq, then Mistral last (its free tier may train on prompts). A saved order (AI engines tab) always wins; names not in it are added at the end. */
+export const PROVIDER_NAMES = ['gemini', 'cerebras', 'cloudflare', 'groq', 'mistral'] as const;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
-const COOLDOWN_MS = 5 * 60_000; // after a rate-limit/quota/server failure the provider is skipped for 5 minutes
+// v5.8: the pause after a failure comes from cooldownMs() (60 s for a normal 429, the provider's Retry-After when given), no longer a flat 5 minutes
 
 interface ProviderState { lastOk?: number; lastErr?: string; lastErrAt?: number; cooldownUntil?: number; lastModel?: string; fails?: number }
 type StateMap = Partial<Record<ProviderName, ProviderState>>;
 
 const hasKey = (env: Env, n: ProviderName): boolean =>
-  n === 'gemini' ? !!env.GEMINI_API_KEY : n === 'groq' ? !!env.GROQ_API_KEY : !!(env.AI && typeof (env.AI as any).run === 'function');
+  n === 'gemini' ? !!env.GEMINI_API_KEY : n === 'groq' ? !!env.GROQ_API_KEY : n === 'cerebras' ? !!env.CEREBRAS_API_KEY : n === 'mistral' ? !!env.MISTRAL_API_KEY : !!(env.AI && typeof (env.AI as any).run === 'function');
 const capOf = (env: Env, n: ProviderName): number =>
-  n === 'gemini' ? Number(env.AI_DAILY_CAP || 800) : n === 'groq' ? Number(env.GROQ_DAILY_CAP || 800) : Number(env.CF_DAILY_CAP || 300);
+  n === 'gemini' ? Number(env.AI_DAILY_CAP || 800) : n === 'groq' ? Number(env.GROQ_DAILY_CAP || 800) : n === 'cerebras' ? Number(env.CEREBRAS_DAILY_CAP || 150) : n === 'mistral' ? Number(env.MISTRAL_DAILY_CAP || 400) : Number(env.CF_DAILY_CAP || 200);
 
 const parseOrder = (raw: string | null): ProviderName[] => {
   const saved = (raw ?? '').split(',').map((x) => x.trim()).filter((x): x is ProviderName => (PROVIDER_NAMES as readonly string[]).includes(x));
@@ -229,7 +280,8 @@ export async function setEnabled(env: Env, name: string, on: boolean): Promise<v
   if (on) await patchState(env, name as ProviderName, { cooldownUntil: 0 });
 }
 
-const isTransient = (e: unknown) => e instanceof HttpError && (e.status === 429 || e.status === 408 || e.status >= 500);
+// 413 = "request too big for this plan's per-minute token limit" (Groq free: 8K tokens/min): same treatment as a rate limit, skip this AI for a while.
+const isTransient = (e: unknown) => e instanceof HttpError && (e.status === 429 || e.status === 408 || e.status === 413 || e.status >= 500);
 
 /** A Gemini model that just failed (limit, timeout, server error, unknown) is skipped for a while, so the next message does not wait for it again. Per isolate. */
 const modelCool = new Map<string, number>();
@@ -253,15 +305,18 @@ async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg
         return { text, label: `gemini:${model}` };
       } catch (e) {
         last = e;
-        if (e instanceof HttpError && (e.status === 404 || e.status === 429 || e.status === 408 || e.status >= 500)) modelCool.set(model, Date.now() + (e.status === 404 ? 30 * 60_000 : MODEL_COOL_MS));
+        if (e instanceof HttpError && (e.status === 404 || e.status === 429 || e.status === 408 || e.status >= 500)) modelCool.set(model, Date.now() + (e.status === 404 ? 30 * 60_000 : Math.min(MODEL_COOL_MS, cooldownMs(e))));
       }
     }
     throw last;
   }
   const counted = count();
-  const text = n === 'groq' ? await withRetry(() => callGroq(env, o, turns)) : await withRetry(() => callCloudflare(env, o, turns));
+  const text = n === 'groq' ? await withRetry(() => callGroq(env, o, turns))
+    : n === 'cerebras' ? await withRetry(() => callCerebras(env, o, turns))
+    : n === 'mistral' ? await withRetry(() => callMistral(env, o, turns))
+    : await withRetry(() => callCloudflare(env, o, turns));
   await counted;
-  return { text, label: n === 'groq' ? 'groq' : `cloudflare:${env.CF_CHAT_MODEL || CF_DEFAULT_MODEL}` };
+  return { text, label: n === 'cloudflare' ? `cloudflare:${env.CF_CHAT_MODEL || CF_DEFAULT_MODEL}` : n };
 }
 
 /**
@@ -270,7 +325,7 @@ async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg
  */
 /** Tiny per-isolate cache for identical short, single-turn prompts, only when the caller passes cache: true. The key covers the FULL system prompt and every message, so a hit is always the same question in the same context. */
 const replyCache = new Map<string, { text: string; provider: string; at: number }>();
-const CACHE_TTL_MS = 90_000, CACHE_MAX = 40;
+const CACHE_TTL_MS = 5 * 60_000, CACHE_MAX = 40;
 function cacheKey(o: GenOpts): string {
   if (!o.cache) return '';
   const total = o.messages.reduce((n, m) => n + m.content.length, 0);
@@ -310,6 +365,7 @@ async function generateUncached(env: Env, o: GenOpts): Promise<{ text: string; p
       if (pass === 1 && cooling) { errors.push(`${n}: cooldown`); continue; }
       if (pass === 2 && !cooling) continue;
       if ((c.usage[n] ?? 0) >= capOf(env, n)) { if (pass === 1) errors.push(`${n}: daily cap`); continue; }
+      if (opts.background && (c.usage[n] ?? 0) >= capOf(env, n) * 0.7) { if (pass === 1) errors.push(`${n}: background share used`); continue; }
       try {
         const r = await runProvider(env, n, opts, turns, c);
         await patchState(env, n, { lastOk: Date.now(), lastModel: r.label, fails: 0, cooldownUntil: 0 }, c);
@@ -317,7 +373,7 @@ async function generateUncached(env: Env, o: GenOpts): Promise<{ text: string; p
       } catch (e) {
         const msg = String(e).slice(0, 160);
         errors.push(`${n}: ${msg}`);
-        await patchState(env, n, { lastErr: msg, lastErrAt: Date.now(), fails: (state[n]?.fails ?? 0) + 1, ...(isTransient(e) ? { cooldownUntil: Date.now() + (e instanceof HttpError && e.status === 408 ? 60_000 : COOLDOWN_MS) } : {}) }, c);
+        await patchState(env, n, { lastErr: msg, lastErrAt: Date.now(), fails: (state[n]?.fails ?? 0) + 1, ...(isTransient(e) ? { cooldownUntil: Date.now() + cooldownMs(e) } : {}) }, c);
       }
     }
   }
@@ -340,7 +396,7 @@ export interface AIInfo {
   used: number; cap: number; model: string; status: 'ok' | 'cooldown' | 'off' | 'no-key' | 'capped';
   lastOk: number | null; lastErr: string | null; lastErrAt: number | null; cooldownUntil: number | null;
 }
-const LABELS: Record<ProviderName, string> = { gemini: 'Google Gemini', groq: 'Groq', cloudflare: 'Cloudflare Workers AI' };
+const LABELS: Record<ProviderName, string> = { gemini: 'Google Gemini', cerebras: 'Cerebras', groq: 'Groq', mistral: 'Mistral', cloudflare: 'Cloudflare Workers AI' };
 
 /** What the dashboard "AI" tab shows: every AI KIRA knows, in failover order, with today's use and health. */
 export async function aiStatus(env: Env): Promise<AIInfo[]> {
@@ -351,7 +407,7 @@ export async function aiStatus(env: Env): Promise<AIInfo[]> {
     const cooling = (st.cooldownUntil ?? 0) > now;
     out.push({
       name: n, label: LABELS[n], configured, enabled, position: i + 1, used, cap,
-      model: n === 'gemini' ? `${env.MODEL_REASON} / ${env.MODEL_FAST}` : n === 'groq' ? String(env.GROQ_MODEL) : (env.CF_CHAT_MODEL || CF_DEFAULT_MODEL),
+      model: n === 'gemini' ? `${env.MODEL_REASON} / ${env.MODEL_FAST}` : n === 'groq' ? String(env.GROQ_MODEL) : n === 'cerebras' ? (env.CEREBRAS_MODEL || CEREBRAS_DEFAULT_MODEL) : n === 'mistral' ? (env.MISTRAL_MODEL || MISTRAL_DEFAULT_MODEL) : (env.CF_CHAT_MODEL || CF_DEFAULT_MODEL),
       status: !configured ? 'no-key' : !enabled ? 'off' : used >= cap ? 'capped' : cooling ? 'cooldown' : 'ok',
       lastOk: st.lastOk ?? null, lastErr: st.lastErr ?? null, lastErrAt: st.lastErrAt ?? null, cooldownUntil: cooling ? st.cooldownUntil ?? null : null,
     });

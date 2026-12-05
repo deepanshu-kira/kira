@@ -27,7 +27,7 @@ import { getQuiet, describeQuiet } from '../friday/notify.ts';
 import { disconnect as googleDisconnect, isConnected, startConnect, writeEnabled } from '../google/client.ts';
 import { AUTOPILOT_HELP, autopilotOn, setAutopilot } from './autopilot.ts';
 import { flagOn } from './openvoice.ts';
-import { formatIST } from '../lib/time.ts';
+import { formatIST, istDateKey } from '../lib/time.ts';
 import { lifeSnapshot, todayBrief } from '../life/digest.ts';
 import { addExpense, addExpenseSplit, addTask, completeTask, deleteExpense, deleteJournal, deleteLedger, deletePersonId, deleteTask, logHabit } from '../life/store.ts';
 import { parseAmount, validDay } from '../life/logic.ts';
@@ -84,7 +84,13 @@ appRoutes.get('/state', async (c) => {
     getUsage(env, 'gemini'), getUsage(env, 'groq'), quotaPressure(env), getUsage(env, 'yt_units'), listPending(env),
     aiProblems(env).catch(() => ({ down: false, problems: [] as { text: string }[] })),
   ]);
+  // v5.8: three short lines for the app's home banner (next task, today's spending, next reminder). Failure of any one just leaves it out.
+  const brief = await Promise.all([
+    env.DB.prepare('SELECT title FROM tasks WHERE done=0 ORDER BY prio, COALESCE(due_day,\'9999\'), id LIMIT 1').first<{ title: string }>().catch(() => null),
+    env.DB.prepare('SELECT COALESCE(SUM(amount),0) s FROM expenses WHERE day=?').bind(istDateKey()).first<{ s: number }>().catch(() => null),
+  ]);
   return c.json({
+    brief: { task: brief[0]?.title ?? null, spent_today: brief[1] ? Math.round(brief[1].s) : null, reminder: reminders.results[0] ? { text: reminders.results[0].text, due: formatIST(reminders.results[0].due_at) } : null },
     time: formatIST(new Date()), stopped, autopilot, quiet: describeQuiet(quiet),
     google: connected ? ((await writeEnabled(env)) ? 'read+write' : 'read') : 'off',
     ai: { gemini, groq }, quota: Math.round(pressure * 100), yt_units: ytUnits,

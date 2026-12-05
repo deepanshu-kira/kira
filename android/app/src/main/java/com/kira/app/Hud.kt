@@ -34,7 +34,9 @@ class Hud(private val act: Activity) {
 
     companion object {
         private var current: Dialog? = null
-        fun dismissCurrent() { try { current?.dismiss() } catch (_: Exception) { }; current = null }
+        /** v5.8: a "sticky" popup (wake word training) is open: other popups wait instead of replacing it (that used to make the training vanish). */
+        private var sticky: Dialog? = null
+        fun dismissCurrent() { try { current?.dismiss() } catch (_: Exception) { }; current = null; sticky = null }
 
         /** A styled text box for use inside a popup. */
         fun input(act: Activity, hintText: String, multiline: Boolean = false, initial: String = ""): EditText = EditText(act).apply {
@@ -43,7 +45,7 @@ class Hud(private val act: Activity) {
                         else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             if (multiline) { minLines = 3; maxLines = 6; gravity = Gravity.TOP or Gravity.START }
             val d = act.resources.displayMetrics.density
-            background = GradientDrawable().apply { setColor(Color.parseColor("#13171F")); cornerRadius = 10 * d; setStroke((1 * d).toInt(), Color.parseColor("#2A3040")) }
+            background = GradientDrawable().apply { setColor(Theme.card); cornerRadius = 10 * d; setStroke((1 * d).toInt(), Theme.border) }
             setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
         }
     }
@@ -68,6 +70,9 @@ class Hud(private val act: Activity) {
         buttons.add(if (at < 0) buttons.size else at, Btn(label, 2, cb))
     }
     fun onCancel(cb: () -> Unit) = apply { onCancelCb = cb }
+    private var stickyMode = false
+    /** v5.8: cannot be closed by Back or by tapping outside, and other popups do not replace it. Close it with its own button or dismissCurrent(). */
+    fun sticky() = apply { stickyMode = true }
 
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).toInt()
     private fun bg(fill: Int, radius: Int, stroke: Int = 0) = GradientDrawable().apply {
@@ -76,26 +81,27 @@ class Hud(private val act: Activity) {
 
     fun show(): Dialog? {
         if (act.isFinishing || act.isDestroyed) return null
+        if (!stickyMode && sticky?.isShowing == true) return null // the sticky popup stays; this one is skipped
         dismissCurrent()
         val d = Dialog(act)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val screen = act.resources.displayMetrics
         val panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = bg(Color.parseColor("#13171F"), 18, Color.parseColor("#2A3040"))
+            background = bg(Theme.card, 24, Theme.border)
             setPadding(dp(20), dp(18), dp(20), dp(14))
         }
         if (titleText.isNotEmpty()) panel.addView(TextView(act).apply {
-            text = titleText; textSize = 17f; setTextColor(Color.parseColor("#7B6CFF")); typeface = Typeface.DEFAULT_BOLD
+            text = titleText; textSize = 17f; setTextColor(Theme.accentSoft); typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(10))
         })
 
         val content = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-        msg?.let { m -> content.addView(TextView(act).apply { text = m; textSize = 14.5f; setTextColor(Color.parseColor("#ECEEF4")); setLineSpacing(0f, 1.15f); setTextIsSelectable(true); setPadding(0, 0, 0, dp(8)) }) }
+        msg?.let { m -> content.addView(TextView(act).apply { text = m; textSize = 14.5f; setTextColor(Theme.text); setLineSpacing(0f, 1.15f); setTextIsSelectable(true); setPadding(0, 0, 0, dp(8)) }) }
         body?.let { v -> (v.parent as? ViewGroup)?.removeView(v); content.addView(v, LinearLayout.LayoutParams(-1, -2)) }
         labels?.forEachIndexed { i, l ->
             content.addView(TextView(act).apply {
-                text = l; textSize = 14f; setTextColor(Color.parseColor("#ECEEF4")); background = bg(Color.parseColor("#191E28"), 10, Color.parseColor("#2A3040"))
+                text = l; textSize = 14f; setTextColor(Theme.text); background = bg(Theme.cardAlt, 10, Theme.border)
                 setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true
                 setOnClickListener { d.dismiss(); onItem?.invoke(i) }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
@@ -113,7 +119,7 @@ class Hud(private val act: Activity) {
                     when (b.kind) {
                         0 -> { setTextColor(Color.WHITE); background = bg(Color.parseColor("#7B6CFF"), 12) }
                         1 -> { setTextColor(Color.parseColor("#F87171")); background = bg(Color.TRANSPARENT, 12, Color.parseColor("#F87171")) }
-                        else -> { setTextColor(Color.parseColor("#A5ADBD")); background = bg(Color.TRANSPARENT, 12, Color.parseColor("#2A3040")) }
+                        else -> { setTextColor(Color.parseColor("#A5ADBD")); background = bg(Color.TRANSPARENT, 12, Theme.border) }
                     }
                     setPadding(dp(18), dp(10), dp(18), dp(10))
                     setOnClickListener { d.dismiss(); b.cb?.invoke() }
@@ -130,10 +136,12 @@ class Hud(private val act: Activity) {
             setLayout((screen.widthPixels * 0.92f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
+        if (stickyMode) { d.setCancelable(false); d.setCanceledOnTouchOutside(false) }
         d.setOnCancelListener { onCancelCb?.invoke() }
-        d.setOnDismissListener { if (current === d) current = null }
+        d.setOnDismissListener { if (current === d) current = null; if (sticky === d) sticky = null }
         d.show()
         current = d
+        if (stickyMode) sticky = d
         return d
     }
 }

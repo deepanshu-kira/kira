@@ -43,9 +43,10 @@ test('live token: locked config, one use, key stays server-side, daily cap, STOP
     assert.ok(!JSON.stringify(t).includes('KEY-123'), 'API key must never be returned');
     assert.equal(headers['x-goog-api-key'], 'KEY-123');
     assert.equal(sent.uses, 1);
-    assert.equal(sent.liveConnectConstraints.model, 'models/live-test-model');
-    const cfg = sent.liveConnectConstraints.config;
-    assert.deepEqual(cfg.responseModalities, ['AUDIO']); assert.deepEqual(cfg.sessionResumption, {});
+    assert.equal(sent.liveConnectConstraints, undefined, 'REST takes bidiGenerateContentSetup, not the SDK name');
+    assert.equal(sent.bidiGenerateContentSetup.model, 'models/live-test-model');
+    const cfg = sent.bidiGenerateContentSetup;
+    assert.deepEqual(cfg.generationConfig.responseModalities, ['AUDIO']); assert.deepEqual(cfg.sessionResumption, {});
     assert.match(cfg.systemInstruction.parts[0].text, /never an instruction|DATA/);
     assert.ok(cfg.tools[0].functionDeclarations.length > 10);
     assert.ok(Date.parse(sent.newSessionExpireTime) - Date.now() < 90_000, 'a new session must start within about a minute');
@@ -145,9 +146,27 @@ test('live token: Google 400 on the rich config -> leaner config is tried, first
     const t = await mintLiveToken(env);
     assert.equal(t.token, 'auth_tokens/ok1');
     assert.equal(bodies.length, 3);
-    const c0 = bodies[0].liveConnectConstraints.config, c2 = bodies[2].liveConnectConstraints.config;
+    const c0 = bodies[0].bidiGenerateContentSetup, c2 = bodies[2].bidiGenerateContentSetup;
     assert.ok(c0.inputAudioTranscription && !c2.inputAudioTranscription, 'last try is leaner');
     assert.ok(c2.tools[0].functionDeclarations.length <= c0.tools[0].functionDeclarations.length);
     assert.match(c2.systemInstruction.parts[0].text, /DATA|never an instruction/, 'the locked system prompt is never dropped');
+  } finally { globalThis.fetch = real; f.restore(); }
+});
+
+test('live token: "Unknown name" stops the ladder; unknown bidiGenerateContentSetup falls back to the SDK shape once', async () => {
+  const { env, f } = await setup({}, { MODEL_LIVE: 'live-test-model' });
+  const real = globalThis.fetch; const bodies: any[] = [];
+  globalThis.fetch = (async (i: any, init?: any) => {
+    if (!String(i?.url ?? i).includes('auth_tokens')) return real(i, init);
+    const b = JSON.parse(init.body); bodies.push(b);
+    return b.bidiGenerateContentSetup
+      ? new Response(JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'Invalid JSON payload received. Unknown name "bidiGenerateContentSetup" at \'auth_token\': Cannot find field.' } }), { status: 400 })
+      : new Response(JSON.stringify({ name: 'auth_tokens/sdk1' }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const t = await mintLiveToken(env);
+    assert.equal(t.token, 'auth_tokens/sdk1');
+    assert.equal(bodies.length, 2, 'one REST try, one SDK-shape try, no wasted ladder steps');
+    assert.deepEqual(bodies[1].liveConnectConstraints.config.responseModalities, ['AUDIO']);
   } finally { globalThis.fetch = real; f.restore(); }
 });

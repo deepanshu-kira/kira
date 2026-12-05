@@ -1,2 +1,2 @@
 /** One place for the version shown by /health. Keep in step with package.json. */
-export const VERSION = '5.7.0';
+export const VERSION = '5.8.0';

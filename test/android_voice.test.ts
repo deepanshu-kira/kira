@@ -33,7 +33,7 @@ test('android chat: speaks while writing with BOTH voices, and the watchdog canc
   assert.match(main, /toolSeen\.set\(true\)/); // a running tool gets more time: its action may already have happened on the server
   const at = main.indexOf('if (timedOut.get() && fin == null)');
   assert.ok(at > 0 && at < main.indexOf('Api.call(this, "POST", "/chat", body)'), 'offline answer comes before the plain /chat retry');
-  assert.match(main.slice(at, at + 400), /offlineReply\(text\)/);
+  assert.match(main.slice(at, at + 400), /offlineReply\(text(, serverSlow = true)?\)/);
 });
 
 test('android api: stream() hands the Call to the caller so it can be cancelled', () => {

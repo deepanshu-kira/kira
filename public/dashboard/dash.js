@@ -915,14 +915,16 @@ const TABS = {
   },
 
   AI: async (v) => {
-    const BADGE = { ok: ['ok', 'Chal raha hai'], cooldown: ['warn', 'Aaram (5 min)'], off: ['', 'Band'], 'no-key': ['bad', 'Key/setup nahi'], capped: ['warn', 'Aaj ka limit poora'] };
+    const BADGE = { ok: ['ok', 'Chal raha hai'], cooldown: ['warn', 'Aaram'], off: ['', 'Band'], 'no-key': ['bad', 'Key/setup nahi'], capped: ['warn', 'Aaj ka limit poora'] };
     const [{ items }, stNow] = await Promise.all([getJson('/ai'), getJson('/state').catch(() => null)]);
     { const n = aiAlertCard(stNow && stNow.ai_alert); if (n) v.append(n); }
     const names = items.map((i) => i.name);
     const save = async (body) => { await send('/ai', 'POST', body); openTab('AI', true); };
     v.append(card('cpu', 'Fallback chain', el('p', { class: 'dim' }, 'KIRA upar se neeche in AI ko try karti hai. Koi AI limit, error ya down ho to wahi poora kaam (baatcheet + tools ka data) agle AI ko turant de diya jata hai. Order badalne ke liye ▲▼ dabao.'), null, 'hl'));
     items.forEach((a, idx) => {
-      const [bc, bt] = BADGE[a.status] || ['', a.status];
+      const [bc, bt0] = BADGE[a.status] || ['', a.status];
+      const wait = a.status === 'cooldown' && a.cooldownUntil ? Math.max(1, Math.ceil((a.cooldownUntil - Date.now()) / 1000)) : 0; // v5.8: real time left, not a fixed 5 min
+      const bt = wait ? `Aaram (${wait >= 90 ? Math.ceil(wait / 60) + ' min' : wait + ' s'} baaki)` : bt0;
       const pct = a.cap ? Math.round((a.used / a.cap) * 100) : 0;
       const result = el('div', { class: 'note' });
       const test = el('button', { class: 'btn sm', type: 'button' }, icon('zap'), 'Test');
@@ -930,14 +932,14 @@ const TABS = {
       v.append(el('section', { class: 'card' },
         el('div', { class: 'card-h' }, el('span', { class: 'avatar' }, '#' + a.position), el('div', { class: 'grow' }, el('h3', {}, a.label), el('div', { class: 'faint' }, a.model)), el('span', { class: 'badge ' + bc }, el('i', { class: 'dot' }), bt)),
         el('div', {}, el('div', { class: 'row' }, el('span', { class: 'dim' }, 'Aaj ke calls'), el('span', { class: 'grow' }), el('b', { class: 'dim' }, `${a.used}/${a.cap}`)), progress(pct, pct >= 100 ? 'bad' : pct >= 80 ? 'warn' : '')),
-        el('div', { class: 'faint' }, 'Aakhri safal: ' + ago(a.lastOk)),
+        el('div', { class: 'faint' }, 'Aakhri safal: ' + ago(a.lastOk) + (a.cooldownUntil ? ' · wapas: ' + new Date(a.cooldownUntil).toLocaleTimeString() : '') + (a.used >= a.cap ? ' · kal subah 12 baje (IST) reset' : '')),
         a.lastErr ? el('div', { class: 'faint err' }, `Aakhri error (${ago(a.lastErrAt)}): ${a.lastErr}`) : null,
         el('div', { class: 'row' },
           el('button', { class: 'btn sm ' + (a.enabled ? 'bad' : 'ok'), type: 'button', onclick: () => save({ name: a.name, on: !a.enabled }) }, icon('power'), a.enabled ? 'Band karo' : 'Chalu karo'),
           idx > 0 ? ibtn('up', 'Upar le jao', () => { const o = [...names]; [o[idx - 1], o[idx]] = [o[idx], o[idx - 1]]; save({ order: o }); }, 'sm') : null,
           idx < items.length - 1 ? ibtn('down', 'Neeche le jao', () => { const o = [...names]; [o[idx + 1], o[idx]] = [o[idx], o[idx + 1]]; save({ order: o }); }, 'sm') : null, test), result));
     });
-    v.append(el('p', { class: 'faint' }, 'Gemini aur Groq ki key Cloudflare secrets mein hoti hai (GEMINI_API_KEY, GROQ_API_KEY). Cloudflare Workers AI ko key nahi chahiye, wo free quota se chalta hai.'));
+    v.append(el('p', { class: 'faint' }, 'Keys Cloudflare secrets mein hoti hain (GEMINI_API_KEY, CEREBRAS_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY). Cloudflare Workers AI ko key nahi chahiye, wo free quota se chalta hai. Mistral ka free tier prompts par training kar sakta hai, isliye use sabse neeche rakho.'));
   },
 
   Status: async (v) => {

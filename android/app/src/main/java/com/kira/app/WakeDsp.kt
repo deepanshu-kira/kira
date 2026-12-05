@@ -136,7 +136,7 @@ object WakeDsp {
 }
 
 /** Cuts speech segments (about 0.25 to 2 seconds) out of a live stream, 10 ms at a time. */
-class VoiceSegmenter(private val onSegment: (ShortArray) -> Unit) {
+class VoiceSegmenter(private val maxFrames: Int = 220, private val onSegment: (ShortArray) -> Unit) {
     private val hop = WakeDsp.HOP
     private val pre = ArrayDeque<ShortArray>()
     private var seg = ArrayList<ShortArray>()
@@ -173,7 +173,7 @@ class VoiceSegmenter(private val onSegment: (ShortArray) -> Unit) {
         } else {
             seg.add(h)
             if (speech) quiet = 0 else quiet++
-            if (seg.size > 220) tooLong = true // longer than ~2.2 s is a sentence, not a wake word
+            if (seg.size > maxFrames) tooLong = true // longer than ~2.2 s is a sentence, not a wake word (training's normal sentences pass a bigger limit)
             if (quiet >= 28) {
                 val keep = seg.size - max(0, quiet - 10) // drop most of the trailing silence
                 val total = keep * hop
@@ -188,10 +188,15 @@ class VoiceSegmenter(private val onSegment: (ShortArray) -> Unit) {
     }
 
     companion object {
-        /** The longest speech segment in a recorded clip, or null if nobody spoke. */
-        fun extract(clip: ShortArray): ShortArray? {
+        /**
+         * The longest speech segment in a recorded clip, or null if nobody spoke.
+         * v5.8: `quiet` = room noise recorded BEFORE the beep, fed first so the noise level is learnt from real silence (it used to be learnt from the first
+         * 0.3 s after the beep, where the beep's echo made normal speech look too soft). `maxFrames` lets training accept longer normal sentences.
+         */
+        fun extract(clip: ShortArray, quiet: ShortArray? = null, maxFrames: Int = 220): ShortArray? {
             var best: ShortArray? = null
-            val s = VoiceSegmenter { if (best == null || it.size > best!!.size) best = it }
+            val s = VoiceSegmenter(maxFrames) { if (best == null || it.size > best!!.size) best = it }
+            if (quiet != null) s.feed(quiet)
             s.feed(clip)
             s.feed(ShortArray(WakeDsp.HOP * 40)) // silence so the last word is closed
             return best

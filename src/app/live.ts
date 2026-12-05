@@ -82,7 +82,19 @@ export function liveSpecs(env: Env) {
   return all.filter((t) => keep.has(t.name));
 }
 
-export interface LiveToken { token: string; model: string; ws: string; ws_alt: string[]; expires: string }
+/** `locked` = which ladder step Google accepted (full | core-tools | lean | bare): the phone only sets the setup fields that step left out. */
+export interface LiveToken { token: string; model: string; ws: string; ws_alt: string[]; expires: string; locked: string }
+
+type TokenShape = 'setup' | 'constraints';
+/** v5.8: REST body = { bidiGenerateContentSetup: {model, generationConfig, ...} }. The SDK shape { liveConnectConstraints: {model, config} } is only the fallback. */
+function tokenBody(shape: TokenShape, model: string, cfg: any, expires: string, now: number) {
+  const base = { uses: 1, expireTime: expires, newSessionExpireTime: new Date(now + 60_000).toISOString() };
+  if (shape === 'constraints') {
+    const { generationConfig, ...rest } = cfg;
+    return { ...base, liveConnectConstraints: { model: `models/${model}`, config: { ...generationConfig, ...rest } } };
+  }
+  return { ...base, bidiGenerateContentSetup: { model: `models/${model}`, ...cfg } };
+}
 
 export async function mintLiveToken(env: Env, personaRaw?: unknown): Promise<LiveToken> {
   const persona = parsePersona(personaRaw);
@@ -95,11 +107,17 @@ export async function mintLiveToken(env: Env, personaRaw?: unknown): Promise<Liv
   const core = new Set(LIVE_CORE);
   const coreSpecs = toolSpecs().filter((t) => core.has(t.name));
   const full = liveSpecs(env);
+  // v5.8: Google's REST endpoint (/v1beta/auth_tokens) takes the locked setup as "bidiGenerateContentSetup" (model + generationConfig{responseModalities,
+  // speechConfig} + systemInstruction + tools ...). "liveConnectConstraints" is the SDK's name for it; REST answered 400 "Unknown name liveConnectConstraints"
+  // on every try, which is why Live never started.
   const mk = (specs: Spec[], opts: { transcribe: boolean; voice: boolean; resume: boolean }) => ({
-    ...(opts.resume ? { sessionResumption: {} } : {}), responseModalities: ['AUDIO'],
-    ...(opts.voice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: persona0 } } } } : {}),
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      ...(opts.voice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: persona0 } } } } : {}),
+    },
     systemInstruction: { parts: [{ text: liveSystem(persona) }] },
     tools: [{ functionDeclarations: toDeclarations(specs) }],
+    ...(opts.resume ? { sessionResumption: {} } : {}),
     ...(opts.transcribe ? { inputAudioTranscription: {}, outputAudioTranscription: {} } : {}),
   });
   // Google answers 400 INVALID_ARGUMENT when ANY part of the locked config is not accepted (an over-long tool list, a field the token endpoint does not take, ...).
@@ -111,13 +129,16 @@ export async function mintLiveToken(env: Env, personaRaw?: unknown): Promise<Liv
     { name: 'bare', config: mk(coreSpecs, { transcribe: false, voice: false, resume: false }) },
   ];
   let last = { status: 0, why: '', msg: '' };
-  outer: for (const model of liveModels(env)) {
+  let shape: TokenShape = 'setup'; // switches to the SDK-style body once, only if Google does not know "bidiGenerateContentSetup"
+  const models = liveModels(env);
+  outer: for (let mi = 0; mi < models.length; mi++) {
+    const model = models[mi];
     for (const step of ladder) {
       let res: Response;
       try {
         res = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-          body: JSON.stringify({ uses: 1, expireTime: expires, newSessionExpireTime: new Date(now + 60_000).toISOString(), liveConnectConstraints: { model: `models/${model}`, config: step.config } }),
+          body: JSON.stringify(tokenBody(shape, model, step.config, expires, now)),
           signal: AbortSignal.timeout(15_000),
         });
       } catch (e) { console.error('live token network error', model, String(e).slice(0, 120)); last = { status: 0, why: 'network', msg: '' }; break outer; }
@@ -126,7 +147,7 @@ export async function mintLiveToken(env: Env, personaRaw?: unknown): Promise<Liv
       if (res.ok && typeof j?.name === 'string' && j.name) {
         await bumpUsage(env, 'live_tokens'); // only a session that really started counts against the daily limit
         await audit(env, 'live_token', 'L0', 'ok', `model=${model} config=${step.name}`);
-        return { token: j.name, model, ws: LIVE_WS, ws_alt: LIVE_WS_ALT, expires };
+        return { token: j.name, model, ws: LIVE_WS, ws_alt: LIVE_WS_ALT, expires, locked: step.name };
       }
       // Google's reason goes to the Worker log. The phone only gets the status, Google's short status word and a short, key-stripped hint of WHICH field was refused.
       console.error('live token failed', model, step.name, res.status, text.slice(0, 400).replace(/AIza[\w-]{20,}/g, '[key]'));
@@ -134,6 +155,11 @@ export async function mintLiveToken(env: Env, personaRaw?: unknown): Promise<Liv
       const raw = typeof j?.error?.message === 'string' ? j.error.message : '';
       const msg = /(unknown name|invalid value|invalid JSON|too many|exceeds|not supported|unsupported|not found)/i.test(raw) ? raw.replace(/\s+/g, ' ').replace(/AIza[\w-]{20,}/g, '[key]').replace(env.GEMINI_API_KEY, '[key]').slice(0, 140) : '';
       last = { status: res.status, why: word, msg };
+      if (res.status === 400 && /unknown name/i.test(raw)) {
+        // The field NAME was refused: a leaner config cannot help. Try the other body shape once, otherwise stop with the clear error.
+        if (shape === 'setup' && /bidiGenerateContentSetup/i.test(raw)) { shape = 'constraints'; mi--; continue outer; } // same model again, other shape
+        break outer;
+      }
       if (res.status !== 400) { if (res.status === 404) continue outer; break outer; } // 400 = try the next, leaner config; 404 = this model is gone, next model
     }
   }

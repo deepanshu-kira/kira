@@ -1,6 +1,8 @@
 # Copy to .dev.vars (never commit). In production use: npx wrangler secret put <NAME>
 GEMINI_API_KEY=
 GROQ_API_KEY=
+CEREBRAS_API_KEY=
+MISTRAL_API_KEY=
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_WEBHOOK_SECRET=put-a-long-random-string-here
 OWNER_CHAT_ID=

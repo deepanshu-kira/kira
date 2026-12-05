@@ -7,6 +7,8 @@ export interface Env {
   // secrets
   GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
+  CEREBRAS_API_KEY?: string;
+  MISTRAL_API_KEY?: string;
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_WEBHOOK_SECRET: string;
   OWNER_CHAT_ID: string;
@@ -25,6 +27,10 @@ export interface Env {
   MODEL_TTS?: string;
   CF_CHAT_MODEL?: string; // optional: Workers AI chat model used as the 3rd AI
   CF_DAILY_CAP?: string;
+  CEREBRAS_MODEL?: string; // default gpt-oss-120b
+  CEREBRAS_DAILY_CAP?: string; // calls/day (free tier is ~1M tokens/day)
+  MISTRAL_MODEL?: string; // default mistral-small-latest
+  MISTRAL_DAILY_CAP?: string;
   /** v5.6: 'default' = leave Gemini thinking as the model likes it. Anything else (or unset) = thinking off for the fast tier and a small budget for the reason tier, which makes answers start much sooner. */
   GEMINI_THINKING?: string;
   TTS_VOICE?: string;

@@ -172,7 +172,7 @@ object OfflineBrain {
     fun tryLocal(ctx: Context, raw: String, online: Boolean): OReply? = route(ctx, raw, online)
 
     /** No internet (or the server did not answer): do whatever is still possible, otherwise say clearly what needs the internet. */
-    fun fallback(ctx: Context, raw: String): OReply {
+    fun fallback(ctx: Context, raw: String, serverSlow: Boolean = false): OReply {
         route(ctx, raw, false)?.let { return it }
         val s = clean(raw)
         val dev = OText.hasDevanagari(raw)
@@ -181,6 +181,10 @@ object OfflineBrain {
         cached(ctx, t, dev)?.let { return it }
         val pend = OfflineQueue.count(ctx)
         val tail = if (pend > 0) " ($pend entry sync ke liye ruki hain.)" else ""
+        // v5.8: the internet IS there, only the server / AI was slow or busy (limits). Saying "no internet" made Boss check his WiFi for nothing.
+        if (serverSlow) return say(dev,
+            "Boss, internet chal raha hai par server ya AI abhi busy hai (shayad free limit). 1-2 minute baad dobara bolo. Tab tak seedhe kaam chalenge: 'kharcha 200 chai', 'mere tasks', 'kitne baje hain'.$tail",
+            "बॉस, इंटरनेट चल रहा है पर सर्वर या AI अभी व्यस्त है। एक दो मिनट बाद दोबारा बोलना।")
         return say(dev,
             "Boss, ye kaam internet ke bina nahi ho sakta (AI jawab, mail, portfolio, search, WhatsApp, Live voice). Net aate hi dobara bolo. 'offline kya kar sakti ho' bolo to list sunati hoon.$tail",
             "बॉस, ये काम इंटरनेट के बिना नहीं हो सकता। नेट आते ही दोबारा बोलना। ऑफलाइन मैं क्या कर सकती हूँ, ये पूछ सकते हो।")

@@ -38,8 +38,8 @@ export interface TurnMeta {
 }
 export interface AgentReply { text: string; spoken: string; pending: PendingInfo[]; meta?: TurnMeta }
 /** v4: simple asks keep 5 steps, harder ones get up to 8; one cheap reflection pass checks non-trivial answers. */
-const MAX_STEPS = 8;
-const REFLECT_MIN_LEN = 80;
+const MAX_STEPS = 6; // v5.8: was 8; every step re-sends the whole prompt, which is what burns the free quotas
+const REFLECT_MIN_LEN = 200; // v5.8: the extra reflection pass only runs on long, hard answers (it was one more AI call for almost every answer)
 
 /** Rough difficulty of the request (length, compare/plan/why words, several questions): drives step budget, model tier and memory depth. */
 function complexityScore(text: string): number {
@@ -168,7 +168,7 @@ async function refreshSummary(env: Env, chat: string, prev: string, upto: number
     const blob = `${prev ? `Summary so far:\n${prev}\n\n` : ''}New turns:\n${fresh.map((m) => `${m.role}: ${m.content.slice(0, 200)}`).join('\n')}`.slice(-2400);
     const { text } = await generate(env, {
       system: 'Update the running summary of this chat in 3-5 short bullet points: facts, decisions and open threads. Same language as the chat (Hindi/English/Hinglish). Drop what is no longer useful. No fluff. Plain text only.',
-      messages: [{ role: 'user', content: blob }], tier: 'fast', json: false,
+      messages: [{ role: 'user', content: blob }], tier: 'fast', json: false, background: true,
     });
     const summary = redact(text.trim()).slice(0, 700);
     if (!summary) return prev;
@@ -251,7 +251,7 @@ export async function handleText(env: Env, chat: string, userText: string, ctx: 
     ctx.team ? Promise.resolve({ summary: '', upto: 0 }) : readSummary(env, chat),
   ]);
   const low = lowPressure;
-  const stepBudget = low ? 5 : score >= 5 ? MAX_STEPS : score >= 3 ? 6 : 5;
+  const stepBudget = low ? 3 : score >= 5 ? MAX_STEPS : score >= 3 ? 4 : 3; // v5.8: was 4/5/6
   const summary = sumRow.summary;
   // A short follow-up with no keyword of its own ("aur uska target?") stays with the specialist from the message before it.
   // Keyword match or follow-up wins; only a message with no clear topic falls to the persona's default specialist (Edith -> research).
@@ -311,7 +311,7 @@ export async function handleText(env: Env, chat: string, userText: string, ctx: 
     // one cheap quality pass on non-trivial answers (never when an approval is pending)
     // v5.6: a streamed answer (app chat) is already on screen and being spoken, so the extra check pass only made the end slower: skipped there
     const streamed = !!ctx.onEvent;
-    if (say && score >= 2 && !pending.length && !ctx.noReflect && !low && !streamed && !direct) {
+    if (say && score >= 4 && !pending.length && !ctx.noReflect && !low && !streamed && !direct) {
       const before = say;
       ({ say, spoken } = await reflectAnswer(env, system, clean, say, spoken));
       reflected = say !== before;

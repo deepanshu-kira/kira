@@ -29,6 +29,7 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -51,6 +52,16 @@ class MainActivity : Activity() {
     private lateinit var logScroll: ScrollView
     private lateinit var approvals: LinearLayout
     private lateinit var status: TextView
+    private lateinit var stateLine: TextView
+    private lateinit var lastLine: TextView
+    private lateinit var briefLine: TextView
+    @Volatile private var briefs: List<String> = emptyList()
+    private var briefIdx = 0
+    private lateinit var menuB: ImageView
+    private lateinit var homeView: View
+    private lateinit var chatView: View
+    private lateinit var pill: LinearLayout
+    private var chatMode = false
     private lateinit var input: EditText
     private lateinit var speaker: Speaker
     private var recognizer: SpeechRecognizer? = null
@@ -115,9 +126,9 @@ class MainActivity : Activity() {
     }
 
     private fun chip(label: String, iconRes: Int, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 13f; setTextColor(c("#ECEEF4")); gravity = Gravity.CENTER_VERTICAL; typeface = medium
+        text = label; textSize = 13f; setTextColor(Theme.text); gravity = Gravity.CENTER_VERTICAL; typeface = medium
         setCompoundDrawablesRelative(icon(iconRes, c("#38BDF8")), null, null, null); compoundDrawablePadding = dp(7)
-        background = roundBg(c("#141826"), 20, c("#262C3D"))
+        background = roundBg(c("#141826"), 20, Theme.border)
         setPadding(dp(14), dp(9), dp(14), dp(9)); isClickable = true; press(onClick)
     }
 
@@ -145,63 +156,128 @@ class MainActivity : Activity() {
             ins
         }
 
-        val title = TextView(this).apply { text = "KIRA"; setTextColor(c("#7B6CFF")); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTypeface(typeface, Typeface.BOLD); letterSpacing = 0.3f; setShadowLayer(14f, 0f, 0f, c("#7B6CFF")) }
-        status = TextView(this).apply {
-            setTextColor(c("#A5ADBD")); textSize = 11f; gravity = Gravity.CENTER
-            background = roundBg(c("#13171F"), 20, c("#2A3040")); setPadding(dp(12), dp(5), dp(12), dp(5))
+        // ---- v5.8 home screen, inspired by Motorola Qira: clean header, one gradient banner with a small live orb, big 2x2 cards, a floating pill bar.
+        // The old screen (12 chips + a big globe + chat) is now two views: HOME (banner, cards, pill bar) and CHAT (bubbles, approvals, typing box).
+        root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Theme.bg, Theme.bg, Theme.bgEnd))
+        window.statusBarColor = Theme.bg; window.navigationBarColor = Theme.bgEnd
+        val title = TextView(this).apply {
+            text = "KIRA"; setTextColor(Color.WHITE); textSize = 20f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.25f; gravity = Gravity.CENTER
+            setShadowLayer(18f, 0f, 0f, c("#7B6CFF"))
         }
+        menuB = ImageView(this).apply {
+            setImageResource(R.drawable.ic_gear); setColorFilter(Theme.text); scaleType = ImageView.ScaleType.CENTER_INSIDE; contentDescription = "Settings"
+            setPadding(dp(9), dp(9), dp(9), dp(9)); background = roundBg(Theme.card, oval = true, stroke = Theme.border); isClickable = true
+            press { if (chatMode) showChat(false) else settings() }
+        }
+        voiceB = iconBtn(R.drawable.ic_speaker, Theme.accent, "Awaaz mein jawab ON/OFF") { toggleVoice() }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        voiceB = iconBtn(R.drawable.ic_speaker, c("#7B6CFF"), "Awaaz mein jawab ON/OFF") { toggleVoice() }
+        head.addView(menuB, LinearLayout.LayoutParams(dp(40), dp(40)))
         head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(voiceB, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(8) }); head.addView(status)
+        head.addView(voiceB, LinearLayout.LayoutParams(dp(40), dp(40)))
 
+        // Banner: the small orb (CoreView) + what KIRA is doing + KIRA's last answer + the status line. Tap = start talking.
         core = CoreView(this)
+        stateLine = TextView(this).apply { text = "Haan Boss, bolo"; setTextColor(Color.WHITE); textSize = 19f; typeface = Typeface.DEFAULT_BOLD }
+        lastLine = TextView(this).apply { text = "Likho ya bolo, main sun rahi hoon."; setTextColor(c("#E6E2FF")); textSize = 13.5f; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, dp(4)) }
+        briefLine = TextView(this).apply { setTextColor(Color.WHITE); textSize = 12.5f; typeface = medium; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; visibility = View.GONE; setPadding(0, 0, 0, dp(4)) }
+        status = TextView(this).apply { setTextColor(c("#CFC8FF")); textSize = 11f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        core.onState = { st ->
+            stateLine.text = when (st) {
+                CoreView.State.IDLE -> "Haan Boss, bolo"; CoreView.State.LISTENING -> "Sun rahi hoon..."
+                CoreView.State.THINKING -> "Soch rahi hoon..."; CoreView.State.SPEAKING -> "Bol rahi hoon..."
+            }
+        }
+        val bannerText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(stateLine); addView(lastLine); addView(briefLine); addView(status) }
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Theme.accent, Theme.accent2)).apply { cornerRadius = dp(26).toFloat() }
+            setPadding(dp(14), dp(16), dp(18), dp(16)); isClickable = true; press { toggleConvo() }
+            addView(core, LinearLayout.LayoutParams(dp(84), dp(84)).apply { rightMargin = dp(12) })
+            addView(bannerText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        // 2x2 cards (rounded, thin border, one icon + two lines). The rest of the old chips live behind "Aur".
+        fun card(label: String, sub: String, ic: Int, onClick: () -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            background = roundBg(Theme.card, 24, Theme.border); setPadding(dp(10), dp(12), dp(10), dp(12)); isClickable = true; press(onClick)
+            addView(ImageView(this@MainActivity).apply { setImageResource(ic); setColorFilter(Theme.accentSoft); scaleType = ImageView.ScaleType.CENTER_INSIDE }, LinearLayout.LayoutParams(dp(38), dp(38)))
+            addView(TextView(this@MainActivity).apply { text = label; setTextColor(Theme.text); textSize = 15.5f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
+            addView(TextView(this@MainActivity).apply { text = sub; setTextColor(Theme.textDim); textSize = 11.5f; gravity = Gravity.CENTER; maxLines = 2 })
+        }
+        val cardLp = { first: Boolean -> LinearLayout.LayoutParams(0, dp(136), 1f).apply { if (first) rightMargin = dp(6) else leftMargin = dp(6) } }
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(card("Dashboard", "Sab kuch ek jagah", R.drawable.ic_dash) { openDash() }, cardLp(true))
+        row1.addView(card("Mail & Portfolio", "Mail, stocks, feed", R.drawable.ic_chart) { mailPortfolioMenu() }, cardLp(false))
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(card("Chat History", "Purani baatein", R.drawable.ic_chat) { showChat(true) }, cardLp(true))
+        row2.addView(card("Aur", "YouTube, WhatsApp, Meeting, Backup", R.drawable.ic_note) { moreMenu() }, cardLp(false))
+        val home = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, dp(90)) }
+        home.addView(banner, LinearLayout.LayoutParams(-1, -2))
+        home.addView(row1, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        home.addView(row2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        homeView = ScrollView(this).apply { addView(home); isVerticalScrollBarEnabled = false }
+
+        // CHAT: the bubbles and the typing box
         log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(6), dp(2), dp(6)) }
         logScroll = ScrollView(this).apply { addView(log); isVerticalScrollBarEnabled = false }
         approvals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        val panels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((name, ic, fn) in listOf<Triple<String, Int, () -> Unit>>(
-            Triple("Dashboard", R.drawable.ic_dash) { openDash() }, Triple("Mail", R.drawable.ic_mail) { panel("Mail", "/mail") },
-            Triple("Portfolio", R.drawable.ic_chart) { panel("Portfolio", "/portfolio") }, Triple("Feed", R.drawable.ic_feed) { panel("Feed", "/feed") },
-            Triple("Live", R.drawable.ic_live) { toggleLive() }, Triple("Photo/PDF", R.drawable.ic_photo) { pickMedia() }, Triple("Camera", R.drawable.ic_camera) { takePhoto() },
-            Triple("YouTube", R.drawable.ic_play) { ytFlow() }, Triple("WhatsApp", R.drawable.ic_chat) { whatsApp() }, Triple("Meeting", R.drawable.ic_note) { toggleMeeting() },
-            Triple("Backup", R.drawable.ic_backup) { backupDialog() }, Triple("Settings", R.drawable.ic_gear) { settings() },
-        )) panels.addView(chip(name, ic, fn).apply {
-            if (name == "Dashboard") { // v5.1: the full dashboard is the main way to reach every control
-                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(c("#7B6CFF"), c("#38BDF8"))).apply { cornerRadius = dp(20).toFloat() }
-                setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; elevation = dp(4).toFloat(); setCompoundDrawablesRelative(icon(R.drawable.ic_dash, Color.WHITE), null, null, null)
-            }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
-        val panelScroll = HorizontalScrollView(this).apply { addView(panels); isHorizontalScrollBarEnabled = false }
-
         input = EditText(this).apply {
             hint = "Likho ya bolo..."; setHintTextColor(c("#6F7889")); setTextColor(Color.WHITE); textSize = 15f
-            background = null; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; maxLines = 3
+            setBackgroundColor(Color.TRANSPARENT); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; maxLines = 3
         }
-        val sendB = iconBtn(R.drawable.ic_send, c("#7B6CFF"), "Bhejo") { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
+        val sendB = iconBtn(R.drawable.ic_send, Theme.accent, "Bhejo") { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
         micB = iconBtn(R.drawable.ic_mic, c("#38BDF8"), "Mic: continuous baat") { toggleConvo() }.apply { setOnLongClickListener { nextLang(); toast("Bhasha: $lang"); true } }
         stopB = iconBtn(R.drawable.ic_stop, c("#EF4444"), "Stop: mic aur awaaz band") { stopAll("Roka: mic aur awaaz band") }.apply { alpha = .45f }
-        val langB = roundBtn(langLabel(), c("#13171F")) { }.apply {
-            textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(c("#7B6CFF")); background = roundBg(c("#13171F"), 20, c("#2A3040"), false)
+        val langB = roundBtn(langLabel(), Theme.card) { }.apply {
+            textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Theme.accentSoft); background = roundBg(Theme.card, 20, Theme.border, false)
             setOnClickListener { nextLang(); text = langLabel(); toast("Bolne ki bhasha: $lang") }
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = roundBg(c("#13171F"), 10, c("#7B6CFF")); setPadding(dp(16), dp(4), dp(6), dp(4))
+            background = roundBg(Theme.card, 24, Theme.accent); setPadding(dp(16), dp(4), dp(6), dp(4))
         }
         bar.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(langB, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(4) })
         bar.addView(micB, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(4) })
         bar.addView(stopB, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(4) })
         bar.addView(sendB, LinearLayout.LayoutParams(dp(40), dp(40)))
+        chatView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            addView(approvals)
+            addView(logScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
 
+        // Floating pill bar (like Qira): Chat | Mic | Live | Photo | Camera. The five everyday actions, one thumb, no scrolling.
+        fun pillBtn(ic: Int, desc: String, fill: Int, onClick: () -> Unit) = ImageView(this).apply {
+            setImageResource(ic); setColorFilter(Color.WHITE); scaleType = ImageView.ScaleType.CENTER_INSIDE; contentDescription = desc
+            setPadding(dp(11), dp(11), dp(11), dp(11)); background = roundBg(fill, oval = true); isClickable = true; press(onClick)
+        }
+        pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; elevation = dp(8).toFloat()
+            background = roundBg(c("#0D0F16"), 32, c("#2A2F44")); setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(pillBtn(R.drawable.ic_chat, "Chat", Theme.cardAlt) { showChat(true) }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
+            addView(pillBtn(R.drawable.ic_mic, "Bolo", Theme.accent) { toggleConvo() }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { rightMargin = dp(8) })
+            addView(pillBtn(R.drawable.ic_live, "Live voice", Theme.cardAlt) { toggleLive() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
+            addView(pillBtn(R.drawable.ic_photo, "Photo / PDF", Theme.cardAlt) { pickMedia() }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
+            addView(pillBtn(R.drawable.ic_camera, "Camera", Theme.cardAlt) { takePhoto() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+
+        val stage = android.widget.FrameLayout(this)
+        stage.addView(homeView, android.widget.FrameLayout.LayoutParams(-1, -1))
+        stage.addView(chatView, android.widget.FrameLayout.LayoutParams(-1, -1))
+        stage.addView(pill, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(6) })
         root.addView(head)
-        root.addView(panelScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(4) })
-        root.addView(core, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.75f))
-        root.addView(approvals)
-        root.addView(logScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.5f))
-        root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        // v5.8: the banner shows one of today's short lines (next task, kharcha, reminder), changing every 6 seconds
+        fun rotate() {
+            core.postDelayed({
+                val b = briefs
+                if (b.isNotEmpty()) { briefIdx = (briefIdx + 1) % b.size; briefLine.text = b[briefIdx]; briefLine.visibility = View.VISIBLE } else briefLine.visibility = View.GONE
+                if (!isFinishing && !isDestroyed) rotate()
+            }, 6000)
+        }
+        rotate()
         setContentView(root)
         renderVoice()
 
@@ -211,9 +287,34 @@ class MainActivity : Activity() {
         if (need.isEmpty()) afterPermissions() else requestPermissions(need.toTypedArray(), 1)
     }
 
+
+    /** v5.8: HOME (banner, cards, pill bar) or CHAT (bubbles, approvals, typing box). Back from chat returns home. */
+    private fun showChat(on: Boolean) {
+        chatMode = on
+        homeView.visibility = if (on) View.GONE else View.VISIBLE
+        chatView.visibility = if (on) View.VISIBLE else View.GONE
+        pill.visibility = if (on) View.GONE else View.VISIBLE
+        menuB.setImageResource(if (on) R.drawable.ic_back else R.drawable.ic_gear); menuB.contentDescription = if (on) "Wapas" else "Settings"
+        if (on) scrollDown()
+    }
+    override fun onBackPressed() { if (chatMode) showChat(false) else super.onBackPressed() }
+
+    private fun mailPortfolioMenu() {
+        val opts = listOf<Pair<String, () -> Unit>>("Mail" to { panel("Mail", "/mail") }, "Portfolio" to { panel("Portfolio", "/portfolio") }, "Feed" to { panel("Feed", "/feed") })
+        Hud(this).title("Mail & Portfolio").items(opts.map { it.first }) { i -> opts[i].second() }.negative("Band karo").show()
+    }
+
+    private fun moreMenu() {
+        val opts = listOf<Pair<String, () -> Unit>>(
+            "YouTube upload" to { ytFlow() }, "WhatsApp" to { whatsApp() }, "Meeting record" to { toggleMeeting() },
+            "Photo / PDF" to { pickMedia() }, "Camera" to { takePhoto() }, "Backup" to { backupDialog() }, "Settings" to { settings() },
+        )
+        Hud(this).title("Aur").items(opts.map { it.first }) { i -> opts[i].second() }.negative("Band karo").show()
+    }
+
     private fun afterPermissions() {
         Where.sync(this)
-        if (store.token.isEmpty()) pair() else append("KIRA: Namaste Boss. Likho ya bolo, main sun rahi hoon.")
+        if (store.token.isEmpty()) pair() else addBubble("Namaste Boss. Likho ya bolo, main sun rahi hoon.", false)
     }
 
     override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, results: IntArray) {
@@ -247,6 +348,7 @@ class MainActivity : Activity() {
         if (t.isBlank()) { clearLive(); return }
         val b = liveBubble ?: addBubble(t, false).also { liveBubble = it }
         b.text = t
+        lastLine.text = t
         scrollDown()
     }
     private fun clearLive() { liveBubble?.let { log.removeView(it) }; liveBubble = null; liveText = "" }
@@ -270,10 +372,11 @@ class MainActivity : Activity() {
     }
 
     private fun addBubble(body: String, mine: Boolean): TextView {
+        if (!mine && body.isNotBlank()) lastLine.text = body // v5.8: the home banner shows KIRA's latest answer
         val bubble = TextView(this).apply {
             text = body; textSize = 15f; setTextColor(Color.WHITE)
             maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
-            background = if (mine) roundBg(c("#3B31B8"), 8, c("#7B6CFF")) else roundBg(c("#13171F"), 8, c("#FBBF24"))
+            background = if (mine) roundBg(c("#3B31B8"), 8, c("#7B6CFF")) else roundBg(Theme.card, 8, c("#FBBF24"))
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         log.addView(bubble, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -288,7 +391,7 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         val online = Net.online(this)
-        val label = (if (store.token.isEmpty()) "Pair nahi hua" else store.server.removePrefix("https://")) + (if (!online) "  |  OFFLINE" else "") + (if (locked()) "  |  LOCKED" else "")
+        val label = (if (store.token.isEmpty()) "Pair nahi hua" else if (online) "Online" else "OFFLINE") + (if (locked()) "  |  LOCKED" else "")
         ui { status.text = label } // refresh() is also called from background threads
         if (store.token.isEmpty()) return
         if (!online) return // everything below needs the internet; phone-only commands and offline notes still work
@@ -302,6 +405,17 @@ class MainActivity : Activity() {
             OfflineQueue.sync(this) { msg -> ui { append("KIRA: $msg") } }
             PendingMeetings.upload(this) { msg -> ui { append("KIRA: $msg") } }
             OfflineCache.refresh(this, locked())
+            bg { try { // banner lines (own thread: refresh() may run on the screen thread)
+                val st = Api.call(this, "GET", "/state").json?.optJSONObject("brief")
+                if (st != null) {
+                    val out = ArrayList<String>()
+                    st.optString("task", "").takeIf { it.isNotEmpty() && it != "null" }?.let { out.add("Agla task: $it") }
+                    if (st.has("spent_today") && !st.isNull("spent_today")) out.add("Aaj ka kharcha: Rs ${st.optInt("spent_today")}")
+                    st.optJSONObject("reminder")?.let { out.add("Reminder: ${it.optString("text")} (${it.optString("due")})") }
+                    briefs = out
+                    ui { if (out.isNotEmpty() && briefLine.visibility != View.VISIBLE) { briefLine.text = out[0]; briefLine.visibility = View.VISIBLE } }
+                }
+            } catch (_: Exception) { } }
         }
         bg {
             val r = Api.call(this, "GET", "/approvals")
@@ -323,9 +437,9 @@ class MainActivity : Activity() {
     private fun addApproval(p: JSONObject, inline: Boolean = false) {
         val id = p.optString("id")
         if (id.isEmpty() || cards.containsKey(id)) return
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = roundBg(c("#191E28"), 16, c("#FBBF24")); setPadding(dp(14), dp(12), dp(14), dp(12)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = roundBg(Theme.cardAlt, 16, c("#FBBF24")); setPadding(dp(14), dp(12), dp(14), dp(12)) }
         box.addView(TextView(this).apply { text = "APPROVAL CHAHIYE"; setTextColor(c("#FBBF24")); textSize = 11f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.15f })
-        box.addView(TextView(this).apply { text = p.optString("preview"); setTextColor(c("#ECEEF4")); textSize = 14f; setPadding(0, dp(4), 0, dp(8)); setTextIsSelectable(true) })
+        box.addView(TextView(this).apply { text = p.optString("preview"); setTextColor(Theme.text); textSize = 14f; setPadding(0, dp(4), 0, dp(8)); setTextIsSelectable(true) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(btn("Approve") { decide(id, "approve") }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
         row.addView(btn("Reject", 1) { decide(id, "reject") })
@@ -335,6 +449,7 @@ class MainActivity : Activity() {
             log.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             scrollDown()
         } else approvals.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        if (!chatMode) showChat(true) // an approval card must be seen: open the chat
     }
 
     private fun addApprovals(arr: JSONArray?, inline: Boolean) {
@@ -366,8 +481,8 @@ class MainActivity : Activity() {
         if (talk.isNotEmpty() && store.voiceOn) { core.state = CoreView.State.SPEAKING; speaker.say(talk) } else { core.state = CoreView.State.IDLE; resumeConvo() }
     }
 
-    private fun offlineReply(text: String) {
-        val r = try { OfflineBrain.fallback(this, text) } catch (e: Exception) { OReply("Boss, ye abhi offline nahi ho paya.", "बॉस, ये अभी ऑफलाइन नहीं हो पाया।") }
+    private fun offlineReply(text: String, serverSlow: Boolean = false) {
+        val r = try { OfflineBrain.fallback(this, text, serverSlow && Net.online(this)) } catch (e: Exception) { OReply("Boss, ye abhi offline nahi ho paya.", "बॉस, ये अभी ऑफलाइन नहीं हो पाया।") }
         ui { showReply(r) }
     }
 
@@ -443,7 +558,7 @@ class MainActivity : Activity() {
             if (timedOut.get() && fin == null) { // the server was too slow: the offline brain answers (unless Boss pressed Stop meanwhile)
                 if (gen != reqGen) return@bg
                 ui { clearLive(); toast("Server jawab dene mein der kar raha hai, offline jawab de rahi hoon") }
-                offlineReply(text); return@bg
+                offlineReply(text, serverSlow = true); return@bg
             }
             var j: JSONObject? = fin
             if (j == null && httpCode != 401) { // the stream did not work: the plain /chat gives the same answer in one piece
@@ -451,7 +566,7 @@ class MainActivity : Activity() {
                 ui { clearLive() }
                 val r = Api.call(this, "POST", "/chat", body)
                 // code 0 = the request never got through; 502-504 = Cloudflare could not reach the Worker. Both: use the offline fallback.
-                if (r.code == 0 || r.code in 502..504) { offlineReply(text); return@bg }
+                if (r.code == 0 || r.code in 502..504) { offlineReply(text, serverSlow = true); return@bg }
                 httpCode = r.code
                 j = if (r.ok) r.json else null
             }
@@ -784,10 +899,10 @@ class MainActivity : Activity() {
         val title = Hud.input(this, "Title (max 100 akshar)", initial = info.name.substringBeforeLast('.').replace('_', ' ').replace('-', ' ').take(100))
         val caption = Hud.input(this, "Caption / description (hashtags bhi yahin likho)", multiline = true)
         val tags = Hud.input(this, "Tags, comma se alag: vlog, delhi, food")
-        val short = CheckBox(this).apply { text = "Ye YouTube Short hai (vertical, 3 min tak)"; isChecked = info.short; setTextColor(Color.parseColor("#ECEEF4")); textSize = 13f }
+        val short = CheckBox(this).apply { text = "Ye YouTube Short hai (vertical, 3 min tak)"; isChecked = info.short; setTextColor(Theme.text); textSize = 13f }
         val names = listOf("Private", "Unlisted", "Public")
         val priv = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        names.forEachIndexed { i, n -> priv.addView(RadioButton(this).apply { text = n; id = 1000 + i; setTextColor(Color.parseColor("#ECEEF4")); textSize = 13f }) }
+        names.forEachIndexed { i, n -> priv.addView(RadioButton(this).apply { text = n; id = 1000 + i; setTextColor(Theme.text); textSize = 13f }) }
         priv.check(1000)
         val gap = { LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
         box.addView(title, gap()); box.addView(caption, gap()); box.addView(tags, gap()); box.addView(short, gap()); box.addView(priv, gap())
@@ -859,7 +974,7 @@ class MainActivity : Activity() {
                 }.negative("Raho").show()
         } else {
             val transcript = m.stop(); meeting = null; MicService.resumeMic()
-            status.setTextColor(Color.parseColor("#A5ADBD")); Notifs.clearOngoing(this); refresh()
+            status.setTextColor(Color.parseColor("#CFC8FF")); Notifs.clearOngoing(this); refresh()
             if (transcript.length < 40) { toast("Kuch khaas sunai nahi diya"); return }
             val title = Hud.input(this, "Meeting ka naam")
             Hud(this).title("Summary banau?").view(title).positive("Banao") {
@@ -960,19 +1075,30 @@ class MainActivity : Activity() {
     }
 
     private fun trainWake() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
-        stopService(Intent(this, MicService::class.java)) // the training needs the microphone to itself
-        val tv = TextView(this).apply { text = "Shaant jagah par, normal awaaz mein bolo. Har beep ke baad bolna hai (~2 minute).\n\nShuru ho raha hai..."; setTextColor(c("#ECEEF4")); textSize = 15f; setLineSpacing(0f, 1.2f) }
-        Hud(this).title("Wake word sikhao").view(tv).negative("Roko") { WakeTrainer.cancel = true }.onCancel { WakeTrainer.cancel = true }.show()
-        WakeTrainer.run(this, { text, step, total -> ui { tv.text = "$text\n\n($step/$total)" } }) { result ->
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return }
+        stopAll()
+        stopService(Intent(this, MicService::class.java)) // the training needs the microphone to itself (WakeTrainer waits until it is really free)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // v5.8: a locked screen takes the mic away mid-training
+        val tv = TextView(this).apply { text = "Shaant jagah par, phone ko munh se ek haath door rakho, normal awaaz mein bolo. Har beep ke BAAD bolna hai (~1 minute).\n\nShuru ho raha hai..."; setTextColor(Theme.text); textSize = 15f; setLineSpacing(0f, 1.2f) }
+        val meter = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(c("#38BDF8")); progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Theme.border)
+        }
+        val meterLabel = TextView(this).apply { text = "Mic level"; setTextColor(c("#6F7889")); textSize = 11f; setPadding(0, dp(12), 0, dp(2)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(tv); addView(meterLabel); addView(meter, LinearLayout.LayoutParams(-1, dp(8))) }
+        // v5.8: sticky = Back / a tap outside / another popup can no longer close it (that silently cancelled the training before). Only "Roko" stops it.
+        Hud(this).title("Wake word sikhao").view(box).sticky().negative("Roko") { WakeTrainer.cancel = true }.show()
+        WakeTrainer.run(this, { text, step, total -> ui { tv.text = "$text\n\n($step/$total)" } }, { result ->
             ui {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 Hud.dismissCurrent()
                 if (result == null) toast("Training roki gayi")
                 else if (result.startsWith("OK")) {
-                    Hud(this).title("Wake word taiyaar").message("Ab 'Hey Kira', 'Hello Kira', 'Kira' ya 'Suno Kira' bolo. Agar bahut galat jaagti hai ya jaagti nahi, Settings mein sensitivity badlo.").positive("Chalu karo") { wakeOn() }.neutral("Backup lo") { startBackup() }.negative("Baad mein").show()
-                } else Hud(this).title("Wake word").message(result).positive("Theek hai").show()
+                    if (store.wakeSens == 1.0f) store.wakeSens = 1.25f // v5.8: start on "Easy"; Settings > sensitivity can make it stricter
+                    Hud(this).title("Wake word taiyaar").message("Ab 'Hey Kira', 'Kira' ya 'Suno Kira' bolo. Agar bahut galat jaagti hai ya jaagti nahi, Settings mein sensitivity badlo.").positive("Chalu karo") { wakeOn() }.neutral("Backup lo") { startBackup() }.negative("Baad mein").show()
+                } else Hud(this).title("Wake word").message(result).positive("Dobara try") { trainWake() }.negative("Theek hai").show()
             }
-        }
+        }, { lvl -> ui { meter.progress = lvl } })
     }
 
     private fun wakeSensDialog() {

@@ -68,11 +68,12 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
     }
 
     /** Asks the Worker for a one-use token. Shows the Worker's own reason (it says which Google error it was) when it fails. */
+    @Volatile private var lockedStep = "full"
     private fun fetchToken(): Boolean {
         val r = Api.call(ctx, "POST", "/live/token", JSONObject())
         val j = r.json
         if (!r.ok || j == null || !j.has("token")) { fail(r.say.ifEmpty { if (r.code == 0) "Internet ya server nahi mila" else "Live voice nahi mili (${r.code})" }); return false }
-        token = j.getString("token"); model = j.getString("model")
+        token = j.getString("token"); model = j.getString("model"); lockedStep = j.optString("locked", "full")
         urls = buildList { add(j.getString("ws")); j.optJSONArray("ws_alt")?.let { a -> for (i in 0 until a.length()) add(a.getString(i)) } }.distinct()
         urlIdx = 0
         return true
@@ -95,10 +96,13 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
         val url = urls[urlIdx] + "?access_token=" + URLEncoder.encode(token, "UTF-8")
         ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(w: WebSocket, response: Response) {
-                val setup = JSONObject().put("model", "models/$model")
-                    .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")).put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede")))))
-                    .put("sessionResumption", JSONObject().apply { handle?.let { put("handle", it) } })
-                    .put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject())
+                // v5.8: the token already LOCKS the Worker's setup (persona voice, system prompt, tools ...). Google closes a session whose setup contradicts a locked
+                // field, so the phone sets only what the accepted ladder step left out: "lean" = transcription, "bare" = voice + resumption + transcription.
+                val gen = JSONObject().put("responseModalities", JSONArray().put("AUDIO"))
+                if (lockedStep == "bare") gen.put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede"))))
+                val setup = JSONObject().put("model", "models/$model").put("generationConfig", gen)
+                if (handle != null || lockedStep == "bare") setup.put("sessionResumption", JSONObject().apply { handle?.let { put("handle", it) } })
+                if (lockedStep == "lean" || lockedStep == "bare") setup.put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject())
                 w.send(JSONObject().put("setup", setup).toString())
             }
             override fun onMessage(w: WebSocket, text: String) = handleMessage(text)

@@ -110,7 +110,7 @@ test('/app/eval: dry run. No history, no saved facts, no shortcut run, changing 
 });
 
 test('/app/eval: reflect:false skips the reflection pass; AI outage is flagged as infra, not as a wrong answer', async () => {
-  const long = 'Boss, ' + 'ye ek lamba jawab hai '.repeat(6);
+  const long = 'Boss, ' + 'ye ek lamba jawab hai '.repeat(12);
   const s = await setup(say(long));
   try {
     const tok = await token(s.env);
@@ -263,7 +263,7 @@ test('summary: stored in D1, rebuilt only after 10 new messages, read (not rebui
 });
 
 test('quota: at 80% of the free AI quota hard questions use the fast tier and skip the reflection pass; /app/state shows the meter', async () => {
-  const long = 'Boss, ' + 'ye ek lamba jawab hai '.repeat(6);
+  const long = 'Boss, ' + 'ye ek lamba jawab hai '.repeat(12);
   const s = await setup(say(long));
   try {
     const hard = 'compare karo SIP aur FD, 10 saal, detail mein samjhao, step by step';

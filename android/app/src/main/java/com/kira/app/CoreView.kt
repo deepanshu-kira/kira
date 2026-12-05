@@ -30,7 +30,10 @@ class CoreView(ctx: Context) : View(ctx) {
     enum class State { IDLE, LISTENING, THINKING, SPEAKING }
 
     var state: State = State.IDLE
-        set(v) { field = v; invalidate() }
+        set(v) { val changed = field != v; field = v; postInvalidate(); if (changed) post { onState?.invoke(v) } }
+
+    /** v5.8: the home banner shows a short line for the state ("Sun rahi hoon...") next to the small orb. */
+    var onState: ((State) -> Unit)? = null
 
     /** Microphone level (RecognitionListener.onRmsChanged, about -2..10). The globe swells a little with Boss's voice. */
     @Volatile var level: Float = 0f

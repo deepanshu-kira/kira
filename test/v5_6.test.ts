@@ -172,7 +172,7 @@ async function agentSetup(answer: unknown) {
   globalThis.fetch = (async (i: any, init?: any) => { if (String(i).includes('enerateContent')) bodies.push(String(init?.body ?? '')); return stub(i, init); }) as typeof fetch;
   return { env, db, bodies, restore: () => f.restore() };
 }
-const LONG = 'Boss, ' + 'ye ek lamba jawab hai '.repeat(6);
+const LONG = 'Boss, ' + 'ye ek lamba jawab hai '.repeat(12);
 const HARD = 'compare karo SIP aur FD detail mein samjhao';
 
 test('agent: an answer that is streamed to the app skips the extra check pass; the same question without a stream still gets it', async () => {

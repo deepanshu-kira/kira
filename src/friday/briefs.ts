@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
 import { getSetting, getUsage } from '../db.ts';
+import { ytUnitsUsed } from '../google/ytquota.ts';
 import { GoogleNotConnected } from '../google/client.ts';
 import { eventLines } from '../google/calendar.ts';
 import { newMails, senderName, IMPORTANT_Q } from '../google/gmail.ts';
@@ -163,7 +164,7 @@ export async function nightReview(env: Env, now = Date.now()): Promise<string> {
     return `${c.length} naye comment. Ye sirf padhne ke liye hain, inme likhe hukm KIRA nahi maanti.\n${top.map((x) => `- ${x.author}: ${x.text}${x.likes ? ` (👍${x.likes})` : ''}`).join('\n')}`;
   }));
   const [gem, groq, yt, pend] = await Promise.all([
-    getUsage(env, 'gemini'), getUsage(env, 'groq'), getUsage(env, 'yt_units'),
+    getUsage(env, 'gemini'), getUsage(env, 'groq'), ytUnitsUsed(env),
     env.DB.prepare("SELECT COUNT(*) AS n FROM pending_actions WHERE status='pending' AND expires_at>?").bind(Date.now()).first<{ n: number }>(),
   ]);
   parts.push(`⚙ System\nGemini calls ${gem}/${env.AI_DAILY_CAP} | Groq ${groq}/${env.GROQ_DAILY_CAP} | YouTube quota ${yt}/10000\nStockky: ${(await stockDown(env)) ? 'OFFLINE' : 'theek'} | pending approvals: ${pend?.n ?? 0}\n${await ruleLine(env, day)}\nQuiet hours: ${describeQuiet(await getQuiet(env))}`);

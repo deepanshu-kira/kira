@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.media.ToneGenerator
 import java.io.File
 import kotlin.math.max
@@ -19,9 +20,26 @@ object WakeFiles {
 class TemplateDetector(private val ctx: Context) : WakeWordDetector {
     @Volatile private var running = false
     @Volatile private var pausedUntil = 0L
+    @Volatile private var micHeld = false   // true while this listener really has the microphone open
     private var thread: Thread? = null
+    override var onResume: (() -> Unit)? = null
+    /** v5.9.4: called once when the audio system has dropped the microphone for good (it does that after an audio-server restart). The service then starts a fresh listener. */
+    var onDead: (() -> Unit)? = null
 
-    override fun pause(ms: Long) { pausedUntil = System.currentTimeMillis() + ms }
+    /**
+     * v5.9.3 (mic on/off clashes): pause(ms > 0) now waits (at most 250 ms) until the microphone is really released, so the speech recogniser never starts on a mic that is
+     * still ours. pause(0) = "the app is done": it only does something if we ARE paused, and then waits 800 ms before taking the mic back (the recogniser is
+     * still letting go). Before, a stray pause(0) while we were listening made the mic switch off and on for nothing.
+     */
+    override fun pause(ms: Long) {
+        val now = System.currentTimeMillis()
+        if (ms <= 0L) { if (pausedUntil > now) pausedUntil = now + 800; return }
+        pausedUntil = now + ms
+        if (Thread.currentThread() !== thread) {
+            var waited = 0
+            while (micHeld && waited < 250) { try { Thread.sleep(10) } catch (_: InterruptedException) { break }; waited += 10 }
+        }
+    }
 
     override fun start(onWake: () -> Unit): Boolean {
         val model = WakeModel.load(WakeFiles.model(ctx)) ?: return false
@@ -32,32 +50,69 @@ class TemplateDetector(private val ctx: Context) : WakeWordDetector {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, WakeDsp.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(min, 16000))
         } catch (e: Exception) { return false }
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return false }
+        // v5.9.1: echo canceller (where the phone has one): takes the phone's own music / alarm sound out of what the microphone hears.
+        val aec = try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.audioSessionId)?.also { it.enabled = true } else null } catch (_: Exception) { null }
         running = true
         var lastWake = 0L
-        val seg = VoiceSegmenter(220) { s ->
-            val now = System.currentTimeMillis()
-            if (now - lastWake > 3000 && model.matches(s, Store(ctx).wakeSens)) { lastWake = now; onWake() }
+        lateinit var seg: VoiceSegmenter
+        // v5.9.4: the matching (MFCC + DTW) runs on its own thread, so the microphone keeps being read while a segment is compared (it used to block reading).
+        // At most 2 segments wait; older ones are dropped.
+        val exec = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, java.util.concurrent.ArrayBlockingQueue<Runnable>(2),
+            { r -> Thread(r, "kira-wake-match").also { it.isDaemon = true } }, java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy())
+        seg = VoiceSegmenter(220) { s ->
+            // v5.9.2: a wake word is said clearly, so it must be clearly louder than the room (10 dB); sounds that barely rise above the noise are ignored.
+            val clear = WakeDsp.dbOf(s, 0, s.size) > seg.noiseDb + 10.0
+            if (clear) try {
+                exec.execute {
+                    val now = System.currentTimeMillis()
+                    if (now >= pausedUntil && now - lastWake > 5000 && model.matches(s, Store(ctx).wakeSens)) { lastWake = now; onWake() }
+                }
+            } catch (_: Exception) { }
         }
         thread = Thread {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) } catch (_: Exception) { }
             val buf = ShortArray(1600)
+            var errs = 0
+            var dead = false
             var recording = false
+            var wasPaused = false
+            var speakSince = 0L
+            var speakTail = 0L
             while (running) {
-                if (System.currentTimeMillis() < pausedUntil) { // the app is using the mic (speech recogniser): let go of it
-                    if (recording) { try { rec.stop() } catch (_: Exception) { }; recording = false }
-                    try { Thread.sleep(200) } catch (_: InterruptedException) { }
+                val now = System.currentTimeMillis()
+                // v5.9.3: while KIRA herself is talking the mic is let go too (she must not hear her own "Kira"); a stuck "speaking" flag is ignored after 60 s.
+                if (Speaker.speakingNow()) { if (speakSince == 0L) speakSince = now; if (now - speakSince < 60_000) speakTail = now + 600 } else speakSince = 0L
+                if (now < pausedUntil || now < speakTail) { // the app is using the mic (speech recogniser) or KIRA is speaking: let go of it
+                    if (recording) { try { rec.stop() } catch (_: Exception) { }; recording = false; micHeld = false }
+                    wasPaused = true
+                    try { Thread.sleep(100) } catch (_: InterruptedException) { }
                     continue
                 }
-                if (!recording) { try { rec.startRecording(); recording = true; seg.reset() } catch (_: Exception) { try { Thread.sleep(500) } catch (_: InterruptedException) { }; continue } }
+                if (wasPaused) { wasPaused = false; try { onResume?.invoke() } catch (_: Exception) { } }
+                if (!recording) { try { rec.startRecording(); recording = true; micHeld = true; seg.reset() } catch (_: Exception) { try { Thread.sleep(500) } catch (_: InterruptedException) { }; continue } }
                 val n = rec.read(buf, 0, buf.size)
-                if (n > 0) seg.feed(buf, n) else if (n < 0) { try { Thread.sleep(200) } catch (_: InterruptedException) { } }
+                if (n > 0) { errs = 0; seg.feed(buf, n) }
+                else if (n < 0) { // v5.9.4: a microphone that keeps failing (audio server restarted) is not waited for for ever: after about 3 s the service starts a fresh listener
+                    if (++errs >= 15) { dead = true; break }
+                    try { Thread.sleep(200) } catch (_: InterruptedException) { }
+                }
             }
+            exec.shutdownNow()
             try { rec.stop() } catch (_: Exception) { }
+            micHeld = false
+            try { aec?.release() } catch (_: Exception) { }
             rec.release()
+            if (dead && running) { running = false; try { onDead?.invoke() } catch (_: Exception) { } }
         }.also { it.isDaemon = true; it.start() }
         return true
     }
 
-    override fun stop() { running = false; thread = null }
+    /** Waits (at most 350 ms) until the listening thread has really let go of the mic, so a new listener never opens a second one next to it. */
+    override fun stop() {
+        running = false
+        val t = thread; thread = null
+        if (t != null && Thread.currentThread() !== t) { try { t.interrupt(); t.join(350) } catch (_: Exception) { } }
+    }
 }
 
 /**

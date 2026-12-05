@@ -35,7 +35,7 @@ export function isMarketOpen(p: IstParts, holidays: ReadonlySet<string>): boolea
 }
 
 export interface JobDef { name: JobName; label: string; slot: number; tradingOnly: boolean; grace: number; hidden?: boolean; dow?: number }
-export type JobName = 'morning' | 'open' | 'close' | 'night' | 'weekly' | 'housekeeping' | 'backup' | 'ytlab' | 'ytidea';
+export type JobName = 'morning' | 'open' | 'close' | 'night' | 'weekly' | 'housekeeping' | 'backup' | 'ytlab' | 'ytidea' | 'webupdate';
 
 /** Slots are IST. A job still runs up to `grace` minutes late (cron hiccup), never later, never twice. */
 export const JOBS: JobDef[] = [
@@ -48,6 +48,8 @@ export const JOBS: JobDef[] = [
   { name: 'housekeeping', label: 'safai', slot: 3 * 60, tradingOnly: false, grace: 120, hidden: true },
   { name: 'ytlab', label: 'YouTube raat ki research', slot: 60, tradingOnly: false, grace: 180, hidden: true },
   { name: 'ytidea', label: 'Subah ka YouTube idea', slot: 8 * 60, tradingOnly: false, grace: 120 },
+  // v5.10: KIRA updates herself from the internet (NSE holiday list, old web facts). Quiet unless something changed.
+  { name: 'webupdate', label: 'Web se apne aap update', slot: 5 * 60, tradingOnly: false, grace: 120, hidden: true },
 ];
 export const BRIEF_NAMES = ['morning', 'open', 'close', 'night', 'weekly'] as const;
 

@@ -109,7 +109,9 @@ export async function approvePending(env: Env, id: string): Promise<string> {
   const row = await env.DB.prepare('SELECT tool,args_json FROM pending_actions WHERE id=?').bind(id).first<{ tool: string; args_json: string }>();
   const tool = row && getTool(row.tool);
   if (!row || !tool) return 'Tool nahi mila.';
-  const v = validateArgs(tool.schema, JSON.parse(row.args_json));
+  let parsed: unknown = null;
+  try { parsed = JSON.parse(row.args_json); } catch { /* validated below as empty args */ }
+  const v = validateArgs(tool.schema, parsed);
   if (!v.ok) {
     await env.DB.prepare("UPDATE pending_actions SET status='failed' WHERE id=?").bind(id).run();
     return `Galat arguments: ${v.error}`;

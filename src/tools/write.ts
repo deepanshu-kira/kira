@@ -4,7 +4,7 @@ import { gget, gpost } from '../google/client.ts';
 import { headerMap } from '../google/util.ts';
 import { b64url, buildMailRaw, buildReplyRaw, cleanAddress, emailOf } from '../google/send.ts';
 import { isBlockedMail, isSensitive } from '../security/filter.ts';
-import { addUsage, getUsage } from '../db.ts';
+import { ytAddUnits, ytResetText, ytUnitsUsed, UNITS_STOP } from '../google/ytquota.ts';
 import { formatIST } from '../lib/time.ts';
 import { recentComments, cleanMeta, myVideos, startUpload, uploadQuotaError, updateVideo, videoSnippet } from '../google/youtube.ts';
 import { enqueue } from '../app/outbox.ts';
@@ -22,6 +22,14 @@ async function origin(env: Parameters<Tool['run']>[0], id: string) {
   const to = emailOf(h['reply-to'] || h.from || '');
   if (!to) throw new ToolRefusal('Reply ka sahi address nahi mila.');
   return { to, subject, threadId: String(m.threadId ?? ''), messageId: h['message-id'], references: h.references };
+}
+
+/** 'yes'/'haan'/'true' -> true, 'no'/'nahi'/'false' -> false, anything else (not said) -> undefined, so the flag is only sent when Boss decided it. */
+export function synthOf(a: Record<string, unknown>): boolean | undefined {
+  const v = String(a.synthetic ?? '').trim().toLowerCase();
+  if (['yes', 'haan', 'han', 'true', '1'].includes(v)) return true;
+  if (['no', 'nahi', 'nahin', 'false', '0'].includes(v)) return false;
+  return undefined;
 }
 
 export const writeTools: Tool[] = [
@@ -126,15 +134,15 @@ export const writeTools: Tool[] = [
     preview: async (env, a) => {
       if (!/^[\w.-]{10,80}$/.test(String(a.comment_id))) throw new ToolRefusal('Comment id galat hai.');
       const d = await gget(env, `${YT}/comments?part=snippet&id=${encodeURIComponent(String(a.comment_id))}`);
-      await addUsage(env, 'yt_units', 1);
+      await ytAddUnits(env, 1);
       const sn = d.items?.[0]?.snippet;
       if (!sn) throw new ToolRefusal('Ye comment nahi mila.');
       return `YouTube reply\nComment (${String(sn.authorDisplayName).slice(0, 30)}): ${String(sn.textOriginal ?? '').slice(0, 150)}\n\nMera reply:\n${a.text}`;
     },
     run: async (env, a) => {
-      if ((await getUsage(env, 'yt_units')) > 9000) throw new ToolRefusal('Aaj ka YouTube quota lagbhag khatam hai, kal karte hain.');
+      if ((await ytUnitsUsed(env)) > UNITS_STOP) throw new ToolRefusal(`Aaj ka YouTube quota lagbhag khatam hai. ${ytResetText()}`);
       await gpost(env, `${YT}/comments?part=snippet`, { snippet: { parentId: String(a.comment_id), textOriginal: String(a.text) } });
-      await addUsage(env, 'yt_units', 50);
+      await ytAddUnits(env, 50);
       return 'Reply post kar diya.';
     },
   },
@@ -149,10 +157,10 @@ export const writeTools: Tool[] = [
   },
   {
     name: 'youtube_upload', level: 'L2',
-    description: 'Upload a video or Short to Boss\'s channel with title, caption (description) and tags. The video FILE is on the phone: after approval the phone uploads it directly to YouTube. kind=video|short. privacy=private|unlisted|public (default private; use public only if Boss clearly said so). tags is a comma separated string. Boss sees the exact title/caption/tags first.',
+    description: 'Upload a video or Short to Boss\'s channel with title, caption (description) and tags. The video FILE is on the phone: after approval the phone uploads it directly to YouTube. kind=video|short. privacy=private|unlisted|public (default private; use public only if Boss clearly said so). tags is a comma separated string. synthetic=yes only when Boss says the video has realistic AI-made or AI-changed people, places or events (the YouTube altered/synthetic content disclosure); leave it out otherwise. Boss sees the exact title/caption/tags first.',
     schema: {
       title: { type: 'string', required: true, maxLen: 100 }, description: { type: 'string', maxLen: 4000 }, tags: { type: 'string', maxLen: 600 },
-      kind: { type: 'string', maxLen: 6 }, privacy: { type: 'string', maxLen: 8 },
+      kind: { type: 'string', maxLen: 6 }, privacy: { type: 'string', maxLen: 8 }, synthetic: { type: 'string', maxLen: 5 },
       size: { type: 'number' }, mime: { type: 'string', maxLen: 40 }, ref: { type: 'string', maxLen: 40 },
     },
     preview: async (env, a) => {
@@ -162,7 +170,7 @@ export const writeTools: Tool[] = [
       if (!['private', 'unlisted', 'public'].includes(pv)) throw new ToolRefusal("Privacy 'private', 'unlisted' ya 'public' honi chahiye.");
       const q = await uploadQuotaError(env);
       if (q) throw new ToolRefusal(q);
-      return `YouTube upload (${m.short ? 'SHORT' : 'VIDEO'})\nTitle: ${m.title}\nCaption: ${m.description || '(khali)'}\nTags: ${m.tags.join(', ') || '(koi nahi)'}\nPrivacy: ${pv.toUpperCase()}${pv === 'public' ? '  <-- sabko dikhega' : ''}\nVideo file phone se jaayegi (approve ke baad phone upload shuru karega).`;
+      return `YouTube upload (${m.short ? 'SHORT' : 'VIDEO'})\nTitle: ${m.title}\nCaption: ${m.description || '(khali)'}\nTags: ${m.tags.join(', ') || '(koi nahi)'}\nPrivacy: ${pv.toUpperCase()}${pv === 'public' ? '  <-- sabko dikhega' : ''}${synthOf(a) === true ? '\nAI/badla hua realistic content: HAAN (YouTube par disclosure lagega)' : ''}\nVideo file phone se jaayegi (approve ke baad phone upload shuru karega).`;
     },
     run: async (env, a) => {
       const m = cleanMeta(a);
@@ -172,7 +180,7 @@ export const writeTools: Tool[] = [
       const q = await uploadQuotaError(env);
       if (q) throw new ToolRefusal(q);
       const mime = /^video\/[\w.+-]{1,30}$/.test(String(a.mime ?? '')) ? String(a.mime) : 'video/*';
-      const session = await startUpload(env, m, pv, Math.max(0, Math.floor(Number(a.size) || 0)), mime);
+      const session = await startUpload(env, m, pv, Math.max(0, Math.floor(Number(a.size) || 0)), mime, { synthetic: synthOf(a) });
       await enqueue(env, 'phone', { action: 'yt_upload', session, ref: String(a.ref ?? '').replace(/[^\w-]/g, '').slice(0, 40), title: m.title.slice(0, 60) });
       return `Upload taiyar (${m.short ? 'Short' : 'Video'}, ${pv}). Phone ko bhej diya: ${a.ref ? 'chuni hui video ab upload hogi.' : 'phone par notification aayega, tap karke video chuno.'} 10 minute ke andar phone online rakho.`;
     },
@@ -190,7 +198,7 @@ export const writeTools: Tool[] = [
       return ['Video badalna', line('Title', String(sn.title ?? ''), m.title, a.title !== undefined), line('Caption', String(sn.description ?? ''), m.description, a.description !== undefined), line('Tags', (sn.tags ?? []).join(', '), m.tags.join(', '), a.tags !== undefined), a.category_id !== undefined ? `Category id: ${sn.categoryId ?? '?'} -> ${a.category_id}` : '', a.language !== undefined ? `Language: ${sn.defaultLanguage ?? '?'} -> ${a.language}` : ''].filter(Boolean).join('\n');
     },
     run: async (env, a) => {
-      if ((await getUsage(env, 'yt_units')) > 9000) throw new ToolRefusal('Aaj ka YouTube quota lagbhag khatam hai, kal karte hain.');
+      if ((await ytUnitsUsed(env)) > UNITS_STOP) throw new ToolRefusal(`Aaj ka YouTube quota lagbhag khatam hai. ${ytResetText()}`);
       const id = String(a.video_id);
       if (!/^[\w-]{6,20}$/.test(id)) throw new ToolRefusal('Video id galat hai.');
       const sn = await videoSnippet(env, id);

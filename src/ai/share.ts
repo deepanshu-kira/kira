@@ -12,11 +12,11 @@ const MAX_BYTES = 300_000;
 export function checkUrl(raw: string): URL {
   let u: URL;
   try { u = new URL(raw.trim()); } catch { throw new ToolRefusal('Ye link sahi nahi lag raha.'); }
-  const h = u.hostname.toLowerCase();
+  const h = u.hostname.toLowerCase().replace(/\.+$/, ''); // "localhost." is the same host as "localhost"
   if (u.protocol !== 'https:') throw new ToolRefusal('Sirf https links padh sakti hoon.');
   if (u.username || u.password) throw new ToolRefusal('Username/password wale link nahi kholti.');
   if (u.port && u.port !== '443') throw new ToolRefusal('Ye link nahi khol sakti (port).');
-  if (h.includes(':') || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || !h.includes('.') || /(^|\.)(localhost|local|internal|lan|home|corp)$/.test(h)) throw new ToolRefusal('Ye address nahi khol sakti.');
+  if (h.includes(':') || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || !h.includes('.') || /(^|\.)(localhost|local|localdomain|internal|intranet|private|lan|home|corp|test|invalid|example)$/.test(h)) throw new ToolRefusal('Ye address nahi khol sakti.');
   return u;
 }
 

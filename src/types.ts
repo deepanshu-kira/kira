@@ -22,6 +22,8 @@ export interface Env {
   STOCK_WEBHOOK_SECRET?: string;
   FCM_SERVICE_ACCOUNT?: string;
   MODEL_LIVE?: string;
+  /** v5.11 YouTube quota (see src/google/ytquota.ts): YT_QUOTA_MODE=legacy only for a project still on the old single bucket; YT_SEARCH_DAILY / YT_UPLOAD_DAILY if Google raised those limits for the project (default 100 each). */
+  YT_QUOTA_MODE?: string; YT_SEARCH_DAILY?: string; YT_UPLOAD_DAILY?: string;
   MODEL_IMAGE?: string; // Gemini image model for the YouTube tab's AI pictures (default gemini-3.1-flash-image, falls back to gemini-2.5-flash-image)
   LIVE_TOOLSET?: string; // "all" (default) or "core": fewer tools declared to Live voice
   MODEL_TTS?: string;
@@ -37,6 +39,12 @@ export interface Env {
   TTS_DAILY_CAP?: string; // v5.8.1: daily limit of server voices (default 300)
   TTS_VOICE_JARVIS?: string;
   TTS_VOICE_EDITH?: string;
+  /** v5.10 optional web-search keys (both have free plans). Without them KIRA searches with DuckDuckGo, which needs no key. */
+  TAVILY_API_KEY?: string;
+  BRAVE_API_KEY?: string;
+  WEB_DAILY_CAP?: string; // web answers per day (default 60)
+  GOOGLE_TTS_KEY?: string; // v5.9: Google Cloud Text-to-Speech API key (Chirp 3 HD voices). Secret: wrangler secret put GOOGLE_TTS_KEY
+  CHIRP_MONTHLY_CAP?: string; // characters per month for Chirp voices (default 900000, the free part is 1 million)
   // vars (wrangler.jsonc)
   MODEL_REASON: string;
   MODEL_FAST: string;

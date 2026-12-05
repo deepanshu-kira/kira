@@ -61,6 +61,7 @@ export async function housekeeping(env: Env, now = Date.now()): Promise<boolean>
     env.DB.prepare("DELETE FROM result_chunks WHERE result_id IN (SELECT id FROM results WHERE ts < ? AND kind='file')").bind(old(14)),
     env.DB.prepare("DELETE FROM results WHERE (kind='file' AND ts < ?) OR ts < ?").bind(old(14), old(60)),
     env.DB.prepare('DELETE FROM offline_seen WHERE ts < ?').bind(old(40)),
+    env.DB.prepare('DELETE FROM web_cache WHERE ts < ?').bind(old(2)),
     env.DB.prepare('DELETE FROM audit WHERE ts < ?').bind(old(90)),
     env.DB.prepare("DELETE FROM outbox WHERE status IN ('done','failed','expired') AND created_at < ?").bind(old(7)),
     env.DB.prepare("DELETE FROM pending_actions WHERE status IN ('done','failed','rejected','expired') AND created_at < ?").bind(old(30)),

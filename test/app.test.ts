@@ -269,7 +269,7 @@ test('calendar_create and youtube_reply: previews, approval, quota, and a clear 
     assert.ok(y.pending); assert.match(y.pending!.preview, /Great video!/);
     await approvePending(env, y.pending!.id);
     assert.deepEqual(yt, { snippet: { parentId: 'UgxABCDEFGHIJ', textOriginal: 'Shukriya!' } });
-    const used = (await env.DB.prepare("SELECT calls FROM ai_usage WHERE provider='yt_units'").first<{ calls: number }>())!.calls;
+    const used = (await env.DB.prepare("SELECT calls FROM ai_usage WHERE provider='ytq_units'").first<{ calls: number }>())!.calls;
     assert.equal(used, 51);
 
     globalThis.fetch = (async (i: any) => (String(i).includes('calendars') ? new Response('{"error":{"message":"Request had insufficient authentication scopes."}}', { status: 403 }) : real(i))) as typeof fetch;

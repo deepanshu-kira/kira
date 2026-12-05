@@ -48,8 +48,6 @@ class Speaker private constructor(private val ctx: Context) {
     init {
         tts = TextToSpeech(ctx.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val r0 = if (store.fastVoice) 1.08f else 0.95f
-                tts?.setPitch(1.12f); tts?.setSpeechRate(r0); appliedPitch = 1.12f; appliedRate = r0
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) { utteranceDone(id) }
@@ -84,7 +82,7 @@ class Speaker private constructor(private val ctx: Context) {
         ++gen; stopAudio(); tts?.stop()
         synchronized(this) { pending = 0; streamOpen = true }
         ownStream = ownMode()
-        srvStream = server || ownStream; srvDown = false
+        srvStream = server || ownStream || store.needsRemote(); srvDown = false
         speaking = true
     }
 
@@ -97,13 +95,14 @@ class Speaker private constructor(private val ctx: Context) {
         synchronized(this) { pending++ }
         main.post {
             if (g != gen) return@post
-            prepare(hasHindi(clean), 1.08f)
-            tts?.speak(clean.take(500), TextToSpeech.QUEUE_ADD, null, "s$g")
+            val hindi = hasHindi(clean)
+            prepare(hindi)
+            tts?.speak(SpokenText.clean(clean, hindi).take(500), TextToSpeech.QUEUE_ADD, null, "s$g")
         }
     }
 
     // ---- v5.7: server voice, sentence by sentence
-    private class VoiceJob(val text: String, val own: Boolean = false) {
+    private class VoiceJob(val text: String, val own: Boolean = false, val dev: Boolean = false) {
         @Volatile var pcm: ByteArray? = null
         @Volatile var rate = 24000
         val ready = CountDownLatch(1)
@@ -118,8 +117,7 @@ class Speaker private constructor(private val ctx: Context) {
     // ---- v5.8.1: saved copies of the server voice. A sentence KIRA has said once is kept on the phone, so it sounds the same later even with no internet, no token left or the daily limit reached.
     private fun cacheFile(text: String): java.io.File {
         val d = java.io.File(ctx.filesDir, "voicecache"); d.mkdirs()
-        val h = java.security.MessageDigest.getInstance("SHA-1").digest((store.persona + "|" + text).toByteArray()).joinToString("") { "%02x".format(it) }
-        return java.io.File(d, h)
+        return java.io.File(d, VoicePhrases.key(store.persona + store.cacheTag(hasHindi(text)), text))
     }
     private fun cacheGet(text: String): Pair<ByteArray, Int>? = try {
         val f = cacheFile(text)
@@ -139,19 +137,28 @@ class Speaker private constructor(private val ctx: Context) {
 
     private fun serverAdd(clean: String) {
         val g = gen
-        val own = ownStream
-        val job = VoiceJob(clean.take(500), own)
+        val hindi = hasHindi(clean)
+        val pick = store.voiceFor(hindi) // v5.9: the voice Boss picked for this sentence's language
+        val kind = Store.kindOf(pick)
+        val own = if (kind == "own") true else if (kind == "") ownStream else false
+        val dev = kind == "dev"
+        val job = VoiceJob(clean.take(500), own, dev)
         synchronized(this) { pending++ }
         bg { // fetched now, so the next sentence is already here when the current one ends
             try {
-                val hit = if (own) null else cacheGet(job.text)
-                if (own) {
+                val hit = if (own || dev) null else cacheGet(job.text)
+                if (dev) {
+                    // a phone voice: nothing to fetch, playJob speaks it on the device
+                }
+                else if (own) {
                     val o = OwnVoice.synth(ctx, job.text) // v5.8.2: made on the phone itself
                     if (o != null) { job.pcm = o.first; job.rate = o.second }
                 }
                 else if (hit != null) { job.pcm = hit.first; job.rate = hit.second }
                 else if (!srvDown) {
-                    val r = Api.call(ctx, "POST", "/tts", JSONObject().put("text", job.text))
+                    val body = JSONObject().put("text", job.text)
+                    if (kind == "srv") body.put("engine", pick.substringBefore(':')).put("voice", pick.substringAfter(':')).put("lang", if (hindi) "hi" else "en")
+                    val r = Api.call(ctx, "POST", "/tts", body)
                     val p = r.json?.optString("pcm").orEmpty()
                     if (g == gen && r.ok && p.isNotEmpty()) {
                         job.pcm = Base64.decode(p, Base64.DEFAULT); job.rate = r.json?.optInt("rate", 24000) ?: 24000
@@ -173,7 +180,7 @@ class Speaker private constructor(private val ctx: Context) {
             if (g != gen) return
             val data = job.pcm
             if (data != null) play(data, job.rate, g, finish = false)
-            else { if (!job.own && waited >= SERVER_VOICE_WAIT_MS) srvDown = true; if (!store.voiceLock || job.own) speakOnDevice(job.text, g) } // too slow or refused: the phone's voice says this sentence (not with Voice lock: one voice only)
+            else { if (!job.own && waited >= SERVER_VOICE_WAIT_MS) srvDown = true; if (!store.voiceLock || job.own || job.dev) speakOnDevice(job.text, g) } // too slow or refused: the phone's voice says this sentence (not with Voice lock: one voice only)
         } catch (e: Exception) { /* a failed sentence must not stop the next ones */ }
         finally { jobFinished(g) }
     }
@@ -185,8 +192,9 @@ class Speaker private constructor(private val ctx: Context) {
         fallbackLatch = latch
         main.post {
             if (g != gen) { latch.countDown(); return@post }
-            prepare(hasHindi(text), 1.08f)
-            if (tts?.speak(text.take(500), TextToSpeech.QUEUE_ADD, null, "f$g") != TextToSpeech.SUCCESS) latch.countDown()
+            val hindi = hasHindi(text)
+            prepare(hindi)
+            if (tts?.speak(SpokenText.clean(text, hindi).take(500), TextToSpeech.QUEUE_ADD, null, "f$g") != TextToSpeech.SUCCESS) latch.countDown()
         }
         var waited = 0
         while (g == gen && !latch.await(100, TimeUnit.MILLISECONDS) && waited < 30_000) waited += 100
@@ -219,19 +227,23 @@ class Speaker private constructor(private val ctx: Context) {
     private fun hasHindi(t: String) = t.any { it in 'ऀ'..'ॿ' }
 
     // ---- fallback: the phone's own voices (female first). Google's hi-IN female voices are the "hia" / "hic" ones.
-    private fun voicesFor(lang: String): List<Voice> =
-        (try { tts?.voices } catch (e: Exception) { null })?.filter { it.locale.language == lang && !it.isNetworkConnectionRequired }?.sortedBy { it.name } ?: emptyList()
+    // v5.8.6: only voices that are really installed and work offline, best quality first. Some engines report "hin"/"eng" instead of "hi"/"en".
+    private fun voicesFor(lang: String): List<Voice> {
+        val long = if (lang == "hi") "hin" else "eng"
+        return (try { tts?.voices } catch (e: Exception) { null })
+            ?.filter { (it.locale.language == lang || it.locale.language == long) && !it.isNetworkConnectionRequired && it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true }
+            ?.sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.name }) ?: emptyList()
+    }
 
     private fun isFemale(v: Voice) = RX_FEMALE.containsMatchIn(v.name) && !RX_MALE.containsMatchIn(v.name)
 
     /** The chosen voice per (language, persona, saved voice). Listing and sorting every installed voice is an engine call, so it is done once, not for every sentence. */
     private val picked = HashMap<String, Voice>()
     private fun pick(hindi: Boolean): Voice? {
-        val key = (if (hindi) "h|" else "e|") + (store.persona == "jarvis") + "|" + store.voice
+        val key = (if (hindi) "h|" else "e|") + (store.persona == "jarvis") + "|" + store.voice + "|" + store.voiceFor(hindi)
         picked[key]?.let { return it }
         val v = choose(hindi)
         if (v != null) picked[key] = v // a miss (voices not loaded yet) is not remembered: the next sentence tries again
-        if (v != null && hindi && store.persona != "jarvis" && store.voice.isEmpty()) store.voice = v.name // v5.8.1: pinned, so the backup voice stays the same one
         return v
     }
 
@@ -243,10 +255,11 @@ class Speaker private constructor(private val ctx: Context) {
     private fun forgetApplied() { appliedHindi = null; appliedVoice = null; appliedPitch = -1f; appliedRate = -1f }
 
     /** Language, voice, pitch and speed for the next sentence. Screen thread only (the callers post to it). */
-    private fun prepare(hindi: Boolean, rate: Float) {
+    private fun prepare(hindi: Boolean) {
         val t = tts ?: return
         val v = pick(hindi)
-        val pitch = if (store.persona == "jarvis") 0.8f else 1.12f
+        val pitch = store.ttsPitch * (if (store.persona == "jarvis") 0.8f else 1f)
+        val rate = store.ttsRate
         if (appliedHindi != hindi) { t.language = if (hindi) Locale("hi", "IN") else Locale("en", "IN"); appliedHindi = hindi; appliedVoice = null }
         if (v != null && appliedVoice != v.name) { t.voice = v; appliedVoice = v.name }
         if (appliedPitch != pitch) { t.setPitch(pitch); appliedPitch = pitch }
@@ -255,24 +268,91 @@ class Speaker private constructor(private val ctx: Context) {
 
     private fun choose(hindi: Boolean): Voice? {
         val list = voicesFor(if (hindi) "hi" else "en").let { l -> if (hindi) l else l.filter { it.locale.country == "IN" }.ifEmpty { l } }
+        val want = store.voiceFor(hindi)
+        if (Store.kindOf(want) == "dev") list.firstOrNull { it.name == want.removePrefix("dev:") }?.let { return it } // v5.9: the voice Boss picked wins over everything else
         if (store.persona == "jarvis") return list.firstOrNull { !isFemale(it) } ?: list.firstOrNull() // Jarvis is a man: masculine voice on the phone fallback too
-        return list.firstOrNull { it.name == store.voice } ?: list.firstOrNull { isFemale(it) } ?: list.firstOrNull()
+        list.firstOrNull { it.name == store.voice }?.let { return it }
+        val best = list.filter { it.quality == list.first().quality } // female first, but never at the cost of a lower quality voice
+        return best.firstOrNull { isFemale(it) } ?: best.firstOrNull()
     }
 
-    /** Next installed Hindi voice. Returns its name so the UI can show it. */
-    fun cycleVoice(): String {
-        val v = voicesFor("hi")
-        if (v.isEmpty()) return "koi hi-IN voice installed nahi"
-        val next = v[(v.indexOfFirst { it.name == store.voice } + 1) % v.size]
-        store.voice = next.name
-        return next.name
+    /** Installed offline Hindi voices as (engine name, label), best first. */
+    fun voiceOptions(): List<Pair<String, String>> = voicesFor("hi").mapIndexed { i, v ->
+        val q = if (v.quality >= Voice.QUALITY_VERY_HIGH) "bahut high quality" else if (v.quality >= Voice.QUALITY_HIGH) "high quality" else "normal quality"
+        v.name to "Awaaz ${i + 1}: $q (${v.name})"
+    }
+
+    /** v5.9: installed offline phone voices for one language as (id "dev:<name>", label), best first. */
+    fun deviceChoices(hindi: Boolean): List<Pair<String, String>> = voicesFor(if (hindi) "hi" else "en").mapIndexed { i, v ->
+        val q = if (v.quality >= Voice.QUALITY_VERY_HIGH) "bahut high quality" else if (v.quality >= Voice.QUALITY_HIGH) "high quality" else "normal quality"
+        ("dev:" + v.name) to "Phone awaaz ${i + 1}: $q (${v.name})"
+    }
+
+    /**
+     * v5.9: plays a short sample of ONE voice from the picker (any engine), so Boss can listen before choosing.
+     * result(null) = it is playing; otherwise a short reason why it could not be played (shown to Boss).
+     */
+    fun previewPick(id: String, hindi: Boolean, result: (String?) -> Unit) {
+        val g = ++gen
+        stopAudio(); tts?.stop()
+        synchronized(this) { pending = 0; streamOpen = false }
+        speaking = true
+        val sample = if (hindi) "\u0928\u092E\u0938\u094D\u0924\u0947 \u092C\u0949\u0938, \u092E\u0948\u0902 \u0915\u093F\u0930\u093E \u0939\u0942\u0901\u0964 \u0906\u092A\u0915\u0947 \u0916\u093E\u0924\u0947 \u092E\u0947\u0902 \u20B91,500 \u092C\u091A\u0947 \u0939\u0948\u0902\u0964" else "Hello Boss, I am Kira. You have 1,500 rupees left in your account."
+        when (Store.kindOf(id)) {
+            "dev" -> main.post {
+                val t = tts
+                val v = (try { t?.voices } catch (e: Exception) { null })?.firstOrNull { it.name == id.removePrefix("dev:") }
+                if (t == null || !ready || v == null || g != gen) { done(); result("Ye phone ki awaaz mili nahi"); return@post }
+                t.language = if (hindi) Locale("hi", "IN") else Locale("en", "IN")
+                t.voice = v; t.setPitch(store.ttsPitch); t.setSpeechRate(store.ttsRate)
+                forgetApplied() // the next normal sentence sets language and voice again
+                t.speak(SpokenText.clean(sample, hindi), TextToSpeech.QUEUE_FLUSH, null, "kira")
+                result(null)
+            }
+            "own" -> bg {
+                val o = try { OwnVoice.synth(ctx, sample) } catch (e: Exception) { null }
+                if (g != gen) return@bg
+                if (o == null) { done(); main.post { result("KIRA ki apni awaaz taiyaar nahi (engine/pack)" + if (!hindi) ", ya ye model sirf Hindi bolta hai" else "") }; return@bg }
+                main.post { result(null) }
+                try { play(o.first, o.second, g) } catch (e: Exception) { done() }
+            }
+            "srv" -> bg {
+                val eng = id.substringBefore(':')
+                val body = JSONObject().put("text", sample).put("engine", eng).put("voice", id.substringAfter(':')).put("lang", if (hindi) "hi" else "en")
+                val r = if (store.token.isEmpty() || !Net.online(ctx)) null else Api.call(ctx, "POST", "/tts", body)
+                val p = r?.json?.optString("pcm").orEmpty()
+                if (g != gen) return@bg
+                if (r != null && r.ok && p.isNotEmpty()) {
+                    val raw = Base64.decode(p, Base64.DEFAULT); val rate = r.json?.optInt("rate", 24000) ?: 24000
+                    main.post { result(null) }
+                    try { play(raw, rate, g) } catch (e: Exception) { done() }
+                } else {
+                    done()
+                    val why = if (store.token.isEmpty()) "Pehle phone connect karo" else if (!Net.online(ctx)) "Net nahi hai"
+                        else if (eng == "chirp") "Chirp awaaz nahi bani: server par GOOGLE_TTS_KEY ya is mahine ki limit dekho"
+                        else "Awaaz nahi bani: Gemini key ya aaj ki limit dekho"
+                    main.post { result(why) }
+                }
+            }
+            else -> { done(); main.post { result("Auto ka alag sample nahi hota") } }
+        }
+    }
+
+    /** Speaks a sample with the phone's own voice and the current choice, speed and pitch (also when the server voice is in use). */
+    fun preview() {
+        val g = ++gen
+        stopAudio(); tts?.stop()
+        synchronized(this) { pending = 0; streamOpen = false }
+        speaking = true
+        main.post { deviceSay("\u0928\u092E\u0938\u094D\u0924\u0947 \u092C\u0949\u0938, \u092E\u0948\u0902 \u0915\u093F\u0930\u093E \u0939\u0942\u0901\u0964 \u0906\u092A\u0915\u0947 \u0916\u093E\u0924\u0947 \u092E\u0947\u0902 \u20B91,500 \u092C\u091A\u0947 \u0939\u0948\u0902\u0964", g) }
     }
 
     private fun deviceSay(text0: String, g: Int) {
         val text = speakable(text0)
         if (!ready || g != gen || text.isEmpty()) { done(); return }
-        prepare(hasHindi(text), if (store.fastVoice) 1.08f else 0.95f)
-        tts?.speak(text.take(1500), TextToSpeech.QUEUE_FLUSH, null, "kira")
+        val hindi = hasHindi(text)
+        prepare(hindi)
+        tts?.speak(SpokenText.clean(text, hindi).take(1500), TextToSpeech.QUEUE_FLUSH, null, "kira")
     }
 
     // ---- main entry
@@ -282,13 +362,19 @@ class Speaker private constructor(private val ctx: Context) {
         synchronized(this) { pending = 0; streamOpen = false }
         if (text.isBlank() || (!store.voiceOn && !force)) { done(); return }
         speaking = true
+        // v5.8.7: a prepared fixed reply plays in the server voice from the phone itself, whatever the Tez awaaz / Voice lock settings are
+        val saved = if (store.phrasesAllowed()) VoicePhrases.get(ctx, store.phraseOwner(), text) else null
+        if (saved != null) {
+            bg { try { play(saved.first, saved.second, g) } catch (e: Exception) { if (g == gen) main.post { deviceSay(text, g) } } }
+            return
+        }
         // Fast voice: the phone's own voice speaks at once, no server round trip (this is the quickest way to answer)
         // v5.8.2: KIRA's own offline voice: the answer is cut into sentences and spoken one after the other
-        if (store.voiceOn && ownMode()) {
+        if (store.voiceOn && (ownMode() || store.needsRemote())) {
             main.post { if (g == gen) { streamBegin(true); sentences(speakable(text)).forEach { streamAdd(it) }; streamEnd() } }
             return
         }
-        if (store.fastVoice && !store.voiceLock) { main.post { deviceSay(text, g) }; return }
+        if ((store.fastVoice && !store.voiceLock) || store.hasDevPick()) { main.post { deviceSay(text, g) }; return }
         bg {
             val key = text.take(700)
             val hit = cacheGet(key) // v5.8.1: a saved copy sounds exactly the same, with or without internet
@@ -336,5 +422,7 @@ class Speaker private constructor(private val ctx: Context) {
     companion object {
         @Volatile private var inst: Speaker? = null
         fun get(ctx: Context): Speaker = inst ?: synchronized(this) { inst ?: Speaker(ctx.applicationContext).also { inst = it } }
+        /** v5.9.3: is KIRA talking right now? (Does not create the speaker.) The wake listener lets go of the mic meanwhile so she cannot hear herself. */
+        fun speakingNow(): Boolean = inst?.speaking == true
     }
 }

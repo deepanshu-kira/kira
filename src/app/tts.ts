@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
-import { bumpUsage, getUsage } from '../db.ts';
+import { addUsage, bumpUsage, getUsage } from '../db.ts';
+import { istDateKey } from '../lib/time.ts';
 import { redact } from '../security/filter.ts';
 import { detectLang, LANG_NAME } from '../lib/lang.ts';
 import { isMale, parsePersona } from '../brain/persona.ts';
@@ -24,6 +25,67 @@ export const TTS_DEAD_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flas
 export function ttsModels(env: Env): string[] {
   const v = String(env.MODEL_TTS ?? '').trim().replace(/^models\//, '');
   return [...new Set([...(v && !TTS_DEAD_MODELS.includes(v) ? [v] : []), ...TTS_MODELS])];
+}
+
+
+/**
+ * v5.9: every server voice Boss can pick in the app (separately for Hindi and for English).
+ * The same 30 voice names exist in two engines: Gemini TTS (GEMINI_API_KEY) and Google Cloud Chirp 3 HD (GOOGLE_TTS_KEY).
+ * [name, gender (f/m), how it sounds]. The app has the same list; the server only accepts names from here.
+ */
+export const VOICE_CATALOG: ReadonlyArray<readonly [string, 'f' | 'm', string]> = [
+  ['Aoede', 'f', 'halki, khuli'], ['Kore', 'f', 'pakki, saaf'], ['Leda', 'f', 'jawaan'], ['Zephyr', 'f', 'chamakdaar'],
+  ['Sulafat', 'f', 'garam, apnapan'], ['Vindemiatrix', 'f', 'narm'], ['Achernar', 'f', 'komal'], ['Callirrhoe', 'f', 'aaraam wali'],
+  ['Autonoe', 'f', 'tez, roshan'], ['Despina', 'f', 'smooth'], ['Erinome', 'f', 'saaf'], ['Laomedeia', 'f', 'khush'],
+  ['Gacrux', 'f', 'paripakv'], ['Pulcherrima', 'f', 'seedhi'],
+  ['Charon', 'm', 'jaankaar'], ['Puck', 'm', 'khush'], ['Fenrir', 'm', 'josheela'], ['Orus', 'm', 'pakki'],
+  ['Algieba', 'm', 'smooth'], ['Umbriel', 'm', 'aaraam wali'], ['Iapetus', 'm', 'saaf'], ['Enceladus', 'm', 'saans wali'],
+  ['Alnilam', 'm', 'pakki'], ['Schedar', 'm', 'barabar'], ['Achird', 'm', 'dostana'], ['Algenib', 'm', 'bhaari'],
+  ['Rasalgethi', 'm', 'jaankaar'], ['Sadachbia', 'm', 'zindadil'], ['Sadaltager', 'm', 'samajhdaar'], ['Zubenelgenubi', 'm', 'casual'],
+];
+export type Engine = 'gemini' | 'chirp';
+export type Pick = { engine: Engine; voice: string; lang: 'hi' | 'en' };
+/** Free part of Chirp 3 HD is 1 million characters a month; stay clearly under it unless CHIRP_MONTHLY_CAP says otherwise. */
+export const CHIRP_MONTHLY_CAP = 900_000;
+export function chirpCap(env: Env): number { const n = Number(env.CHIRP_MONTHLY_CAP); return Number.isFinite(n) && n > 0 ? Math.floor(n) : CHIRP_MONTHLY_CAP; }
+/** A request from the app that names an engine + voice. Anything not in the catalog is ignored (null = the usual voice). */
+export function parsePick(engine: unknown, voice: unknown, lang: unknown, text: string): Pick | null {
+  const e = String(engine ?? ''), v = String(voice ?? '');
+  if ((e !== 'gemini' && e !== 'chirp') || !VOICE_CATALOG.some((x) => x[0] === v)) return null;
+  const l = lang === 'hi' || lang === 'en' ? lang : /[ऀ-ॿ]/.test(text) ? 'hi' : 'en';
+  return { engine: e, voice: v, lang: l };
+}
+const monthKey = () => istDateKey().slice(0, 7);
+export async function chirpUsed(env: Env): Promise<number> {
+  const r = await env.DB.prepare("SELECT COALESCE(SUM(calls),0) AS n FROM ai_usage WHERE provider='tts_chirp' AND day LIKE ?")
+    .bind(monthKey() + '%').first<{ n: number }>();
+  return r?.n ?? 0;
+}
+/** What the app may offer: which engines have a key, and how much of the free Chirp month is left. */
+export async function voiceStatus(env: Env): Promise<{ gemini: boolean; chirp: boolean; chirp_left: number }> {
+  const used = env.GOOGLE_TTS_KEY ? await chirpUsed(env) : 0;
+  return { gemini: !!env.GEMINI_API_KEY, chirp: !!env.GOOGLE_TTS_KEY, chirp_left: Math.max(0, chirpCap(env) - used) };
+}
+
+/** Google Cloud Text-to-Speech, Chirp 3 HD voice (hi-IN / en-IN). Returns 16-bit mono PCM, or null. */
+async function synthChirp(env: Env, clean: string, p: Pick): Promise<{ pcm: string; rate: number } | null> {
+  if (!env.GOOGLE_TTS_KEY) return null;
+  const used = await chirpUsed(env);
+  if (used + clean.length > chirpCap(env)) return null; // free month used up: no charge, the caller falls back
+  const code = p.lang === 'hi' ? 'hi-IN' : 'en-IN';
+  try {
+    const res = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize', {
+      method: 'POST', signal: AbortSignal.timeout(15_000),
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GOOGLE_TTS_KEY },
+      body: JSON.stringify({ input: { text: clean }, voice: { languageCode: code, name: `${code}-Chirp3-HD-${p.voice}` }, audioConfig: { audioEncoding: 'LINEAR16', sampleRateHertz: 24000 } }),
+    });
+    if (!res.ok) { console.error('chirp failed', res.status); return null; }
+    const j: any = await res.json().catch(() => null);
+    if (typeof j?.audioContent !== 'string' || !j.audioContent) return null;
+    const w = stripWav(j.audioContent);
+    await addUsage(env, 'tts_chirp', clean.length); // counted in characters, per month
+    return { pcm: w.pcm, rate: w.rate || 24000 };
+  } catch (e) { console.error('chirp error', String(e).slice(0, 120)); return null; }
 }
 
 /** Text a voice should actually say: no markdown, emojis, tool names or URLs. */
@@ -68,12 +130,14 @@ export function pickAudio(j: any): { data: string; mime: string } | null {
 }
 
 /** Natural neural voice via Gemini TTS. Returns base64 16-bit mono PCM (24 kHz), or null so the phone/browser uses its own voice. */
-export async function synthesize(env: Env, text: string, persona?: unknown): Promise<{ pcm: string; rate: number } | null> {
-  if (!env.GEMINI_API_KEY) return null;
+export async function synthesize(env: Env, text: string, persona?: unknown, pick?: Pick | null): Promise<{ pcm: string; rate: number } | null> {
   const clean = cleanForSpeech(redact(text));
   if (!clean) return null;
+  // v5.9: Boss picked a Chirp 3 HD voice in the app: only that voice, or nothing (the app decides what happens then: Voice lock = silence, else the phone voice)
+  if (pick?.engine === 'chirp') return synthChirp(env, clean, pick);
+  if (!env.GEMINI_API_KEY) return null;
   if ((await getUsage(env, 'tts')) >= ttsCap(env)) return null;
-  const p = parsePersona(persona), voice = voiceFor(env, persona);
+  const p = parsePersona(persona), voice = pick?.engine === 'gemini' ? pick.voice : voiceFor(env, persona);
   // 3.8 TTS reads "text" word for word, so the delivery goes in speech_metadata.style (a style line in the text would be spoken aloud). Language is detected from the text.
   const style = p === 'edith' ? 'clear, crisp and confident' : p === 'jarvis' ? 'calm, polished and reassuring' : 'warm, friendly and natural, relaxed pace';
   const headers = { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY };

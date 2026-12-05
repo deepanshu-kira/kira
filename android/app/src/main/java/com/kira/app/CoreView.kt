@@ -40,10 +40,10 @@ class CoreView(ctx: Context) : View(ctx) {
 
     private class Look(val spin: Float, val amp: Float, val cycles: Float, val a: Int, val b: Int)
     private val looks = mapOf(
-        State.IDLE to Look(0.16f, 0.018f, 1f, 0xFF7B6CFF.toInt(), 0xFF38BDF8.toInt()),
-        State.LISTENING to Look(0.30f, 0.030f, 2f, 0xFF38BDF8.toInt(), 0xFF7B6CFF.toInt()),
-        State.THINKING to Look(0.95f, 0.025f, 4f, 0xFFFBBF24.toInt(), 0xFF7B6CFF.toInt()),
-        State.SPEAKING to Look(0.45f, 0.050f, 3f, 0xFF7B6CFF.toInt(), 0xFF38BDF8.toInt()),
+        State.IDLE to Look(0.16f, 0.018f, 1f, 0xFF22D3EE.toInt(), 0xFF3B82F6.toInt()),
+        State.LISTENING to Look(0.30f, 0.030f, 2f, 0xFF5EF2FF.toInt(), 0xFF22D3EE.toInt()),
+        State.THINKING to Look(0.95f, 0.025f, 4f, 0xFFFBBF24.toInt(), 0xFF22D3EE.toInt()),
+        State.SPEAKING to Look(0.45f, 0.050f, 3f, 0xFF22D3EE.toInt(), 0xFF7DE8FA.toInt()),
     )
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -141,7 +141,7 @@ class CoreView(ctx: Context) : View(ctx) {
         val st = state
         val look = looks.getValue(st)
         val pulse = 1f + look.amp * sin(t * look.cycles * 2.2f) + 0.06f * smooth
-        val R = min(w, h) * 0.30f * pulse
+        val R = min(w, h) * 0.27f * pulse
         val sw = max(1.5f, R / 70f)
         val (haloA, haloB) = halo(st, look)
 
@@ -150,6 +150,8 @@ class CoreView(ctx: Context) : View(ctx) {
         canvas.save(); canvas.translate(cx, cy); canvas.scale(R * 1.75f, R * 1.75f); canvas.drawCircle(0f, 0f, 1f, fill); canvas.restore()
         fill.shader = haloB
         canvas.save(); canvas.translate(cx + R * 0.35f, cy + R * 0.45f); canvas.scale(R * 1.9f, R * 1.9f); canvas.drawCircle(0f, 0f, 1f, fill); canvas.restore()
+
+        drawHudRings(canvas, cx, cy, min(w, h) / 2f, look)
 
         // 2) far half of the two orbit rings (behind the globe)
         val s = 1f + look.spin
@@ -189,6 +191,26 @@ class CoreView(ctx: Context) : View(ctx) {
                 box.set(cx - rr, cy - rr, cx + rr, cy + rr); canvas.drawOval(box, line)
             }
         }
+    }
+
+    /** v5.8.5: flat instrument rings around the globe: a tick scale and two sets of arcs turning against each other. [half] = half the view size. */
+    private fun drawHudRings(c: Canvas, cx: Float, cy: Float, half: Float, look: Look) {
+        val u = half / 100f
+        val turn = (t * (12f + look.spin * 60f)) % 360f
+        line.color = Theme.fade(look.a, 0x66); line.strokeWidth = u * 0.9f
+        for (i in 0 until 72) {
+            val ang = (i / 72f) * TAU
+            val inner = half - u * (if (i % 6 == 0) 9f else 5f)
+            c.drawLine(cx + cos(ang) * inner, cy + sin(ang) * inner, cx + cos(ang) * (half - u * 2f), cy + sin(ang) * (half - u * 2f), line)
+        }
+        val r1 = half - u * 13f
+        box.set(cx - r1, cy - r1, cx + r1, cy + r1)
+        line.color = Theme.fade(look.a, 0xCC); line.strokeWidth = u * 2.2f
+        for (i in 0 until 3) c.drawArc(box, turn + i * 120f, 58f, false, line)
+        val r2 = half - u * 19f
+        box.set(cx - r2, cy - r2, cx + r2, cy + r2)
+        line.color = Theme.fade(look.b, 0x88); line.strokeWidth = u
+        for (i in 0 until 6) c.drawArc(box, -turn * 1.6f + i * 60f, 34f, false, line)
     }
 
     /** One tilted orbit ring (an ellipse rolled by [roll]). Draws only its far half or only its near half, plus the satellite when it is on that half. */

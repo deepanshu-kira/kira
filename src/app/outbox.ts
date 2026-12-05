@@ -15,7 +15,13 @@ export async function claimOutbox(env: Env): Promise<{ id: number; kind: string;
   const now = Date.now();
   await env.DB.prepare("UPDATE outbox SET status='expired', payload=CASE WHEN payload LIKE '%yt_upload%' THEN '{\"action\":\"yt_upload\"}' ELSE payload END WHERE status='queued' AND created_at<=?").bind(now - TTL_MS).run();
   const { results } = await env.DB.prepare("UPDATE outbox SET status='claimed' WHERE status='queued' RETURNING id,kind,payload").all<{ id: number; kind: string; payload: string }>();
-  return results.map((r) => ({ id: r.id, kind: r.kind, payload: JSON.parse(r.payload) }));
+  const out: { id: number; kind: string; payload: unknown }[] = [];
+  for (const r of results) {
+    // rows are already marked 'claimed': one unreadable payload must not throw away the others
+    try { out.push({ id: r.id, kind: r.kind, payload: JSON.parse(r.payload) }); }
+    catch { await env.DB.prepare("UPDATE outbox SET status='failed', note='payload kharab' WHERE id=? AND status='claimed'").bind(r.id).run(); }
+  }
+  return out;
 }
 
 export async function finishOutbox(env: Env, id: number, ok: boolean, note: string): Promise<void> {

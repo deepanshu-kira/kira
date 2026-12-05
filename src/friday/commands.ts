@@ -91,17 +91,25 @@ export async function fridayCommand(env: Env, text: string): Promise<string | nu
 
   if (cmd === '/holiday') {
     const sub = (a[0] ?? '').toLowerCase();
+    if (sub === 'sync') {
+      const { syncHolidays, fmtSync } = await import('./holidaysync.ts');
+      const flags = a.slice(1).map((x) => x.toLowerCase());
+      return fmtSync(await syncHolidays(env, { apply: flags.includes('apply'), force: flags.includes('force') }));
+    }
     if (sub === 'add' || sub === 'del') {
       const day = a[1] ?? '';
       if (!validDay(day)) return `Aise likho: /holiday ${sub} 2026-12-25${sub === 'add' ? ' Christmas' : ''}`;
-      if (sub === 'add') await env.DB.prepare('INSERT OR REPLACE INTO market_holidays(day,name) VALUES(?,?)').bind(day, a.slice(2).join(' ').slice(0, 40)).run();
+      if (sub === 'add') {
+        await env.DB.prepare('INSERT OR REPLACE INTO market_holidays(day,name) VALUES(?,?)').bind(day, a.slice(2).join(' ').slice(0, 40)).run();
+        await setSetting(env, `holiday_src_${day.slice(0, 4)}`, 'manual'); // Boss's own list: the web sync never overwrites it
+      }
       else await env.DB.prepare('DELETE FROM market_holidays WHERE day=?').bind(day).run();
       await audit(env, 'friday_config', 'L3', 'ok', `holiday ${sub} ${day}`);
       return `Holiday ${sub === 'add' ? 'joda' : 'hataya'}: ${day}`;
     }
     const { results } = await env.DB.prepare('SELECT day,name FROM market_holidays WHERE day>=? ORDER BY day LIMIT 20').bind(istParts().day).all<{ day: string; name: string }>();
     return (results.length ? 'Aane wale market holidays:\n' + results.map((r) => `${r.day} ${r.name}`).join('\n') : 'Aage koi holiday saved nahi.') +
-      '\nDHYAN: ye list meri banayi hui hai, NSE ki official list se milao aur nayi tareekhen /holiday add YYYY-MM-DD se jodo. Saved na ho to market-hours rules/briefs us din bhi chalenge.';
+      '\nNayi list internet se laane ke liye bolo "holiday list update karo" (/holiday sync). Saved na ho to market-hours rules/briefs us din bhi chalenge. (tentative) wale din andaaza hain, official list aate hi sudhar jayenge.';
   }
 
   if (cmd === '/reminders') {

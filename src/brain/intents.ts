@@ -81,6 +81,9 @@ export function quickIntent(raw: string): Intent | null {
 
 function readShortcut(t: string): Intent | null {
   const s = t.toLowerCase();
+  // v5.10: "holiday list update karo / internet se laao / tentative laga do": KIRA fetches NSE's list herself (holiday_sync), no typing of /holiday sync
+  if (/\bholidays?\b|छुट्टी/i.test(t) && /\b(update|sync|refresh|fetch|laao|lao|laa do|laga|lagao|dhoondh\w*|dhundh\w*|download|check kar\w*|nikalo|mangao)\b|अपडेट/i.test(s) && !/\b(add|del|delete|hata\w*)\b/i.test(s))
+    return { kind: 'tool', name: 'holiday_sync', args: { ...(/\b(tentative|andaaz\w*|andaz\w*)\b/i.test(s) ? { apply: 1 } : {}), ...(/\bforce\b/i.test(s) ? { force: 1 } : {}) } };
   const demo = /\b(demo|paper)\b/.test(s);
   if (/(\bportfolio\b|\bpositions?\b|पोर्टफोलियो|पोज़ीशन|पोजीशन)/i.test(t) && !SET_WORDS.test(s)) return { kind: 'cmd', text: demo ? '/portfolio demo' : '/portfolio' };
   if (/(aaj|आज).*(pnl|p&l|profit|loss|trades?|कमाई|मुनाफा|नुकसान)|today'?s (pnl|trades?|profit)/i.test(t)) return { kind: 'cmd', text: '/today' };

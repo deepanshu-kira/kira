@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
 import { getUsage } from '../db.ts';
+import { ytSearchUsed, ytUnitsUsed, ytUploadUsed, searchCap, uploadCap } from '../google/ytquota.ts';
 import { isConnected, writeEnabled } from '../google/client.ts';
 import { istParts } from '../friday/schedule.ts';
 import { LIVE_DAILY_CAP } from './live.ts';
@@ -17,9 +18,12 @@ export async function healthReport(env: Env, now = Date.now()): Promise<{ lines:
   lines.push(`Google: ${g ? ((await writeEnabled(env)) ? 'connected (padhna + likhna)' : 'connected (sirf padhna)') : 'NAHI jura'}`);
   if (!g) problems.push('Google connect nahi hai. KIRA app > Settings > Google jodo');
 
-  const [gem, groq, live, yt] = await Promise.all(['gemini', 'groq', 'live_tokens', 'yt_units'].map((p) => getUsage(env, p)));
+  const [gem, groq, live] = await Promise.all(['gemini', 'groq', 'live_tokens'].map((p) => getUsage(env, p)));
+  const [yt, ytSearch, ytUpload] = await Promise.all([ytUnitsUsed(env), ytSearchUsed(env), ytUploadUsed(env)]);
   const gcap = Number(env.AI_DAILY_CAP) || 800, qcap = Number(env.GROQ_DAILY_CAP) || 1000;
-  lines.push(`Aaj: Gemini ${gem}/${gcap} | Groq ${groq}/${qcap} | Live ${live}/${LIVE_DAILY_CAP} | YouTube quota ${yt}/${YT_QUOTA}`);
+  lines.push(`Aaj: Gemini ${gem}/${gcap} | Groq ${groq}/${qcap} | Live ${live}/${LIVE_DAILY_CAP} | YouTube quota ${yt}/${YT_QUOTA} (search ${ytSearch}/${searchCap(env)}, upload ${ytUpload}/${uploadCap(env)})`);
+  if (ytSearch >= searchCap(env) * 0.8) problems.push(`YouTube search limit ${Math.round((ytSearch / searchCap(env)) * 100)}% khatam.`);
+  if (ytUpload >= uploadCap(env) * 0.8) problems.push(`YouTube upload limit ${Math.round((ytUpload / uploadCap(env)) * 100)}% khatam.`);
   if (gem >= gcap * 0.8) problems.push(`Gemini ki aaj ki limit ${Math.round((gem / gcap) * 100)}% khatam.`);
   if (groq >= qcap * 0.8) problems.push(`Groq ki aaj ki limit ${Math.round((groq / qcap) * 100)}% khatam.`);
   if (yt >= YT_QUOTA * 0.8) problems.push(`YouTube quota ${Math.round((yt / YT_QUOTA) * 100)}% khatam.`);

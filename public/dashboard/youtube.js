@@ -49,11 +49,11 @@ async function youtubeTab(v) {
   days.value = String(ytState.days);
   days.addEventListener('change', () => { ytState.days = Number(days.value); openTab('YouTube', true); });
   v.append(card('video', ch ? ch.title : 'YouTube channel', [
-    ch ? el('div', { class: 'row' }, el('span', { class: 'pill' }, `Subscribers ${ch.subs}`), el('span', { class: 'pill' }, `Views ${ch.views}`), el('span', { class: 'pill' }, `Videos ${ch.videos}`))
+    ch ? el('div', { class: 'row' }, el('span', { class: 'pill', title: 'YouTube API 3 digit tak gol karta hai; exact number Studio mein' }, `Subscribers ${ytSubs(ch.subs)}`), el('span', { class: 'pill' }, `Views ${ch.views}`), el('span', { class: 'pill' }, `Videos ${ch.videos}`))
       : el('p', { class: 'dim' }, d.channel_error || 'Channel nahi mila. Settings mein Google jodo (write permission ke saath).'),
     field('Analytics', days),
     el('div', { class: 'pre' }, d.analytics || d.analytics_error || 'Analytics abhi nahi mila.'),
-    d.units != null ? el('div', {}, el('div', { class: 'row' }, el('span', { class: 'dim' }, 'Aaj ka YouTube quota'), el('span', { class: 'grow' }), el('b', { class: 'dim' }, `${d.units}/${d.units_cap || 10000}`)), progress(Math.round((d.units / (d.units_cap || 10000)) * 100), d.units >= 8000 ? 'bad' : d.units >= 6000 ? 'warn' : '')) : null,
+    d.units != null ? ytQuotaBox(d) : null,
     el('div', { class: 'row' },
       btn('Taaza karo', () => { ytState.fresh = true; openTab('YouTube', true); }, 'sm', 'refresh'),
       d.at ? el('span', { class: 'dim' }, 'Data ' + ytAgo(d.at)) : null),
@@ -162,14 +162,30 @@ function ytDraftView(r, videos, picked) {
     el('div', { class: 'faint' }, 'Thumbnail ideas, Shorts cut points aur sudhaar:'), el('div', { class: 'pre' }, r.text || ''));
 }
 
+// v5.11: YouTube's quota day ends at midnight Pacific time; search and upload have their own 100-a-day limits.
+function ytQuotaBar(label, used, cap) {
+  const pct = cap ? Math.round((used / cap) * 100) : 0;
+  return el('div', {}, el('div', { class: 'row' }, el('span', { class: 'dim' }, label), el('span', { class: 'grow' }), el('b', { class: 'dim' }, `${used}/${cap}`)), progress(pct, pct >= 80 ? 'bad' : pct >= 60 ? 'warn' : ''));
+}
+function ytQuotaBox(d) {
+  const q = d.quota || {};
+  return el('div', { class: 'stack' },
+    ytQuotaBar('Aaj ka YouTube quota (units)', d.units, d.units_cap || 10000),
+    q.mode === 'granular' ? ytQuotaBar('Search (rivals/trends)', q.search || 0, q.search_cap || 100) : null,
+    q.mode === 'granular' ? ytQuotaBar('Uploads', q.upload || 0, q.upload_cap || 100) : null,
+    q.reset_ist ? el('div', { class: 'dim' }, `Quota ${q.reset_ist} IST par reset hota hai (Pacific time ki raat 12 baje).`) : null);
+}
+/** The API rounds subscribers to 3 significant figures (also for the owner): show it as approximate. */
+function ytSubs(v) { const n = Number(v); if (!Number.isFinite(n)) return String(v); return n >= 1000 ? '~' + n.toLocaleString('en-IN') : String(n); }
+
 // ---------------------------------------------------------------- upload from this device (also used to upload an old video again)
-/** Any picture as a 1280x720 JPEG under 2 MB (centre crop), base64. */
+/** Any picture as a 1280x720 JPEG under 10 MB (centre crop), base64. YouTube allows 50 MB since Sep 2026; KIRA's server takes 10 MB. */
 async function ytThumbData(file) {
   const img = await createImageBitmap(file);
   const c = el('canvas', { width: 1280, height: 720 });
   ytCover(c.getContext('2d'), img, 1280, 720);
-  for (const q of [0.92, 0.8, 0.65, 0.5]) { const data = c.toDataURL('image/jpeg', q).split(',')[1]; if (data.length * 0.75 <= 2000000) return data; }
-  throw new Error('Thumbnail 2 MB se badi hai.');
+  for (const q of [0.92, 0.8, 0.65, 0.5]) { const data = c.toDataURL('image/jpeg', q).split(',')[1]; if (data.length * 0.75 <= 10000000) return data; }
+  throw new Error('Thumbnail 10 MB se badi hai.');
 }
 
 /** Sends the file to the YouTube session the server opened. No token is in the browser: the one-time URL is the permission for this one upload. */
@@ -199,6 +215,7 @@ function ytUploadSheet(o) {
   const when = ytSelect([['private', 'Private'], ['unlisted', 'Unlisted'], ['public', 'Public abhi'], ['schedule', 'Schedule (tay samay par public)']], 'Kab dikhe');
   const at = el('input', { type: 'datetime-local', 'aria-label': 'Upload schedule samay' });
   const kids = ytSelect([['no', 'Nahi'], ['yes', 'Haan']], 'Bachchon ke liye');
+  const synth = ytSelect([['no', 'Nahi'], ['yes', 'Haan (realistic AI/badla hua content)']], 'AI content disclosure');
   const status = el('div', { class: 'note', role: 'status' });
   const result = el('div', { class: 'stack' });
   let done = false;
@@ -210,12 +227,12 @@ function ytUploadSheet(o) {
     const scheduled = when.value === 'schedule';
     if (scheduled && !at.value) throw new Error('Schedule ki tareekh aur samay chuno.');
     const picture = thumb.files[0] ? await ytThumbData(thumb.files[0]) : '';
-    const plan = scheduled ? `Schedule: ${at.value.replace('T', ' ')} IST` : `Privacy: ${when.value.toUpperCase()}`;
+    const plan = (scheduled ? `Schedule: ${at.value.replace('T', ' ')} IST` : `Privacy: ${when.value.toUpperCase()}`) + (synth.value === 'yes' ? '\nAI-content label: HAAN' : '');
     const warn = 'Dhyan: agar aapka Google API project audit pass nahi hai to ye video private mein LOCK ho jayegi aur baad mein public nahi hogi.';
     if (!(await confirmDialog('YouTube par upload karun?', `${title.value}\n${plan}\n\n${warn}`, 'Haan, upload', false))) return;
     const mime = (video.type || 'video/mp4').split(';')[0];
     const start = await ytPost('/yt/upload-start', { confirm: true, title: title.value, description: desc.value, tags: tags.value, kind: kind.value, category_id: o.categoryId || undefined,
-      privacy: scheduled ? 'private' : when.value, publish_at: scheduled ? at.value + ':00+05:30' : undefined, made_for_kids: kids.value === 'yes', size: video.size, mime });
+      privacy: scheduled ? 'private' : when.value, publish_at: scheduled ? at.value + ':00+05:30' : undefined, made_for_kids: kids.value === 'yes', synthetic: synth.value === 'yes', size: video.size, mime });
     const up = await ytPut(start.url, video, mime, (p) => { status.textContent = `Upload ${p}%. Ye screen khuli rakho.`; });
     done = true;
     status.textContent = `Upload ho gaya. Video id ${up.id}. Abhi status: ${(up.status && up.status.privacyStatus) || '?'}. YouTube Studio mein ek baar check karo.`;
@@ -233,7 +250,10 @@ function ytUploadSheet(o) {
     o.oldId ? el('p', { class: 'dim' }, 'YouTube se purani file KIRA nikaal nahi sakti: wahi video apne phone/computer se chuno. Ye nayi video banegi; purane views aur comments saath nahi aate.') : null,
     o.file ? el('p', { class: 'dim' }, 'Video file: pehle wali hi jayegi.') : field('Video file', file),
     field('Title', title), field('Description', desc), field('Tags', tags), field('Type', kind), field('Thumbnail (optional)', thumb),
-    field('Kab dikhe', when), field('Schedule samay (IST, sirf schedule ke liye)', at), field('Bachchon ke liye bani hai?', kids), go, status, result));
+    field('Kab dikhe', when), field('Schedule samay (IST, sirf schedule ke liye)', at), field('Bachchon ke liye bani hai?', kids),
+    field('Realistic AI se bana/badla content hai? (asli insaan, jagah ya ghatna jo sach nahi)', synth),
+    el('p', { class: 'dim' }, 'Sirf AI voice-over, slides, cartoon ya saaf fiction ke liye "Nahi" theek hai. Realistic fake/badla hua content chhupana YouTube niyam ke khilaf hai.'),
+    go, status, result));
 }
 
 // ---------------------------------------------------------------- 2) videos already on the channel
@@ -260,6 +280,8 @@ function ytManage(x, videos, playlists) {
   privacy.value = x.privacy;
   const at = el('input', { type: 'datetime-local', 'aria-label': 'Schedule samay (IST)' });
   const list = ytSelect([['', 'Playlist chuno'], ...playlists.map((p) => [p.id, p.title])], 'Playlist');
+  const synth = ytSelect([['no', 'Nahi'], ['yes', 'Haan']], 'AI content disclosure');
+  if (x.synthetic === true) synth.value = 'yes';
   const result = el('div', { class: 'stack' });
   openSheet(x.title, el('div', { class: 'stack' },
     el('div', { class: 'row' }, seo, comments, ytButton('Khud edit karo', async () => out.replaceChildren(await ytEditForm(x.id)), '', 'edit')),
@@ -269,6 +291,7 @@ function ytManage(x, videos, playlists) {
       ytUploadSheet({ title: r.title, description: r.description, tags: r.tags.join(', '), short: x.short, oldId: x.id });
     }, '', 'repeat'),
     field('Privacy', privacy), ytButton('Privacy badlo', () => ytAct(result, 'youtube_set_privacy', { video_id: x.id, privacy: privacy.value })),
+    field(`AI content label (abhi: ${x.synthetic == null ? 'set nahi' : x.synthetic ? 'haan' : 'nahi'})`, synth), ytButton('AI label badlo', () => ytAct(result, 'youtube_set_synthetic', { video_id: x.id, synthetic: synth.value }), '', 'sparkles'),
     field('Schedule (IST)', at), ytButton('Schedule karo', () => { if (!at.value) throw new Error('Tareekh aur samay chuno.'); return ytAct(result, 'youtube_schedule', { video_id: x.id, publish_at: at.value + ':00+05:30' }); }, '', 'calendar'),
     field('Playlist', list), ytButton('Playlist mein jodo', () => { if (!list.value) throw new Error('Playlist chuno.'); return ytAct(result, 'youtube_playlist_add', { playlist_id: list.value, video_id: x.id }); }, '', 'plus'),
     ytButton('Playlist se hatao', () => { if (!list.value) throw new Error('Playlist chuno.'); return ytAct(result, 'youtube_playlist_remove', { playlist_id: list.value, video_id: x.id }); }, '', 'x'),
@@ -634,7 +657,7 @@ function ytThumbCard(videos) {
   const aiBtn = ytButton('AI se 3 background banao', () => aiMake(), 'pri', 'sparkles');
   ytThumbApi = { seed: (p, t, go) => { if (p) idea.value = p; if (t) { text.value = t; paint(); } if (go) setTimeout(() => aiBtn.click(), 400); } };
 
-  const jpeg = () => { for (const q of [0.92, 0.8, 0.65, 0.5]) { const data = canvas.toDataURL('image/jpeg', q).split(',')[1]; if (data.length * 0.75 <= 2000000) return data; } throw new Error('Thumbnail 2 MB se badi hai.'); };
+  const jpeg = () => { for (const q of [0.92, 0.8, 0.65, 0.5]) { const data = canvas.toDataURL('image/jpeg', q).split(',')[1]; if (data.length * 0.75 <= 10000000) return data; } throw new Error('Thumbnail 10 MB se badi hai.'); };
   const put = ytButton('Video par lagao', async () => {
     if (!target.value) throw new Error('Video chuno.');
     if (!(await confirmDialog('Ye thumbnail video par lagaun?', target.options[target.selectedIndex].text, 'Haan, lagao', false))) return;

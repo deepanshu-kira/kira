@@ -40,7 +40,7 @@ export const SHARED_SKILLS = ['skill_capabilities', 'skill_calculator', 'skill_u
 export const AGENT_SKILLS: Record<string, string[]> = {
   stock: ['skill_percent', 'skill_position_size', 'skill_profit_loss', 'skill_avg_price', 'skill_compound', 'skill_sip', 'skill_cagr', 'skill_target_levels', 'skill_currency', 'skill_crypto'],
   tube: ['skill_text_stats', 'skill_pick_one', 'skill_translate', 'skill_yt_tags', 'skill_yt_hashtags', 'skill_yt_check', 'skill_yt_chapters', 'skill_yt_caption_draft', 'skill_yt_best_time'],
-  scout: ['skill_wiki', 'skill_weather', 'skill_currency'],
+  scout: ['skill_wiki', 'skill_weather', 'skill_currency', 'skill_define', 'skill_pincode', 'skill_ifsc'],
   phone: ['skill_timestamp'],
   life: ['skill_decision_matrix', 'skill_focus_plan', 'skill_bmi', 'skill_calories', 'skill_water', 'skill_percent', 'skill_number_words', 'skill_pick_one'],
 };

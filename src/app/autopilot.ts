@@ -11,7 +11,7 @@ export const AUTO_OK = new Set(['mail_send', 'mail_send_reply', 'phone_sms_send'
   'youtube_update', 'youtube_apply_seo', 'youtube_playlist_create', 'youtube_playlist_add', 'youtube_comment_post', 'youtube_reply_batch', 'youtube_comment_moderate']);
 
 /** Tools whose output is text written by other people or sites. After one of them runs, the rest of that turn needs a real Approve. */
-export const UNTRUSTED_SOURCES = new Set(['mail_unread', 'mail_read', 'mail_find_contact', 'youtube_comments', 'news_search', 'read_url', 'doc_search', 'skill_wiki', 'team_ask',
+export const UNTRUSTED_SOURCES = new Set(['mail_unread', 'mail_read', 'mail_find_contact', 'youtube_comments', 'news_search', 'read_url', 'web_ask', 'web_learn', 'doc_search', 'skill_wiki', 'team_ask',
   'youtube_video_comments', 'studio_reply_drafts', 'studio_mood', 'youtube_rivals', 'youtube_keywords', 'studio_keyword_plan', 'youtube_analyze_video', 'studio_idea_lab', 'studio_idea_brief']);
 
 const TAINT_MS = 10 * 60_000;

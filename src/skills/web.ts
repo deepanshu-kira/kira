@@ -85,4 +85,51 @@ export const translate: Tool = {
   },
 };
 
-export const webTools: Tool[] = [weather, currency, crypto_, wiki, translate];
+export const define: Tool = {
+  name: 'skill_define', level: 'L0',
+  description: 'English dictionary: meaning, part of speech and an example of one English word. Live data.',
+  schema: { word: { type: 'string', required: true, maxLen: 40 } },
+  run: async (_e, a) => {
+    const w = String(a.word).trim().toLowerCase();
+    if (!/^[a-z][a-z' -]{0,38}$/.test(w)) return 'Ek English shabd do (jaise "resilient").';
+    try {
+      const j = await getJson(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`);
+      const m = j?.[0]?.meanings?.slice(0, 2) ?? [];
+      if (!m.length) return `'${w}' ka meaning nahi mila.`;
+      return m.map((x: any) => { const d = x.definitions?.[0]; return `${w} (${x.partOfSpeech}): ${d?.definition}${d?.example ? ` Jaise: "${d.example}"` : ''}`; }).join('\n').slice(0, 700);
+    } catch { return `'${w}' ka meaning abhi nahi mil paya.`; }
+  },
+};
+
+export const pincode: Tool = {
+  name: 'skill_pincode', level: 'L0',
+  description: 'India PIN code lookup: give a 6-digit pin to get the post offices, district and state; or give a place name to find its PIN codes. Live data.',
+  schema: { query: { type: 'string', required: true, maxLen: 40 } },
+  run: async (_e, a) => {
+    const q = String(a.query).trim();
+    if (!/^[\p{L}0-9 .-]{2,40}$/u.test(q)) return 'Seedha 6 ankon ka PIN ya jagah ka naam do.';
+    try {
+      const j = (await getJson(`https://api.postalpincode.in/${/^\d{6}$/.test(q) ? 'pincode' : 'postoffice'}/${encodeURIComponent(q)}`))?.[0];
+      const po: any[] = j?.PostOffice ?? [];
+      if (j?.Status !== 'Success' || !po.length) return `'${q}' ke liye PIN ki jaankari nahi mili.`;
+      return po.slice(0, 6).map((p) => `${p.Pincode} ${p.Name}, ${p.District}, ${p.State}`).join('\n');
+    } catch { return fail('PIN code'); }
+  },
+};
+
+export const ifsc: Tool = {
+  name: 'skill_ifsc', level: 'L0',
+  description: 'Look up a bank branch from its 11-character IFSC code (bank, branch, address, city). Information only.',
+  schema: { code: { type: 'string', required: true, maxLen: 11 } },
+  run: async (_e, a) => {
+    const c = String(a.code).trim().toUpperCase();
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(c)) return 'IFSC 11 akshar ka hota hai (4 akshar, 0, phir 6), jaise SBIN0001234.';
+    try {
+      const j = await getJson(`https://ifsc.razorpay.com/${c}`);
+      if (!j?.BANK) return `${c} nahi mila.`;
+      return `${j.BANK}, ${j.BRANCH}, ${j.CITY}, ${j.STATE}. Pata: ${String(j.ADDRESS ?? '').slice(0, 160)}`;
+    } catch { return `${c} nahi mila ya service abhi band hai.`; }
+  },
+};
+
+export const webTools: Tool[] = [weather, currency, crypto_, wiki, translate, define, pincode, ifsc];

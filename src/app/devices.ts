@@ -9,8 +9,18 @@ export async function sha256Hex(s: string): Promise<string> {
 const randomHex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** An 8-character pairing code (made in the app's Settings, or by Telegram /pair), valid 10 minutes, usable once. Only its hash is stored. */
+/** v5.8.3: no 0/O/1/I/L in a code, so nobody mistypes it from the Telegram message. */
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function makeCode(len = 8): string {
+  let out = '';
+  while (out.length < len) for (const b of crypto.getRandomValues(new Uint8Array(len * 2))) if (b < 248 && out.length < len) out += CODE_CHARS[b % CODE_CHARS.length]; // 248 = 31 * 8: every character equally likely
+  return out;
+}
+
 export async function createPairCode(env: Env): Promise<string> {
-  const code = randomId(8).toUpperCase();
+  const code = makeCode(8);
+  // v5.8.3: asking for a NEW code is something only Boss can do (Telegram or a paired phone), so it also lifts a pairing lock left by earlier wrong tries.
+  await setSetting(env, 'pair_lock', '0'); await setSetting(env, 'pair_fails', '0');
   await env.DB.prepare('DELETE FROM pair_codes WHERE expires_at < ?').bind(Date.now()).run();
   await env.DB.prepare('INSERT INTO pair_codes(code_hash,expires_at) VALUES(?,?)').bind(await sha256Hex(code), Date.now() + 10 * 60_000).run();
   return code;
@@ -18,13 +28,18 @@ export async function createPairCode(env: Env): Promise<string> {
 
 const MAX_FAILS = 5, LOCK_MS = 10 * 60_000;
 
+/** Milliseconds left of a pairing lock (5 wrong codes), 0 when pairing is open. */
+export async function pairLockLeftMs(env: Env): Promise<number> {
+  return Math.max(0, Number((await getSetting(env, 'pair_lock')) ?? 0) - Date.now());
+}
+
 /** Returns a new device token (shown once, only its hash is kept) or null. 5 wrong codes lock pairing for 10 minutes. */
 export async function redeemPairCode(env: Env, code: string, name: string): Promise<string | null> {
   if (Number((await getSetting(env, 'pair_lock')) ?? 0) > Date.now()) return null;
   // v5.0: an owner-set SETUP_KEY (12+ characters, a Worker secret) also pairs a device, so the first phone does not need Telegram. Same 5-wrong-tries lock.
   const viaKey = !!env.SETUP_KEY && env.SETUP_KEY.length >= 12 && await safeEqual(code.trim(), env.SETUP_KEY);
   const claim = viaKey ? { meta: { changes: 1 } }
-    : await env.DB.prepare('DELETE FROM pair_codes WHERE code_hash=? AND expires_at>?').bind(await sha256Hex(code.trim().toUpperCase()), Date.now()).run();
+    : await env.DB.prepare('DELETE FROM pair_codes WHERE code_hash=? AND expires_at>?').bind(await sha256Hex(code.replace(/[\s-]/g, '').toUpperCase()), Date.now()).run(); // spaces and dashes typed by mistake are ignored
   if ((claim.meta.changes ?? 0) !== 1) {
     const lastFail = Number((await getSetting(env, 'pair_fail_at')) ?? 0);
     const fails = (Date.now() - lastFail > LOCK_MS ? 0 : Number((await getSetting(env, 'pair_fails')) ?? 0)) + 1;

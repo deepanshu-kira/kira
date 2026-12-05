@@ -259,3 +259,6 @@ CREATE TABLE IF NOT EXISTS result_chunks (result_id INTEGER NOT NULL, idx INTEGE
 -- v5.7 YouTube thumbnail memory (which thumbnail was put on which video, and the CTR Boss read in YouTube Studio).
 CREATE TABLE IF NOT EXISTS yt_thumbs (id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', ctr REAL, impressions INTEGER, set_at INTEGER NOT NULL, measured_at INTEGER);
 CREATE INDEX IF NOT EXISTS idx_yt_thumbs_video ON yt_thumbs(video_id);
+
+-- v5.10: short-lived copy of web answers (6 h) so the same question does not cost another search + AI call. Trimmed by housekeeping.
+CREATE TABLE IF NOT EXISTS web_cache (q TEXT PRIMARY KEY, answer TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]', ts INTEGER NOT NULL);

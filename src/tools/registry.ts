@@ -16,6 +16,7 @@ import { isSymbol } from '../stockky/guard.ts';
 import { phoneTools } from './phone.ts';
 import { writeTools } from './write.ts';
 import { scoutTools } from './scout.ts';
+import { webBrainTools } from './web.ts';
 import { studioTools } from './studio.ts';
 import { ytProTools } from './ytpro.ts';
 import { ytLabTools } from './ytlab.ts';
@@ -216,6 +217,7 @@ const tools: Tool[] = [
   ...phoneTools,
   ...writeTools,
   ...scoutTools,
+  ...webBrainTools,
   ...studioTools,
   ...ytProTools,
   ...ytLabTools,

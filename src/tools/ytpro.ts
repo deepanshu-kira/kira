@@ -2,16 +2,17 @@ import type { Tool } from './registry.ts';
 import { ToolRefusal } from './errors.ts';
 import { AIUnavailable, generate } from '../ai/provider.ts';
 import { redact } from '../security/filter.ts';
-import { cleanMeta, updateVideo, videoSnippet } from '../google/youtube.ts';
+import { cleanMeta, subsText, updateVideo, videoSnippet } from '../google/youtube.ts';
 import {
   analyticsQuery, analyticsReport, channelInfo, compact, createPlaylist, deleteComment, deleteVideo, describeVideo, fmtDur, isVideoId, listCaptions, myPlaylists, myUploads,
-  playlistAdd, playlistRemove, postComment, searchRivals, setModeration, setVideoStatus, spend, suggestKeywords, uploadCaption, updateChannelBranding, videoComments, videoIdFrom, videoInfos,
+  playlistAdd, playlistRemove, postComment, searchRivals, setModeration, setSyntheticMedia, setVideoStatus, spend, suggestKeywords, uploadCaption, updateChannelBranding, videoComments, videoIdFrom, videoInfos,
 } from '../google/ytx.ts';
 import { analyzeYoutube, chapterBlock, draftKey, formatAnalysis, loadAnalysis, seoRewrite, type Analysis } from '../ai/ytvideo.ts';
 import { scriptToSrt } from '../skills/youtube.ts';
+import { synthOf } from './write.ts';
 import { gpost } from '../google/client.ts';
 import { bestPostingTimes, formatBestTime, formatThumbs, formatTriage, listThumbs, replyCandidates, setThumbCtr } from '../google/ytinsight.ts';
-import { addUsage } from '../db.ts';
+import { ytAddUnits } from '../google/ytquota.ts';
 
 // v5.2 YouTube Pro. Reads and AI drafts run at once. Everything that changes the channel is L2: Boss sees the exact change first (or, with his own Autopilot switch ON,
 // the reversible ones run at once). Deleting, making a video public, schedule and captions always wait for Approve.
@@ -48,7 +49,7 @@ export const ytProTools: Tool[] = [
     run: async (env) => {
       const c = await channelInfo(env);
       if (!c) return 'Is Google account par YouTube channel nahi mila.';
-      return `${c.title}${c.customUrl ? ` (${c.customUrl})` : ''} | bana ${c.created} | desh ${c.country || '?'}\nSubscribers ${c.subs} | views ${compact(c.views)} | videos ${c.videos}\nChannel description:\n${c.description || '(khali)'}\nChannel keywords: ${c.keywords || '(koi nahi)'}`;
+      return `${c.title}${c.customUrl ? ` (${c.customUrl})` : ''} | bana ${c.created} | desh ${c.country || '?'}\nSubscribers ${subsText(c.subs, c.subs === 'hidden')}${c.subs !== 'hidden' && Number(c.subs) >= 1000 ? ' (YouTube API 3 digit tak gol karta hai, exact Studio mein)' : ''} | views ${compact(c.views)} | videos ${c.videos}\nChannel description:\n${c.description || '(khali)'}\nChannel keywords: ${c.keywords || '(koi nahi)'}`;
     },
   },
   {
@@ -67,7 +68,7 @@ export const ytProTools: Tool[] = [
     schema: { video_id: { type: 'string', required: true, maxLen: 200 }, order: { type: 'string', maxLen: 10 }, count: { type: 'number' } },
     run: async (env, a) => {
       const c = await videoComments(env, vid(a), Number(a.count) || 20, String(a.order ?? '').toLowerCase() === 'relevance' ? 'relevance' : 'time');
-      return c.length ? c.map((x) => `${x.id} | ${x.author} (${x.likes} like, ${x.replies} reply, ${x.at}): ${x.text}`).join('\n') : 'Is video par comment nahi mile (ya comments band hain).';
+      return c.length ? c.map((x) => `${x.id} | ${x.author} (${x.likes} like, ${x.replies} reply, ${x.at}): ${x.text}${x.image ? ' [photo/GIF laga hai]' : ''}`).join('\n') : 'Is video par comment nahi mile (ya comments band hain).';
     },
   },
   {
@@ -84,7 +85,7 @@ export const ytProTools: Tool[] = [
     run: async (_e, a) => { const k = await suggestKeywords(String(a.topic), String(a.lang ?? 'hi')); return k.length ? 'YouTube par log ye search karte hain (data):\n' + k.map((x) => `- ${x}`).join('\n') : 'Is topic par suggestions nahi mile, thoda alag likh kar dekho.'; },
   },
   {
-    name: 'youtube_rivals', level: 'L0', description: 'Top public videos for a search phrase with their views, length and TAGS, to learn what ranks. Costs 101 quota units (about 90 a day), so use only when asked.',
+    name: 'youtube_rivals', level: 'L0', description: 'Top public videos for a search phrase with their views, length and TAGS, to learn what ranks. Uses 1 of the 100 daily YouTube search calls, so use only when asked.',
     schema: { query: { type: 'string', required: true, maxLen: 100 }, count: { type: 'number' } },
     run: async (env, a) => {
       const r = await searchRivals(env, String(a.query), Math.min(8, Number(a.count) || 5));
@@ -233,6 +234,13 @@ export const ytProTools: Tool[] = [
     run: async (env, a) => { const p = String(a.privacy).toLowerCase(); if (!PRIVACY.includes(p)) throw new ToolRefusal('Privacy galat hai.'); await setVideoStatus(env, vid(a), p); return `Video ab ${p} hai.`; },
   },
   {
+    name: 'youtube_set_synthetic', level: 'L2',
+    description: "Turn YouTube's \"altered or synthetic content\" disclosure on or off for a video (synthetic=yes|no). Use yes only when the video really has realistic AI-made or AI-changed people, places or events (a real person made to say something they did not, altered real footage, a realistic scene that did not happen). Plain AI voice-over, slides, animation or obvious fiction do not need it. Privacy and schedule stay as they are.",
+    schema: { video_id: { type: 'string', required: true, maxLen: 200 }, synthetic: { type: 'string', required: true, maxLen: 5 } },
+    preview: async (_e, a) => { const f = synthOf(a); if (f === undefined) throw new ToolRefusal("synthetic 'yes' ya 'no' hona chahiye."); return `Video ${vid(a)}: \"AI/badla hua realistic content\" disclosure ${f ? 'LAGANA (viewers ko video par label dikhega)' : 'HATANA'}`; },
+    run: async (env, a) => { const f = synthOf(a); if (f === undefined) throw new ToolRefusal("synthetic 'yes' ya 'no' hona chahiye."); await setSyntheticMedia(env, vid(a), f); return f ? 'AI-content disclosure laga diya.' : 'AI-content disclosure hata diya.'; },
+  },
+  {
     name: 'youtube_schedule', level: 'L2', description: 'Schedule a video to go public at a time (publish_at = ISO-8601 with +05:30, must be in the future). The video becomes private until then.',
     schema: { video_id: { type: 'string', required: true, maxLen: 200 }, publish_at: { type: 'string', required: true, maxLen: 40 } },
     preview: async (_e, a) => { const t = Date.parse(String(a.publish_at)); if (!Number.isFinite(t) || t < Date.now() + 5 * 60_000) throw new ToolRefusal('Samay agle kam se kam 5 minute baad ka chahiye (format 2026-12-10T18:00:00+05:30).'); return `Video ${vid(a)} public hogi: ${new Date(t + 19_800_000).toISOString().replace('T', ' ').slice(0, 16)} IST (tab tak private)`; },
@@ -271,7 +279,7 @@ export const ytProTools: Tool[] = [
       const r = parseReplies(String(a.replies));
       await spend(env, r.length * 50);
       let ok = 0;
-      for (const x of r) { try { await gpost(env, `${YT}/comments?part=snippet`, { snippet: { parentId: x.id, textOriginal: x.text } }); await addUsage(env, 'yt_units', 50); ok++; } catch (e) { if (ok === 0) throw e; } }
+      for (const x of r) { try { await gpost(env, `${YT}/comments?part=snippet`, { snippet: { parentId: x.id, textOriginal: x.text } }); await ytAddUnits(env, 50); ok++; } catch (e) { if (ok === 0) throw e; } }
       return `${ok}/${r.length} reply post ho gaye.`;
     },
   },

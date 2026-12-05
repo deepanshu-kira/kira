@@ -86,7 +86,7 @@ test('prompt: each specialist gets only the rules for tools it really has', () =
   assert.match(agentRules('phone'), /phone_open_app/); assert.match(agentRules('tube'), /youtube_upload/);
   assert.doesNotMatch(agentRules('mail'), /youtube_upload|phone_open_app/);
   const g = buildSystem([], false, 'general', null, true, '', '', null, false), s = buildSystem([], false, 'scout', null, true, '', '', null, false);
-  assert.ok(g.length < 25_000, `general prompt ${g.length}`); assert.ok(s.length < 9_000, `scout prompt ${s.length}`);
+  assert.ok(g.length < 25_000, `general prompt ${g.length}`); assert.ok(s.length < 9_500, `scout prompt ${s.length}`); // v5.10: 9_000 -> 9_500 (web_ask line + rule are now in every specialist)
   assert.match(g, /skill_capabilities/); assert.match(g, /OUTPUT: reply ONLY with a JSON object/);
 });
 

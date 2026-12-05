@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import type { Env } from '../types.ts';
-import { addUsage, audit, getUsage, isStopped } from '../db.ts';
+import { audit, isStopped } from '../db.ts';
+import { ytAddUnits, ytQuotaStatus } from '../google/ytquota.ts';
 import { AIUnavailable } from '../ai/provider.ts';
 import { saveAnswer } from './results.ts';
 import { classifyComment, recordThumb } from '../google/ytinsight.ts';
@@ -22,7 +23,7 @@ const json = async (c: any): Promise<any> => (await c.req.json().catch(() => nul
 
 /** Tools the dashboard may ask for. Each one is still validated by its own schema and still needs approval (all are L2). */
 export const YT_ACT_TOOLS = new Set([
-  'youtube_apply_seo', 'youtube_update', 'youtube_set_privacy', 'youtube_schedule', 'youtube_playlist_create', 'youtube_playlist_add', 'youtube_playlist_remove', 'youtube_comment_post',
+  'youtube_apply_seo', 'youtube_update', 'youtube_set_privacy', 'youtube_set_synthetic', 'youtube_schedule', 'youtube_playlist_create', 'youtube_playlist_add', 'youtube_playlist_remove', 'youtube_comment_post',
   'youtube_reply', 'youtube_reply_batch', 'youtube_comment_moderate', 'youtube_comment_delete', 'youtube_caption_upload', 'youtube_channel_update', 'youtube_video_delete',
 ]);
 
@@ -48,7 +49,8 @@ export function mountYoutube(app: App): void {
     const key = `overview:${days}`;
     const out = await gcached(c.env, key, 45_000, async () => ({ ...(await build()), at: Date.now() }));
     if (out.channel_error || out.videos_error) gcacheClear(c.env);
-    return c.json({ ...out, units: await getUsage(c.env, 'yt_units'), units_cap: 10_000 }); // v5.7: today's quota use is never cached
+    const q = await ytQuotaStatus(c.env); // v5.7: today's quota use is never cached. v5.11: units, search and upload counters (Pacific-day) and the reset time
+    return c.json({ ...out, units: q.units, units_cap: q.units_cap, quota: q });
   });
 
   app.get('/yt/comments', async (c) => {
@@ -93,7 +95,7 @@ export function mountYoutube(app: App): void {
     const q = await uploadQuotaError(c.env);
     if (q) return c.json({ error: q }, 429);
     try {
-      const url = await startUpload(c.env, m, privacy, size, mime, { publishAt, madeForKids: b.made_for_kids === true, categoryId: /^\d{1,2}$/.test(String(b.category_id ?? '')) ? String(b.category_id) : '', origin: new URL(c.req.url).origin });
+      const url = await startUpload(c.env, m, privacy, size, mime, { publishAt, madeForKids: b.made_for_kids === true, synthetic: typeof b.synthetic === 'boolean' ? b.synthetic : undefined, categoryId: /^\d{1,2}$/.test(String(b.category_id ?? '')) ? String(b.category_id) : '', origin: new URL(c.req.url).origin });
       await audit(c.env, 'youtube_upload', 'L2', 'ok', `owner-click ${publishAt ? 'scheduled' : privacy}`);
       return c.json({ url });
     } catch (e) { return fail(c, e, 'Upload shuru nahi ho paya.'); }
@@ -113,7 +115,7 @@ export function mountYoutube(app: App): void {
   app.get('/yt/channel-raw', async (c) => {
     try {
       const d = await gget(c.env, 'https://www.googleapis.com/youtube/v3/channels?part=brandingSettings&mine=true');
-      await addUsage(c.env, 'yt_units', 1);
+      await ytAddUnits(c.env, 1);
       const ch = d.items?.[0]?.brandingSettings?.channel;
       if (!ch) return c.json({ error: 'Channel nahi mila.' }, 404);
       return c.json({ description: String(ch.description ?? ''), keywords: String(ch.keywords ?? '') });
@@ -238,7 +240,7 @@ export function mountYoutube(app: App): void {
     return c.json({ say: r.text, pending: r.pending ? [r.pending] : [] }, r.ok ? 200 : 422);
   });
 
-  // Thumbnail: Boss pressed the button on a picture he just made, so this is his own click (no AI in between). JPG/PNG up to 2 MB.
+  // Thumbnail: Boss pressed the button on a picture he just made, so this is his own click (no AI in between). JPG/PNG up to 10 MB (YouTube allows 50 MB since 2026-09-14).
   app.post('/yt/thumbnail', async (c) => {
     const b = await json(c);
     if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
@@ -246,7 +248,7 @@ export function mountYoutube(app: App): void {
     const id = videoIdFrom(b.video_id);
     const data = String(b.data ?? '');
     if (!id) return c.json({ error: 'video id galat hai' }, 400);
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > Math.ceil((THUMB_MAX_BYTES * 4) / 3) + 8) return c.json({ error: 'Thumbnail ka data sahi nahi ya 2 MB se bada hai.' }, 413);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > Math.ceil((THUMB_MAX_BYTES * 4) / 3) + 8) return c.json({ error: 'Thumbnail ka data sahi nahi ya 10 MB se bada hai.' }, 413);
     try {
       const bin = atob(data), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);

@@ -28,6 +28,7 @@ type Markup = { inline_keyboard: { text: string; callback_data: string }[][] };
 async function tg(env: Env, method: string, body: unknown): Promise<void> {
   const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000), // a hung Telegram must not stall the 5-minute cron
   });
   if (!res.ok) console.error('telegram error', method, res.status, (await res.text()).slice(0, 200));
 }
@@ -41,10 +42,10 @@ export async function sendMessage(env: Env, chatId: string, text: string, markup
 
 /** Downloads a file Boss sent to the bot (voice note, photo). */
 async function tgDownload(env: Env, fileId: string): Promise<Uint8Array> {
-  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`);
+  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`, { signal: AbortSignal.timeout(15_000) });
   const path = ((await r.json()) as any)?.result?.file_path;
   if (!path) throw new Error('telegram getFile failed');
-  const f = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${path}`);
+  const f = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${path}`, { signal: AbortSignal.timeout(20_000) });
   if (!f.ok) throw new Error(`telegram file ${f.status}`);
   return new Uint8Array(await f.arrayBuffer());
 }
@@ -55,7 +56,7 @@ export async function sendDocument(env: Env, chatId: string, filename: string, c
   form.append('chat_id', chatId);
   form.append('caption', caption.slice(0, 900));
   form.append('document', new Blob([content], { type: 'application/json' }), filename);
-  const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: form });
+  const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: 'POST', body: form, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`telegram sendDocument ${res.status}`);
 }
 

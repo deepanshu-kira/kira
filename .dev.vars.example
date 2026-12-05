@@ -16,3 +16,6 @@ SETUP_KEY=
 STOCKKY_BASE_URL=
 KIRA_READ_KEY=
 STOCK_WEBHOOK_SECRET=
+# Optional (v5.10): web search keys. Without them KIRA uses DuckDuckGo (no key). Tavily and Brave both have free plans.
+TAVILY_API_KEY=
+BRAVE_API_KEY=

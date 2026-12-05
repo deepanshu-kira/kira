@@ -10,6 +10,8 @@ import { runDueAutomation } from './autorun.ts';
 import { isYtTick, ytWatch } from './ytwatch.ts';
 import { ideaOfTheDay, chunkText, researchIdeas } from '../ai/ytlab.ts';
 import { isConnected } from '../google/client.ts';
+import { dailyHolidayCheck } from './holidaysync.ts';
+import { refreshStaleWebFacts } from '../memory/webfacts.ts';
 
 const SETTING_KEYS = [...JOBS.map((j) => `job_${j.name}`), 'job_mail', 'job_rules'];
 
@@ -48,6 +50,12 @@ async function runJob(env: Env, job: JobDef, day: string, now: number): Promise<
         const parts = chunkText(`Good morning Boss! Aaj ka YouTube idea (${r.kind === 'short' ? 'Short' : 'Long video'}):\n\n${r.text}`);
         for (const part of parts) await proactive(env, 'youtube', part, 'normal');
       }
+    }
+    else if (job.name === 'webupdate') {
+      // plain code: look for the NSE list when it is missing, then re-check at most 2 old web facts. Boss hears about it only when something changed.
+      const msg = await dailyHolidayCheck(env, day).catch((e) => { console.error('holiday check failed', String(e).slice(0, 160)); return null; });
+      if (msg) await proactive(env, 'friday', msg, 'normal');
+      await refreshStaleWebFacts(env, 2, now).catch(() => 0);
     }
     else await proactive(env, `brief:${job.name}`, await BRIEFS[job.name as keyof typeof BRIEFS](env, now), 'normal');
     await env.DB.prepare("UPDATE job_runs SET status='ok' WHERE job=? AND day=?").bind(job.name, day).run();

@@ -9,6 +9,8 @@ import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
@@ -20,6 +22,10 @@ interface WakeWordDetector {
     fun stop()
     /** Let go of the microphone for this many milliseconds (the speech recogniser needs it). */
     fun pause(ms: Long) {}
+    /** Called (on the listener's own thread) when the microphone is taken back after a pause. */
+    var onResume: (() -> Unit)?
+        get() = null
+        set(_) {}
 }
 
 /** Picks Boss's own trained detector first; the old Picovoice one only if its code is compiled in and a key is saved; else the do-nothing one. */
@@ -46,6 +52,7 @@ class NoModelDetector : WakeWordDetector {
 class MicService : Service() {
     private var detector: WakeWordDetector = NoModelDetector()
     private var lock: PowerManager.WakeLock? = null
+    @Volatile private var lastRevive = 0L
 
     companion object {
         @Volatile private var active: WakeWordDetector? = null
@@ -68,9 +75,16 @@ class MicService : Service() {
             .setContentText("Bolo: Hey Kira / Hello Kira / Kira / Suno Kira").setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Pause", pauseIntent).build())
             .addAction(Notification.Action.Builder(null, "Sleep", sleepIntent).build()).build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(1, n)
+        // v5.9.4: Android 12+ refuses a microphone service that is started from the background (for example when the system restarts it after killing it): that used to crash the app.
+        try { if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(1, n) }
+        catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
         detector.stop()
         detector = WakeWordFactory.create(this)
+        (detector as? TemplateDetector)?.onDead = { // the audio system dropped the mic: start a fresh listener (at most once in 30 s)
+            val t = System.currentTimeMillis()
+            if (t - lastRevive > 30_000) { lastRevive = t; try { startService(Intent(this, MicService::class.java)) } catch (_: Exception) { } }
+        }
+        detector.onResume = { MediaCtl.restore(applicationContext) } // music that KIRA stopped for the wake word starts again when she is done
         val running = detector.start { onWake() }
         if (!running) {
             Notifs.show(this, "KIRA", "Wake word abhi sikhaya nahi gaya. App > Settings > \"Wake word sikhao\" mein apni awaaz record karo. Tab tak Mic button ya widget use karo.")
@@ -78,16 +92,23 @@ class MicService : Service() {
             return START_NOT_STICKY
         }
         active = detector
+        try { lock?.release() } catch (_: Exception) { } // v5.9.3: every restart of the service used to leave the old wake lock held for ever (battery)
         try { lock = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kira:wake").also { it.acquire() } } catch (_: Exception) { }
         return START_STICKY
     }
 
     private fun onWake() {
-        detector.pause(30_000) // the speech recogniser takes the microphone now
-        try { ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_ACK, 150) } catch (_: Exception) { }
+        val canOpen = Settings.canDrawOverlays(this)
+        // the speech recogniser takes the microphone now. Without the overlay permission only a notification appears: do not keep the mic off for long then.
+        detector.pause(if (canOpen) 30_000 else 10_000)
+        MediaCtl.hush(this)    // v5.9.1: music playing? stop it so KIRA can hear Boss (it restarts by itself afterwards)
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 80); tg.startTone(ToneGenerator.TONE_PROP_ACK, 150)
+            Handler(Looper.getMainLooper()).postDelayed({ try { tg.release() } catch (_: Exception) { } }, 400) // v5.9.3: the tone generator was never released (one leak per wake)
+        } catch (_: Exception) { }
         Where.sync(this)
         val open = Intent(this, MainActivity::class.java).putExtra("listen", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (Settings.canDrawOverlays(this)) {
+        if (canOpen) {
             try { startActivity(open); return } catch (_: Exception) { }
         }
         // Android 10+ does not let a background service open a screen without the "display over other apps" permission: show a notification instead.
@@ -96,6 +117,7 @@ class MicService : Service() {
 
     override fun onDestroy() {
         if (active === detector) active = null
+        MediaCtl.restore(applicationContext)
         detector.stop(); try { lock?.release() } catch (_: Exception) { }; super.onDestroy()
     }
 }

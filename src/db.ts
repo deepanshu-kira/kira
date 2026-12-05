@@ -36,6 +36,15 @@ export async function bumpUsage(env: Env, provider: string): Promise<void> {
   ).bind(istDateKey(), provider).run();
 }
 
+/** v5.11: counters for a chosen day key (YouTube's quota day is the Pacific date, see lib/time.ts ptDateKey). Same table, so old rows are untouched. */
+export async function getUsageOn(env: Env, provider: string, day: string): Promise<number> {
+  const r = await env.DB.prepare('SELECT calls FROM ai_usage WHERE day=? AND provider=?').bind(day, provider).first<{ calls: number }>();
+  return r?.calls ?? 0;
+}
+export async function addUsageOn(env: Env, provider: string, n: number, day: string): Promise<void> {
+  await env.DB.prepare('INSERT INTO ai_usage(day,provider,calls) VALUES(?,?,?) ON CONFLICT(day,provider) DO UPDATE SET calls=calls+?').bind(day, provider, n, n).run();
+}
+
 export async function getUsage(env: Env, provider: string): Promise<number> {
   const r = await env.DB.prepare('SELECT calls FROM ai_usage WHERE day=? AND provider=?')
     .bind(istDateKey(), provider).first<{ calls: number }>();

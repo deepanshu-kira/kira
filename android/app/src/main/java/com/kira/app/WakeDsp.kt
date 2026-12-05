@@ -105,7 +105,7 @@ object WakeDsp {
     }
 
     /** Length-normalised DTW distance between two MFCC sequences (smaller = more alike). */
-    fun dtw(a: Array<FloatArray>, b: Array<FloatArray>): Float {
+    fun dtw(a: Array<FloatArray>, b: Array<FloatArray>, cutoff: Float = Float.MAX_VALUE): Float {
         val n = a.size; val m = b.size
         if (n == 0 || m == 0) return Float.MAX_VALUE
         val band = max(abs(n - m) + 8, max(n, m) / 3)
@@ -116,13 +116,17 @@ object WakeDsp {
             java.util.Arrays.fill(cur, inf)
             val centre = (i.toLong() * m / n).toInt()
             val lo = max(1, centre - band); val hi = min(m, centre + band)
+            var rowMin = inf
             for (j in lo..hi) {
                 var d = 0f
                 val x = a[i - 1]; val y = b[j - 1]
                 for (k in 0 until NCEP) { val q = x[k] - y[k]; d += q * q }
                 d = sqrt(d)
                 cur[j] = d + min(prev[j - 1], min(prev[j], cur[j - 1]))
+                if (cur[j] < rowMin) rowMin = cur[j]
             }
+            // v5.9.4: the cost only grows along a path, so when even the best cell of this row is already over the limit the end result cannot get under it: stop early (saves most of the work on non-matches)
+            if (cutoff < Float.MAX_VALUE && rowMin > cutoff * (n + m)) return Float.MAX_VALUE
             val t = prev; prev = cur; cur = t
         }
         return prev[m] / (n + m)
@@ -146,8 +150,13 @@ class VoiceSegmenter(private val maxFrames: Int = 220, private val onSegment: (S
     private var quiet = 0
     private var inSpeech = false
     private var tooLong = false
+    private var over = 0        // frames seen after the segment became too long (they are counted, not stored: memory stays small)
+    private var ema = 0.0       // smoothed loudness of the last ~0.5 s, used to re-learn the noise level after music / an alarm starts
 
-    fun reset() { pre.clear(); seg = ArrayList(); loud = 0; quiet = 0; inSpeech = false; tooLong = false; carryN = 0 }
+    /** Current room-noise level in dB (about 30 to 40 is a quiet room, 55 and more is music / alarm / traffic). */
+    val noiseDb: Double get() = if (floor < 0) 0.0 else floor
+
+    fun reset() { pre.clear(); seg = ArrayList(); loud = 0; quiet = 0; inSpeech = false; tooLong = false; over = 0; carryN = 0 }
 
     /** Feed any number of samples. */
     private val carry = ShortArray(hop); private var carryN = 0
@@ -164,16 +173,27 @@ class VoiceSegmenter(private val maxFrames: Int = 220, private val onSegment: (S
         val e = WakeDsp.dbOf(h, 0, h.size)
         if (floor < 0) { floor = e; calib = 1 }
         else if (calib < 30) { floor = (floor * calib + e) / (calib + 1); calib++ }
-        val speech = calib >= 30 && e > floor + 9.0 && e > 32.0
+        ema = 0.9 * ema + 0.1 * e
+        // v5.9.1: in a noisy place (music, alarm) the voice only needs to be 6 dB above the noise, in a quiet room still 9 dB.
+        val margin = if (floor > 50.0) 6.0 else 9.0
+        val speech = calib >= 30 && e > floor + margin && e > 32.0
         if (!inSpeech) {
             pre.addLast(h); if (pre.size > 20) pre.removeFirst()
-            if (e < floor + 6.0) floor = 0.98 * floor + 0.02 * e // learn the room noise only while it is quiet
+            if (e < floor + 6.0) floor = 0.98 * floor + 0.02 * e // learn the room noise while it is quiet
+            else if (!speech) floor += 0.004 * (e - floor)       // v5.9.1: steady loud noise (music, alarm) is slowly accepted as the new room level
             if (speech) loud++ else loud = 0
-            if (loud >= 3) { inSpeech = true; quiet = 0; seg = ArrayList(pre); pre.clear(); tooLong = false }
+            if (loud >= 3) { inSpeech = true; quiet = 0; seg = ArrayList(pre); pre.clear(); tooLong = false; over = 0 }
         } else {
-            seg.add(h)
+            if (!tooLong) seg.add(h) else over++
             if (speech) quiet = 0 else quiet++
-            if (seg.size > maxFrames) tooLong = true // longer than ~2.2 s is a sentence, not a wake word (training's normal sentences pass a bigger limit)
+            if (!tooLong && seg.size > maxFrames) tooLong = true // longer than ~2.2 s is a sentence, not a wake word (training's normal sentences pass a bigger limit)
+            if (tooLong && over > 60) {
+                // v5.9.1: "speech" that never stops is not speech but noise that came up suddenly (alarm, loud music). It used to keep this state for ever
+                // and grow the buffer without limit. Now: give up this segment, take the current loudness as the new noise level, start fresh.
+                floor = max(floor, ema)
+                inSpeech = false; loud = 0; quiet = 0; seg = ArrayList(); tooLong = false; over = 0
+                return
+            }
             if (quiet >= 28) {
                 val keep = seg.size - max(0, quiet - 10) // drop most of the trailing silence
                 val total = keep * hop
@@ -182,7 +202,7 @@ class VoiceSegmenter(private val maxFrames: Int = 220, private val onSegment: (S
                     for (k in 0 until keep) { System.arraycopy(seg[k], 0, out, p, hop); p += hop }
                     onSegment(out)
                 }
-                inSpeech = false; loud = 0; quiet = 0; seg = ArrayList(); tooLong = false
+                inSpeech = false; loud = 0; quiet = 0; seg = ArrayList(); tooLong = false; over = 0
             }
         }
     }
@@ -218,7 +238,22 @@ class WakeModel(val templates: List<Pair<String, Array<FloatArray>>>, val thresh
         return best
     }
 
-    fun matches(seg: ShortArray, sensitivity: Float = 1f): Boolean = distance(seg) < threshold * sensitivity
+    /**
+     * v5.9.2: stricter. The nearest template must be under the threshold AND a second, different recording must also be close (within 1.3x).
+     * Boss's real "Hey Kira" is near several of his own takes; a click, a cough or a TV word is usually near only one, by luck.
+     */
+    fun matches(seg: ShortArray, sensitivity: Float = 1f): Boolean {
+        if (seg.size < WakeDsp.FRAME * 3) return false
+        val f = WakeDsp.mfcc(seg)
+        val limit = threshold * sensitivity
+        var best = Float.MAX_VALUE; var second = Float.MAX_VALUE
+        for ((_, t) in templates) {
+            if (f.size * 10 < t.size * 5 || f.size * 5 > t.size * 10) continue
+            val d = WakeDsp.dtw(f, t, limit * 1.3f)
+            if (d < best) { second = best; best = d } else if (d < second) second = d
+        }
+        return best < limit && (templates.size < 2 || second < limit * 1.3f)
+    }
 
     fun save(f: File) {
         val sb = StringBuilder("KIRAWAKE1 ").append(threshold).append('\n')

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v5.8.5: Inter is the app-wide font. Letters it does not have (Hindi etc.) come from the phone's own fonts. -->
+    <style name="KiraTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:fontFamily">@font/inter_family</item>
+        <item name="android:colorAccent">#22D3EE</item>
+    </style>
+</resources>

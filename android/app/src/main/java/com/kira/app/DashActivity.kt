@@ -80,7 +80,7 @@ class DashActivity : Activity() {
         if (origin.isEmpty() || store.token.isEmpty()) {
             Toast.makeText(this, "Pehle app ko KIRA se jodo (Settings > Phone jodo).", Toast.LENGTH_LONG).show(); finish(); return
         }
-        val bg = Color.parseColor("#05060A")
+        val bg = Theme.bg
         window.statusBarColor = bg; window.navigationBarColor = bg
 
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
@@ -108,7 +108,10 @@ class DashActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                 if (originOf(r.url.toString()) == origin) return false
-                try { startActivity(Intent(Intent.ACTION_VIEW, r.url)) } catch (_: Exception) { }
+                // Only ordinary web/mail/phone links leave the app; intent:, file:, content:, javascript: and custom schemes are dropped.
+                if (r.url.scheme?.lowercase() in setOf("https", "http", "mailto", "tel")) {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, r.url)) } catch (_: Exception) { }
+                }
                 return true
             }
             override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) { pageOrigin = originOf(url); bar.visibility = View.VISIBLE }

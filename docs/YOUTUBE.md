@@ -1,4 +1,4 @@
-# KIRA v5.2: YouTube Pro
+# KIRA v5.2 to v5.11: YouTube Pro
 
 ## Setup (ek baar)
 1. Google Cloud Console > APIs & Services > Library: **YouTube Data API v3** aur **YouTube Analytics API** dono Enable karo.
@@ -43,8 +43,19 @@ Delete, public/schedule, captions, channel text aur AI se maanga upload hamesha 
   https://developers.google.com/youtube/v3/docs/videos/insert
 - Video maker asli footage generate ya camera video edit nahi karta. Chrome mein screen khuli rakho (record real time mein hota hai). Android app ke andar video download nahi hoti (upload ho sakti hai): download ke liye Chrome mein kholo.
 - Custom thumbnail ke liye channel phone-verified hona chahiye (youtube.com/verify).
-- Free quota: din ke 10,000 units. Rivals search aur captions mehenge hain. KIRA upload ko abhi purane hisaab (1600 units) se ginti hai, jo zaroorat se zyada saavdhani hai.
+- Free quota (v5.11 se): baaki kaam ke liye din ke 10,000 units; **search (rivals/trends) aur upload ki apni alag limit** (default din ki 100-100). Captions abhi bhi mehenge (400 units). Quota **Pacific time ki raat 12 baje** reset hota hai (sardi mein lagbhag 1:30 PM IST, garmi mein 12:30 PM IST), IST ki raat 12 baje nahi.
+- Subscribers ka number YouTube API 3 digit tak gol karke deta hai (jaise 12,345 ko 12,300). Isliye KIRA "~12,300" dikhati hai; exact number YouTube Studio mein.
 - Views/subscribers ki guarantee koi SEO nahi deta. Fake views/bots jaisa kuch nahi hai.
+
+## v5.11 mein naya
+- **Quota sahi hisaab se:** YouTube ka din Pacific time se ginti hai. Dashboard > YouTube mein ab teen bar dikhte hain: units, search, upload, aur reset ka samay (IST mein). Health report aur subah ki brief bhi yahi counter use karte hain.
+- Agar aapke Google project par abhi bhi purana single-bucket quota hai (Google Cloud Console > Quotas mein search 100 units dikhta hai), `wrangler.jsonc` > `vars` mein `"YT_QUOTA_MODE": "legacy"` daalo. Google ne limit badhayi ho to `"YT_SEARCH_DAILY"` / `"YT_UPLOAD_DAILY"` mein nayi limit likho.
+- **AI content label (altered/synthetic disclosure):** upload form mein "Realistic AI se bana/badla content hai?" option, aur video par Manage > "AI label badlo". Voice se: "is video par AI label laga do". Ye hamesha Approve maangta hai. Privacy/schedule badalne par label apne aap bana rehta hai (pehle mit jata tha).
+  Kab "Haan": asli dikhne wala insaan/jagah/ghatna jo AI se bani ya badli gayi. Kab zaroori nahi: sirf AI voice-over, slides, cartoon/animation, saaf fiction.
+- **Thumbnail 10 MB tak** (YouTube ab 50 MB leta hai; KIRA ka server 10 MB tak leta hai).
+- **Engaged views:** analytics mein Views ke saath "Engaged views" bhi (YouTube ab play shuru hote hi view ginta hai; engaged views purane matlab wale hain). Agar API mana kare to report bina iske chalti hai.
+- Comments mein photo/GIF laga ho to "[photo/GIF laga hai]" dikhta hai (photo khud nahi kholi jaati).
+- Database mein koi badlav nahi (purani `ai_usage` table hi, naye naam `ytq_units`, `ytq_search`, `ytq_upload`). Purana `yt_units` counter ab use nahi hota.
 
 ## Test nahi hua
 Asli YouTube, Google login, Gemini aur Cloudflare par kuch nahi chalaya gaya (sab stub se test hua). Android build bhi nahi chalaya (app code badla nahi hai).

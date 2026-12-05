@@ -108,8 +108,15 @@ object OfflineBrain {
     // music keys
     private val K_SONG = OText.k("gaana", "gana", "gaane", "song", "songs", "music", "म्यूजिक", "गाना", "गाने", "संगीत")
     private val K_SOLO = OText.k("pause", "play", "next", "previous", "prev", "agla", "agli", "pichla", "pichhla", "skip", "resume", "पॉज़", "अगला", "पिछला")
-    private val K_M_PAUSE = OText.k("pause", "roko", "rok", "ruko", "band", "stop", "रोको", "रोक", "रुको", "बंद", "पॉज़")
-    private val K_M_PLAY = OText.k("play", "chalao", "chala", "chalu", "shuru", "resume", "bajao", "baja", "चलाओ", "चला", "चालू", "शुरू", "बजाओ", "बजा")
+    private val K_M_PAUSE = OText.k("pause", "roko", "rok", "ruko", "band", "bandh", "stop", "off", "रोको", "रोक", "रुको", "बंद", "बन्द", "पॉज़", "ऑफ")
+    private val K_M_PLAY = OText.k("play", "chalao", "chala", "chalu", "shuru", "resume", "bajao", "baja", "on", "start", "चलाओ", "चला", "चालू", "शुरू", "बजाओ", "बजा", "ऑन")
+    // v5.9.1: words that may stand around a music command ("gaana band kar do yaar"); anything else after "play" means a song name for the server
+    private val K_M_FILL = OText.k("karo", "kar", "do", "de", "dena", "dijiye", "kijiye", "kardo", "please", "pls", "zara", "ek", "abhi", "ab", "ko", "ka", "ki", "ke", "ye", "yeh",
+        "wala", "wali", "hai", "na", "mat", "jaldi", "bhai", "yaar", "yar", "boss", "sir", "kira", "the", "a", "my", "this", "now", "it", "phir", "se", "dobara", "wapas", "wapis",
+        "करो", "कर", "दो", "दे", "प्लीज़", "यार", "भाई", "अब", "अभी", "फिर")
+    // v5.9.1: stop / snooze a RINGING alarm or timer
+    private val K_A_STOP = OText.k("band", "bandh", "stop", "off", "dismiss", "roko", "rok", "ruko", "hatao", "hata", "chup", "shant", "shaant", "बंद", "बन्द", "रोको", "रोक", "रुको", "हटाओ", "चुप", "शांत", "ऑफ")
+    private val K_A_SNOOZE = OText.k("snooze", "snuz", "स्नूज़", "स्नूज")
     private val K_M_NEXT = OText.k("next", "agla", "agli", "skip", "अगला", "अगली")
     private val K_M_PREV = OText.k("previous", "prev", "pichla", "pichhla", "पिछला", "पिछली")
     private val K_LABELSTOP = OText.k(
@@ -198,6 +205,7 @@ object OfflineBrain {
         if (t.isEmpty()) return null
         val now = nowProvider()
         return helpRoute(t, dev, online)
+            ?: alarmStopRoute(ctx, t, dev)
             ?: timeRoute(ctx, t, now, dev, online)
             ?: torchRoute(ctx, t, dev)
             ?: volumeRoute(ctx, t, dev)
@@ -234,7 +242,7 @@ object OfflineBrain {
     // ------------------------------------------------------------------ help
     private const val HELP_ROMAN = "Bina internet ke main ye kar sakti hoon:\n" +
         "- Alarm, timer, reminder (phone ke alarm se): 'subah 6 baje alarm laga do', '10 minute ka timer', 'roz raat 10 baje alarm'\n" +
-        "- Torch, volume, silent/vibrate, WiFi / Bluetooth / Location ka settings page, gaana pause / play / agla / pichla\n" +
+        "- Torch, volume, silent/vibrate, WiFi / Bluetooth / Location ka settings page, gaana on / off / agla / pichla, bajta alarm band / snooze (Notification access chahiye)\n" +
         "- App kholna, naam se call ya SMS (Contacts permission), rasta (Maps), meri location, time, date, battery\n" +
         "- Calculator, unit convert, EMI / SIP / GST / BMI\n" +
         "- Likhna: 'kharcha 200 chai', 'task ...', 'note ...', 'diary ...', '2 glass paani', 'weight 73.5' (net aate hi save)\n" +
@@ -496,18 +504,42 @@ object OfflineBrain {
             "Message app nahi khul paya.", "मैसेज ऐप नहीं खुल पाया।")
     }
 
+    // v5.9.1: "alarm band karo", "timer off", "snooze", or (while something rings) just "band karo" / "stop". Presses the clock app's own Dismiss / Snooze button
+    // (needs Notification access). If nothing is ringing this returns null, so "6 baje wala alarm band karo" still opens the Clock app as before.
+    private fun alarmStopRoute(ctx: Context, t: List<OText.Tok>, dev: Boolean): OReply? {
+        val stop = has(t, K_A_STOP); val snooze = has(t, K_A_SNOOZE)
+        if (!stop && !snooze) return null
+        if (t.size > 6) return null
+        val named = has(t, K_ALARM) || has(t, K_TIMER)
+        if (named) { if (OTime.findClock(t, false) != null || OTime.findDuration(t) != null) return null }
+        else if (t.size > 3 || !AlarmCtl.isRinging(ctx)) return null
+        val wantSnooze = snooze && !stop
+        return when (AlarmCtl.press(ctx, wantSnooze)) {
+            AlarmCtl.R.DONE -> if (wantSnooze) say(dev, "Alarm snooze kar diya.", "अलार्म स्नूज़ कर दिया।") else say(dev, "Alarm band kar diya.", "अलार्म बंद कर दिया।")
+            AlarmCtl.R.NONE -> null
+            AlarmCtl.R.NO_ACCESS -> { act(ctx, "action" to "open_app", "name" to "clock")
+                say(dev, "Clock app khol rahi hoon. Bajta alarm seedha band karne ke liye Settings > Notification access mein KIRA ON karo.",
+                    "क्लॉक ऐप खोल रही हूँ। बजता अलार्म सीधे बंद करने के लिए सेटिंग्स में नोटिफिकेशन एक्सेस में KIRA ऑन करो।") }
+            AlarmCtl.R.NO_BUTTON -> say(dev, "Alarm ki notification mein band karne ka button nahi mila. Clock app se band karo.", "अलार्म की नोटिफिकेशन में बंद करने का बटन नहीं मिला। क्लॉक ऐप से बंद करो।")
+        }
+    }
+
     // Music keys: pause / play / next / previous reach whatever music app is playing. Without the word "gaana"/"music" only the clear
     // one-word commands count ("pause", "next", "agla"); "band karo" alone is not about music.
+    // v5.9.1: also "music on / off", "gaana chalu / band kar do". "play <something else>" ("play kishore kumar songs") is a search for the server, not a music key.
     private fun mediaRoute(ctx: Context, t: List<OText.Tok>, dev: Boolean): OReply? {
         val song = has(t, K_SONG)
         if (!song && !(t.size <= 2 && has(t, K_SOLO))) return null
-        if (t.size > 4) return null // "play kishore kumar songs" is a search for the server, not a music key
+        if (t.size > 6) return null
         val key: String; val nameR: String; val nameH: String
         when {
             has(t, K_M_NEXT) -> { key = "next"; nameR = "Agla gaana"; nameH = "अगला गाना" }
             has(t, K_M_PREV) -> { key = "previous"; nameR = "Pichla gaana"; nameH = "पिछला गाना" }
             has(t, K_M_PAUSE) -> { key = "pause"; nameR = "Gaana pause kar diya"; nameH = "गाना रोक दिया" }
-            has(t, K_M_PLAY) -> { key = "play"; nameR = "Gaana chala diya"; nameH = "गाना चला दिया" }
+            has(t, K_M_PLAY) -> {
+                if (t.size > 2 && t.any { it.s !in K_SONG && it.s !in K_SOLO && it.s !in K_M_PLAY && it.s !in K_M_FILL }) return null
+                key = "play"; nameR = "Gaana chala diya"; nameH = "गाना चला दिया"
+            }
             else -> return null
         }
         val r = act(ctx, "action" to "media", "key" to key)

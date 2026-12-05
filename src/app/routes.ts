@@ -4,7 +4,8 @@ import { syncOffline } from './offline.ts';
 import { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { audit, getSetting, getUsage, isStopped, setSetting } from '../db.ts';
-import { authDevice, createPairCode, listDevices, redeemPairCode, revokeDevice } from './devices.ts';
+import { ytUnitsUsed } from '../google/ytquota.ts';
+import { authDevice, createPairCode, listDevices, pairLockLeftMs, redeemPairCode, revokeDevice } from './devices.ts';
 import { dashCommand, DASH_HELP } from './cmd.ts';
 import { aiProblems, aiStatus, quotaPressure, setEnabled, setOrder, testProvider } from '../ai/provider.ts';
 import { claimOutbox, finishOutbox } from './outbox.ts';
@@ -17,7 +18,7 @@ import { addFact, deleteFact, listFacts } from '../memory/memory.ts';
 import { unreadMails } from '../google/gmail.ts';
 import { friendlyError } from '../tools/errors.ts';
 import { mintLiveToken, liveTool } from './live.ts';
-import { synthesize } from './tts.ts';
+import { parsePick, synthesize, voiceStatus } from './tts.ts';
 import { healthReport } from './health.ts';
 import { askAboutMedia } from '../ai/vision.ts';
 import { summarizeShared } from '../ai/share.ts';
@@ -53,6 +54,8 @@ export const appRoutes = new Hono<Vars>();
 const LOCKED_MSG = 'Phone lock hai. Unlock karke dobara try karo.';
 const AI_DOWN = 'AI abhi available nahi hai, thodi der baad try karo.';
 const json = async (c: any): Promise<any> => (await c.req.json().catch(() => null)) ?? {};
+/** The phone says it is locked: query ?locked=1 or header x-kira-locked: 1 (GET/DELETE routes have no body). Private data waits for unlock. */
+const isLockedReq = (c: any): boolean => c.req.query('locked') === '1' || c.req.header('x-kira-locked') === '1';
 /** "KIRA STOP" / "KIRA START" typed or spoken in the app chat (the app does not need Telegram for the kill switch). Null for any other text. */
 async function killSwitchText(env: Env, text: string): Promise<string | null> {
   const t = text.trim().toUpperCase();
@@ -65,8 +68,11 @@ async function killSwitchText(env: Env, text: string): Promise<string | null> {
 // Pairing is the only route without a device token. It is rate-limited inside redeemPairCode (5 wrong codes lock it for 10 minutes).
 appRoutes.post('/pair', async (c) => {
   const b = await json(c);
+  // v5.8.3: a lock after 5 wrong codes is told apart from a wrong code (it refuses even the right code, which looked like "code galat")
+  const left = await pairLockLeftMs(c.env);
+  if (left > 0) return c.json({ error: `Pairing ${Math.ceil(left / 60_000)} minute ke liye band hai (5 galat code). Telegram mein /pair bhejo: naya code band hua pairing wapas khol deta hai.`, reason: 'locked' }, 429);
   const token = await redeemPairCode(c.env, String(b.code ?? ''), String(b.name ?? 'phone'));
-  return token ? c.json({ token }) : c.json({ error: 'code galat, expire, ya pairing abhi band hai' }, 403);
+  return token ? c.json({ token }) : c.json({ error: 'code galat ya 10 minute se purana hai (ek code ek baar hi chalta hai). Telegram mein /pair se naya code lo.', reason: 'wrong' }, 403);
 });
 
 appRoutes.use('*', async (c, next) => {
@@ -81,7 +87,7 @@ appRoutes.get('/state', async (c) => {
   const [reminders, stopped, autopilot, quiet, connected, gemini, groq, pressure, ytUnits, pending, aiNote] = await Promise.all([
     env.DB.prepare('SELECT id,text,due_at FROM reminders WHERE done=0 ORDER BY due_at LIMIT 5').all<{ id: number; text: string; due_at: number }>(),
     isStopped(env), autopilotOn(env), getQuiet(env), isConnected(env),
-    getUsage(env, 'gemini'), getUsage(env, 'groq'), quotaPressure(env), getUsage(env, 'yt_units'), listPending(env),
+    getUsage(env, 'gemini'), getUsage(env, 'groq'), quotaPressure(env), ytUnitsUsed(env), listPending(env),
     aiProblems(env).catch(() => ({ down: false, problems: [] as { text: string }[] })),
   ]);
   // v5.8: three short lines for the app's home banner (next task, today's spending, next reminder). Failure of any one just leaves it out.
@@ -216,7 +222,7 @@ appRoutes.post('/location', async (c) => {
 });
 appRoutes.get('/location', async (c) => c.json({ loc: await getLocation(c.env) }));
 
-appRoutes.get('/approvals', async (c) => c.json({ pending: await listPending(c.env) }));
+appRoutes.get('/approvals', async (c) => isLockedReq(c) ? c.json({ error: LOCKED_MSG }, 403) : c.json({ pending: await listPending(c.env) }));
 appRoutes.post('/approvals/:id/:verb', async (c) => {
   const b = await json(c);
   const { id, verb } = c.req.param();
@@ -424,9 +430,14 @@ appRoutes.get('/portfolio', async (c) => {
 // Natural female voice. 204 = use the device's own voice instead (no key, daily cap reached, or error).
 appRoutes.post('/tts', async (c) => {
   const b = await json(c);
-  const r = await synthesize(c.env, String(b.text ?? '').slice(0, 1500), c.req.header('x-kira-persona') ?? b.persona);
+  const text = String(b.text ?? '').slice(0, 1500);
+  // v5.9: the app may name the voice (engine + name + language); only catalog names are accepted
+  const r = await synthesize(c.env, text, c.req.header('x-kira-persona') ?? b.persona, parsePick(b.engine, b.voice, b.lang, text));
   return r ? c.json(r) : c.body(null, 204);
 });
+
+// v5.9: which server voice engines are ready (the voice picker in the app greys out the rest)
+appRoutes.get('/voices', async (c) => c.json(await voiceStatus(c.env)));
 
 // ---- v5.0 Settings inside the app: everything Boss used to need Telegram for.
 appRoutes.get('/settings', async (c) => {
@@ -520,24 +531,31 @@ appRoutes.post('/meeting', async (c) => {
   return c.json(await saveMeeting(c.env, String(b.title ?? ''), transcript));
 });
 appRoutes.get('/meetings', async (c) => {
+  if (isLockedReq(c)) return c.json({ error: LOCKED_MSG }, 403);
   const { results } = await c.env.DB.prepare('SELECT id,ts,title,summary,actions FROM meetings ORDER BY id DESC LIMIT 30').all<any>();
-  return c.json({ items: results.map((m) => ({ ...m, actions: JSON.parse(m.actions || '[]') })) });
+  return c.json({ items: results.map((m) => ({ ...m, actions: (() => { try { const a = JSON.parse(m.actions || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } })() })) });
 });
 
 // ---- Dashboard data
-appRoutes.get('/facts', async (c) => c.json({ items: await listFacts(c.env, 300) }));
-appRoutes.post('/facts', async (c) => c.json(await addFact(c.env, String((await json(c)).text ?? ''), 'note', 'user')));
-appRoutes.delete('/facts/:id', async (c) => c.json({ ok: await deleteFact(c.env, Number(c.req.param('id'))) }));
+appRoutes.get('/facts', async (c) => isLockedReq(c) ? c.json({ error: LOCKED_MSG }, 403) : c.json({ items: await listFacts(c.env, 300) }));
+appRoutes.post('/facts', async (c) => {
+  const b = await json(c);
+  if (b.locked || isLockedReq(c)) return c.json({ error: LOCKED_MSG }, 403);
+  return c.json(await addFact(c.env, String(b.text ?? ''), 'note', 'user'));
+});
+appRoutes.delete('/facts/:id', async (c) => isLockedReq(c) ? c.json({ error: LOCKED_MSG }, 403) : c.json({ ok: await deleteFact(c.env, Number(c.req.param('id'))) }));
 appRoutes.get('/audit', async (c) => {
+  if (isLockedReq(c)) return c.json({ error: LOCKED_MSG }, 403);
   const { results } = await c.env.DB.prepare('SELECT ts,tool,level,status,detail FROM audit ORDER BY id DESC LIMIT 60').all();
   return c.json({ items: results });
 });
 appRoutes.get('/devices', async (c) => c.json({ items: await listDevices(c.env), me: c.get('dev').slice(0, 6) }));
-appRoutes.delete('/devices/:id', async (c) => c.json({ ok: await revokeDevice(c.env, c.req.param('id')) }));
-appRoutes.get('/export', async (c) => c.body(JSON.stringify(await buildBackup(c.env)), 200, {
+appRoutes.delete('/devices/:id', async (c) => isLockedReq(c) ? c.json({ error: LOCKED_MSG }, 403) : c.json({ ok: await revokeDevice(c.env, c.req.param('id')) }));
+appRoutes.get('/export', async (c) => isLockedReq(c) ? c.json({ error: LOCKED_MSG }, 403) : c.body(JSON.stringify(await buildBackup(c.env)), 200, {
   'content-type': 'application/json', 'content-disposition': 'attachment; filename="kira-backup.json"',
 }));
 appRoutes.post('/restore', async (c) => {
+  if (isLockedReq(c)) return c.json({ error: LOCKED_MSG }, 403);
   const text = await c.req.text();
   if (text.length > 4_000_000) return c.json({ error: 'file bahut badi' }, 413);
   try { return c.json({ say: await restoreBackup(c.env, JSON.parse(text)) }); }

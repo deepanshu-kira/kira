@@ -84,7 +84,7 @@ object WaStore {
         lines.add(when {
             !enabled(ctx) -> "1) Notification access: BAND. Neeche wale button se KIRA ko ON karo."
             connected -> "1) Notification access: ON aur chal raha hai."
-            else -> "1) Notification access: ON hai par service jud nahi payi. App band karke dobara kholo, ya neeche Battery wala button dabao."
+            else -> "1) Notification access: ON hai par service connect nahi hui. App band karke dobara kholo, ya neeche Battery wala button dabao."
         })
         lines.add(if (lastSeenAt == 0L) "2) WhatsApp ki koi notification abhi tak nahi dikhi." else "2) Aakhri WhatsApp notification: ${fmt.format(Date(lastSeenAt))}.")
         if (lastNote.isNotEmpty()) lines.add("3) Aakhri natija: $lastNote")
@@ -100,14 +100,16 @@ object WaStore {
 class WaListener : NotificationListenerService() {
     private val noise = Regex("^(\\d+\\s+(new\\s+)?messages?(\\s+from\\s+\\d+\\s+chats?)?|checking for new messages\\.*|whatsapp web is currently active|backup in progress.*|.*is currently active)$", RegexOption.IGNORE_CASE)
 
-    override fun onListenerConnected() { WaStore.connected = true; WaStore.note("Listener jud gaya") }
+    override fun onListenerConnected() { WaStore.connected = true; AlarmCtl.listener = this; WaStore.note("Listener connected") }
 
     override fun onListenerDisconnected() {
         WaStore.connected = false
+        if (AlarmCtl.listener === this) AlarmCtl.listener = null
         try { requestRebind(ComponentName(this, WaListener::class.java)) } catch (_: Exception) { }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        try { AlarmCtl.onPosted(sbn, packageName) } catch (_: Exception) { }
         if (sbn.packageName != "com.whatsapp" && sbn.packageName != "com.whatsapp.w4b") return
         WaStore.lastSeenAt = System.currentTimeMillis()
         try { handle(sbn) } catch (e: Exception) { WaStore.note("Padhte waqt error: ${e.javaClass.simpleName}") }
@@ -166,5 +168,5 @@ class WaListener : NotificationListenerService() {
         }
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification) { WaStore.forget(sbn.key) }
+    override fun onNotificationRemoved(sbn: StatusBarNotification) { AlarmCtl.onRemoved(sbn); WaStore.forget(sbn.key) }
 }

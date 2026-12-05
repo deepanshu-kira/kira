@@ -12,15 +12,26 @@ class Store(ctx: Context) {
         get() = p.getString("token", "") ?: ""
         set(v) { p.edit().putString("token", v).apply() }
     var voice: String
-        get() = p.getString("voice", "") ?: ""
-        set(v) { p.edit().putString("voice", v).apply() }
+        get() = p.getString("voicePick", "") ?: "" // v5.8.6: only a voice Boss picked himself ("" = best one automatically)
+        set(v) { p.edit().putString("voicePick", v).apply() }
+    /** v5.8.6: speed and pitch of the phone's own voice. 1.0 = the voice as it was made (most natural). */
+    var ttsRate: Float
+        get() = p.getFloat("ttsRate", 1.0f)
+        set(v) { p.edit().putFloat("ttsRate", v).apply() }
+    var ttsPitch: Float
+        get() = p.getFloat("ttsPitch", 1.0f)
+        set(v) { p.edit().putFloat("ttsPitch", v).apply() }
     var wakeKey: String
         get() = p.getString("wakeKey", "") ?: ""
         set(v) { p.edit().putString("wakeKey", v.trim()).apply() }
     /** 0.8 = stricter (fewer false wakes), 1.0 normal, 1.25 = easier to wake. */
     var wakeSens: Float
-        get() = p.getFloat("wakeSens", 1.0f)
-        set(v) { p.edit().putFloat("wakeSens", v).apply() }
+        get() {
+            // v5.9.2: training used to switch Boss to "Easy" (1.25) on its own, which made her wake by herself. One time only, go back to Normal; he can pick again.
+            if (!p.getBoolean("wakeSensMig592", false)) { p.edit().putBoolean("wakeSensMig592", true).apply(); if (p.getFloat("wakeSens", 1.0f) > 1.0f) p.edit().putFloat("wakeSens", 1.0f).apply() }
+            return p.getFloat("wakeSens", 1.0f)
+        }
+        set(v) { p.edit().putBoolean("wakeSensMig592", true).putFloat("wakeSens", v).apply() }
     /** Which AI the server should answer as: "" (default), "friday", "jarvis" or "edith". Sent as X-Kira-Persona; the server ignores anything else. */
     var persona: String
         get() = (p.getString("persona", "") ?: "").takeIf { it in PERSONAS } ?: ""
@@ -45,6 +56,28 @@ class Store(ctx: Context) {
     var ownVoice: Boolean
         get() = p.getBoolean("ownVoice", false)
         set(v) { p.edit().putBoolean("ownVoice", v).apply() }
+    /**
+     * v5.9: the voice picked for Hindi and for English (saved here; Voice lock then keeps KIRA on exactly this voice).
+     * "" = automatic (how KIRA always chose). "gemini:Kore" / "chirp:Kore" = a server voice, "own" = KIRA's own offline model, "dev:<name>" = an installed phone voice.
+     */
+    var voiceHi: String
+        get() = p.getString("voiceHi", "") ?: ""
+        set(v) { p.edit().putString("voiceHi", v).apply() }
+    var voiceEn: String
+        get() = p.getString("voiceEn", "") ?: ""
+        set(v) { p.edit().putString("voiceEn", v).apply() }
+    fun voiceFor(hindi: Boolean): String = if (hindi) voiceHi else voiceEn
+    fun setVoiceFor(hindi: Boolean, id: String) { if (hindi) voiceHi = id else voiceEn = id }
+    /** A voice that must come from the server or from KIRA's own model (so the answer is spoken sentence by sentence). */
+    fun needsRemote(): Boolean = kindOf(voiceHi).let { it == "srv" || it == "own" } || kindOf(voiceEn).let { it == "srv" || it == "own" }
+    fun hasDevPick(): Boolean = kindOf(voiceHi) == "dev" || kindOf(voiceEn) == "dev"
+    /** Saved copies of a server voice are kept per picked voice, so changing the voice never replays an old one. */
+    fun cacheTag(hindi: Boolean): String = if (kindOf(voiceFor(hindi)) == "srv") "|" + voiceFor(hindi) else ""
+    /** Owner key of the fixed offline replies (they are made in the Hindi pick, in both spellings). */
+    fun phraseOwner(): String = persona + cacheTag(true)
+    /** Fixed replies are server-voice recordings: not used when Hindi is set to KIRA's own model or a phone voice. */
+    fun phrasesAllowed(): Boolean = kindOf(voiceHi).let { it == "" || it == "srv" }
+
     /** Last link of a voice pack (.zip) that was downloaded. */
     var packUrl: String
         get() = p.getString("packUrl", "") ?: ""
@@ -61,6 +94,13 @@ class Store(ctx: Context) {
     companion object {
         // Your own Worker URL. Change it on the pairing screen if it differs.
         val PERSONAS = listOf("", "friday", "jarvis", "edith")
+        /** "" (automatic), "srv" (Gemini / Chirp from the server), "own" (KIRA's offline model) or "dev" (a phone voice). */
+        fun kindOf(id: String): String = when {
+            id.startsWith("gemini:") || id.startsWith("chirp:") -> "srv"
+            id == "own" -> "own"
+            id.startsWith("dev:") -> "dev"
+            else -> ""
+        }
         const val DEFAULT_SERVER = "https://kira.deepanshu-kira.workers.dev"
     }
 }

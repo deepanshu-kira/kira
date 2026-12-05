@@ -4,9 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -40,12 +38,12 @@ class Hud(private val act: Activity) {
 
         /** A styled text box for use inside a popup. */
         fun input(act: Activity, hintText: String, multiline: Boolean = false, initial: String = ""): EditText = EditText(act).apply {
-            setHint(hintText); setText(initial); setHintTextColor(Color.parseColor("#6F7889")); setTextColor(Color.WHITE); textSize = 15f
+            setHint(hintText); setText(initial); setHintTextColor(Theme.textDim); setTextColor(Color.WHITE); textSize = 15f
             inputType = if (multiline) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                         else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             if (multiline) { minLines = 3; maxLines = 6; gravity = Gravity.TOP or Gravity.START }
             val d = act.resources.displayMetrics.density
-            background = GradientDrawable().apply { setColor(Theme.card); cornerRadius = 10 * d; setStroke((1 * d).toInt(), Theme.border) }
+            background = HudPanel(d, Theme.bg, Theme.border, 10f)
             setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
         }
     }
@@ -75,38 +73,48 @@ class Hud(private val act: Activity) {
     fun sticky() = apply { stickyMode = true }
 
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).toInt()
-    private fun bg(fill: Int, radius: Int, stroke: Int = 0) = GradientDrawable().apply {
-        setColor(fill); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke)
-    }
+    private fun bg(fill: Int, cut: Int, edge: Int = Theme.border, brackets: Boolean = false) =
+        HudPanel(act.resources.displayMetrics.density, fill, edge, cut.toFloat(), brackets)
+
+    private var header: View? = null
+    private var tallMode = false
+    /** v5.8.5: a part that stays fixed above the scrolling area (Settings status card and tabs). */
+    fun header(v: View) = apply { header = v }
+    /** v5.8.5: a taller popup for long screens (Settings). */
+    fun tall() = apply { tallMode = true }
 
     fun show(): Dialog? {
         if (act.isFinishing || act.isDestroyed) return null
         if (!stickyMode && sticky?.isShowing == true) return null // the sticky popup stays; this one is skipped
         dismissCurrent()
+        Fonts.init(act)
         val d = Dialog(act)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val screen = act.resources.displayMetrics
         val panel = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = bg(Theme.card, 24, Theme.border)
+            background = bg(Theme.card, 22, Theme.border, true)
             setPadding(dp(20), dp(18), dp(20), dp(14))
         }
         if (titleText.isNotEmpty()) panel.addView(TextView(act).apply {
-            text = titleText; textSize = 17f; setTextColor(Theme.accentSoft); typeface = Typeface.DEFAULT_BOLD
+            text = titleText.uppercase(); textSize = 15f; setTextColor(Theme.accentSoft); typeface = Fonts.display; letterSpacing = 0.12f
             setPadding(0, 0, 0, dp(10))
         })
+
+        header?.let { v -> (v.parent as? ViewGroup)?.removeView(v); panel.addView(v, LinearLayout.LayoutParams(-1, -2)) }
 
         val content = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         msg?.let { m -> content.addView(TextView(act).apply { text = m; textSize = 14.5f; setTextColor(Theme.text); setLineSpacing(0f, 1.15f); setTextIsSelectable(true); setPadding(0, 0, 0, dp(8)) }) }
         body?.let { v -> (v.parent as? ViewGroup)?.removeView(v); content.addView(v, LinearLayout.LayoutParams(-1, -2)) }
         labels?.forEachIndexed { i, l ->
             content.addView(TextView(act).apply {
-                text = l; textSize = 14f; setTextColor(Theme.text); background = bg(Theme.cardAlt, 10, Theme.border)
+                text = l; textSize = 14f; typeface = Fonts.medium; setTextColor(Theme.text); background = bg(Theme.cardAlt, 10)
                 setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true
                 setOnClickListener { d.dismiss(); onItem?.invoke(i) }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
-        val scroll = MaxScroll(act, (screen.heightPixels * 0.55f).toInt()).apply { addView(content); isVerticalScrollBarEnabled = false }
+        val maxBody = if (tallMode) maxOf(dp(160), minOf((screen.heightPixels * 0.56f).toInt(), screen.heightPixels - dp(330))) else (screen.heightPixels * 0.55f).toInt()
+        val scroll = MaxScroll(act, maxBody).apply { addView(content); isVerticalScrollBarEnabled = false }
         panel.addView(scroll, LinearLayout.LayoutParams(-1, -2))
 
         if (buttons.isNotEmpty()) {
@@ -114,12 +122,12 @@ class Hud(private val act: Activity) {
             val row = LinearLayout(act).apply { orientation = if (column) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(12), 0, 0) }
             for (b in buttons) {
                 val btn = Button(act).apply {
-                    text = b.label; isAllCaps = false; textSize = 13.5f; stateListAnimator = null
+                    text = b.label; isAllCaps = false; textSize = 13.5f; typeface = Fonts.semibold; stateListAnimator = null
                     minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
                     when (b.kind) {
-                        0 -> { setTextColor(Color.WHITE); background = bg(Color.parseColor("#7B6CFF"), 12) }
-                        1 -> { setTextColor(Color.parseColor("#F87171")); background = bg(Color.TRANSPARENT, 12, Color.parseColor("#F87171")) }
-                        else -> { setTextColor(Color.parseColor("#A5ADBD")); background = bg(Color.TRANSPARENT, 12, Theme.border) }
+                        0 -> { setTextColor(Theme.bg); background = bg(Theme.accent, 10, Theme.accent) }
+                        1 -> { setTextColor(Theme.danger); background = bg(Color.TRANSPARENT, 10, Theme.danger) }
+                        else -> { setTextColor(Theme.textDim); background = bg(Color.TRANSPARENT, 10) }
                     }
                     setPadding(dp(18), dp(10), dp(18), dp(10))
                     setOnClickListener { d.dismiss(); b.cb?.invoke() }

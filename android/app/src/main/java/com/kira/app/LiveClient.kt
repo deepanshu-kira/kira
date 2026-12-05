@@ -59,7 +59,7 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
     fun start() {
         if (running) return
         running = true
-        ui.onState("Live: jud rahi hoon...")
+        ui.onState("Live: Connecting...")
         bg {
             if (!fetchToken()) return@bg
             connect()
@@ -132,13 +132,13 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
     private fun reconnect() {
         ready = false
         if (retries++ >= 3) { fail("Live connection toot gayi"); return }
-        ui.onState("Live: dobara jud rahi hoon...")
+        ui.onState("Live: Reconnecting...")
         bg { Thread.sleep(800); if (running) connect() }
     }
 
     private fun handleMessage(raw: String) {
         val m = try { JSONObject(raw) } catch (e: Exception) { return }
-        if (m.has("setupComplete")) { ready = true; retries = 0; freshTried = false; startAudio(); ui.onState("Live: bolo"); return }
+        if (m.has("setupComplete")) { ready = true; retries = 0; freshTried = false; startAudio(); ui.onState("Live: Connected, bolo"); return }
         m.optJSONObject("sessionResumptionUpdate")?.let { if (it.optBoolean("resumable", true) && it.has("newHandle")) handle = it.getString("newHandle") }
         if (m.has("goAway")) { ws?.close(1000, "resume"); return }
         m.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
@@ -176,8 +176,10 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
         if (rec != null) return
         val inRate = 16000
         val minIn = AudioRecord.getMinBufferSize(inRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val r = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, inRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minIn, 6400))
-        if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(r.audioSessionId)?.enabled = true
+        // v5.9.4: a busy or refused microphone used to crash here; now Live says so and closes cleanly
+        val r = try { AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, inRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minIn, 6400)) } catch (e: Exception) { null }
+        if (r == null || r.state != AudioRecord.STATE_INITIALIZED) { try { r?.release() } catch (_: Exception) { }; fail("Live: mic khula nahi (dusri app use kar rahi hai ya permission nahi)"); return }
+        val aec = try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(r.audioSessionId)?.also { it.enabled = true } else null } catch (_: Exception) { null }
         rec = r
         val outRate = 24000
         val minOut = AudioTrack.getMinBufferSize(outRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -185,17 +187,26 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(outRate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
             .setBufferSizeInBytes(minOut * 4).setTransferMode(AudioTrack.MODE_STREAM).build().also { it.play() }
-        r.startRecording()
+        try { r.startRecording() } catch (e: Exception) { try { aec?.release() } catch (_: Exception) { }; fail("Live: mic start nahi hua"); return }
         Thread {
             val buf = ByteArray(3200) // 100 ms
+            var errs = 0
             while (running) {
                 val n = r.read(buf, 0, buf.size)
-                if (n > 0 && ready) {
-                    val audio = JSONObject().put("data", Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)).put("mimeType", "audio/pcm;rate=16000")
-                    ws?.send(JSONObject().put("realtimeInput", JSONObject().put("audio", audio)).toString())
+                if (n > 0) {
+                    errs = 0
+                    if (ready) {
+                        val audio = JSONObject().put("data", Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)).put("mimeType", "audio/pcm;rate=16000")
+                        ws?.send(JSONObject().put("realtimeInput", JSONObject().put("audio", audio)).toString())
+                    }
+                } else if (n < 0) { // v5.9.4: a failing mic used to spin this loop at full speed; now it waits, and after 3 s Live closes with a message
+                    if (++errs > 30) break
+                    try { Thread.sleep(100) } catch (_: InterruptedException) { break }
                 }
             }
-        }.start()
+            try { aec?.release() } catch (_: Exception) { }
+            if (running) fail("Live: mic chala gaya, dobara shuru karo")
+        }.also { it.isDaemon = true; it.start() }
     }
 
     /** KIRA STOP (from Telegram, dashboard or app) must end a running Live session. */

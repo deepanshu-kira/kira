@@ -130,7 +130,7 @@ object PhoneActions {
             .putExtra(AlarmClock.EXTRA_MESSAGE, p.optString("label", "KIRA")).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         "dial" -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.optString("number")))
         "sms" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + p.optString("number"))).putExtra("sms_body", p.optString("text"))
-        "wa_new" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + p.optString("number") + "?text=" + URLEncoder.encode(p.optString("text"), "UTF-8")))
+        "wa_new" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + waDigits(p.optString("number")) + "?text=" + URLEncoder.encode(p.optString("text"), "UTF-8")))
         "open_app" -> appIntent(ctx, p.optString("name"))
         "maps" -> mapsIntent(ctx, p.optString("query"), p.optBoolean("navigate"))
         else -> null
@@ -205,9 +205,9 @@ object PhoneActions {
             "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
             else -> return Result(false, "key samajh nahi aaya: $key")
         }
-        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
-        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        MediaCtl.forget() // an explicit command: KIRA must not restart or stop music on her own afterwards
+        MediaCtl.send(ctx, code)
+        if (key == "pause") MediaCtl.takeFocus(ctx) // players that ignore the pause key stop when they lose audio focus
         return Result(true, "music $key")
     }
 

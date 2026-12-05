@@ -25,7 +25,7 @@
 
     <application
         android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:label="@string/app_name"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar" android:usesCleartextTraffic="false">
+        android:theme="@style/KiraTheme" android:usesCleartextTraffic="false">
 
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:showWhenLocked="true" android:turnScreenOn="true" android:windowSoftInputMode="adjustResize|stateHidden">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

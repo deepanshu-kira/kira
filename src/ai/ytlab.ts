@@ -113,7 +113,7 @@ export async function setBossNiche(env: Env, n: Partial<BossNiche>): Promise<Bos
 const winnerLine = (w: Winner) => `- ${str(w.title, 90)} | ${str(w.channel, 30)} | ${w.short ? 'Short' : 'Long'} ${fmtDur(w.durationSec)} | ${compact(w.perDay)} views/day | ${w.ageDays} din purani`;
 
 /** Studies the niche (Boss's word, else his channel's topic), what other creators are winning with right now, and YouTube search suggestions, then adds new ideas to the bank.
- *  The channel's own numbers only count while it is active: an old channel says nothing about today's audience. About 30 requests and 210 quota units. */
+ *  The channel's own numbers only count while it is active: an old channel says nothing about today's audience. About 30 requests: about 10 shared quota units plus 2 of the 100 daily search calls (v5.11). */
 export async function researchIdeas(env: Env, o: { focus?: string; now?: number } = {}): Promise<{ ideas: Idea[]; niche: string; inactive: boolean; winners: number }> {
   const now = o.now ?? Date.now();
   const boss = await loadBossNiche(env);
@@ -143,7 +143,7 @@ export async function researchIdeas(env: Env, o: { focus?: string; now?: number 
   const nn = (() => { try { return JSON.parse(niche); } catch { return {}; } })();
   if (!str(nn.niche, 80) && !boss) throw new ToolRefusal('Niche samajh nahi aayi. Bata do, jaise: "meri niche Hindi tech tips hai".');
 
-  // 2) what people search (free) and what other creators win with right now (about 100 quota units per phrase)
+  // 2) what people search (free) and what other creators win with right now (1 of the 100 daily search calls per phrase, v5.11)
   const sugg = (await Promise.all(seeds.map((x) => suggestKeywords(x, 'hi').catch(() => [] as string[])))).flat();
   const uniq = [...new Set(sugg)].slice(0, 40);
   const wins: Winner[] = [];

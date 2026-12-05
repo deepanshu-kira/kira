@@ -16,6 +16,7 @@ const PATTERNS: [Exclude<Agent, 'general'>, RegExp][] = [
   ['tube', /\b(youtube|channel|video|comment|subscriber|views?|script|content|idea|thumbnail|short|upload|caption|tag|title|reel|seo|analytics|playlist|keyword|ctr|retention|subscribe|watch ?time|monetiz\w*|trending|rank\w*|hashtag|description|publish|schedule)s?\b|यूट्यूब|वीडियो|चैनल|कमेंट|सब्सक्राइबर/i],
   ['phone', /\b(alarm|timer|torch|flashlight|dial|call|sms|text message|whatsapp|watsapp|open app)\b|अलार्म|टाइमर|टॉर्च|कॉल|एसएमएस|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|फोन करो/i],
   ['scout', /\b(research|compare|analyse|analyze|summarise|summarize|deep dive|vs\b|versus)\b/i],
+  ['scout', /\b(google|internet|latest|dhundh\w*|dhoondh\w*|dhoond\w*|pata kar\w*|net pe|net se|web par|web pe)\b|गूगल|इंटरनेट|ढूंढ\w*|पता कर\w*/i],
   ['scout', /\b(news|khabar|khabr|khabren|search|research|article|summari[sz]e)\b|https?:\/\/|खबर|ख़बर|खबरें|समाचार|न्यूज़|न्यूज|सर्च/i],
 ];
 
@@ -47,14 +48,14 @@ export function routeAgent(text: string, prev?: string | null): Agent {
   return bestAgent(prev);
 }
 
-const CORE = ['get_time', 'search_memory', 'doc_search', 'save_note', 'set_reminder', 'list_reminders', 'health_report', 'run_command', 'my_location'];
+const CORE = ['get_time', 'search_memory', 'doc_search', 'save_note', 'set_reminder', 'list_reminders', 'health_report', 'run_command', 'my_location', 'web_ask'];
 // v5.0: reaching people is one family. The mail, phone and general specialists all see it, so "mail padh ke Rahul ko WhatsApp kar do" works in ONE turn.
 // Every one of these is L2: the exact text shows up in the chat with Approve / Reject (or runs at once only if Boss turned Autopilot on). Scout, tube, stock and life never get them.
 const COMMS = ['mail_find_contact', 'mail_send', 'mail_send_reply', 'phone_call', 'phone_dial', 'phone_sms_send', 'phone_sms', 'phone_wa_send', 'phone_wa_new', 'wa_reply', 'wa_allow'];
 const TOOLS: Record<Agent, string[]> = {
-  general: [...CORE, 'team_ask', 'phone_open_app', 'phone_maps', 'phone_alarm', 'phone_timer', 'phone_torch', 'forget_fact', 'automation_add', 'automation_list', 'automation_delete', 'mail_unread', 'mail_read', 'calendar_today', 'calendar_week', 'calendar_create', 'youtube_stats', 'youtube_videos', 'youtube_channel_info', 'youtube_analytics', 'youtube_video_info', 'youtube_analyze_video', 'studio_seo_audit', 'studio_channel_audit', ...COMMS, ...GENERAL_LIFE_TOOLS, ...GENERAL_FIT_TOOLS, ...skillTools.map((t) => t.name)],
+  general: [...CORE, 'web_learn', 'holiday_sync', 'team_ask', 'phone_open_app', 'phone_maps', 'phone_alarm', 'phone_timer', 'phone_torch', 'forget_fact', 'automation_add', 'automation_list', 'automation_delete', 'mail_unread', 'mail_read', 'calendar_today', 'calendar_week', 'calendar_create', 'youtube_stats', 'youtube_videos', 'youtube_channel_info', 'youtube_analytics', 'youtube_video_info', 'youtube_analyze_video', 'studio_seo_audit', 'studio_channel_audit', ...COMMS, ...GENERAL_LIFE_TOOLS, ...GENERAL_FIT_TOOLS, ...skillTools.map((t) => t.name)],
   mail: [...CORE, ...SHARED_SKILLS, 'mail_unread', 'mail_read', 'calendar_today', 'calendar_week', 'calendar_create', ...COMMS],
-  stock: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.stock, 'stock_hot_picks', 'stock_watchlist', 'stock_alerts', 'stock_quote', 'stock_global_cues', 'stock_demo_positions', 'list_rules', 'add_rule', 'delete_rule'],
+  stock: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.stock, 'holiday_sync', 'stock_hot_picks', 'stock_watchlist', 'stock_alerts', 'stock_quote', 'stock_global_cues', 'stock_demo_positions', 'list_rules', 'add_rule', 'delete_rule'],
   tube: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.tube, 'youtube_stats', 'youtube_comments', 'youtube_reply', 'youtube_videos', 'youtube_upload', 'youtube_update', 'studio_metadata', 'studio_ideas', 'studio_script', 'studio_mood', 'studio_plan_add', 'studio_plan_list', ...ytProNames, ...ytLabNames],
   phone: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.phone, 'phone_alarm', 'phone_timer', 'phone_torch', 'phone_open_app', 'phone_maps', ...COMMS, 'mail_unread', 'mail_read'],
   scout: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.scout, 'news_search', 'read_url'],

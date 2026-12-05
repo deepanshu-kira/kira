@@ -442,7 +442,7 @@ class MainActivity : Activity() {
         val help = if (!WaStore.enabled(this))
             "\n\nAgar Notification access ka switch grey ya band ho jaata hai (Android 13+): 'App info' kholo, upar teen dot wale menu mein 'Allow restricted settings' dabao, phir wapas switch ON karo."
         else ""
-        val tail = if (list.isEmpty()) "\n\nAbhi koi allowed contact ka message nahi aaya.\nSettings > "WhatsApp: allowed contact jodo" mein naam likho (naam wahi jo WhatsApp mein dikhta hai), ya KIRA se bolo "Rahul ko WhatsApp allow karo"."
+        val tail = if (list.isEmpty()) "\n\nAbhi koi allowed contact ka message nahi aaya.\nSettings > \"WhatsApp: allowed contact jodo\" mein naam likho (naam wahi jo WhatsApp mein dikhta hai), ya KIRA se bolo \"Rahul ko WhatsApp allow karo\"."
                    else "\n\nKisko reply karna hai? Tap karo."
         val h = Hud(this).title("WhatsApp").message(WaStore.status(this) + help + tail)
         if (list.isNotEmpty()) h.items(list.map { it.contact + ": " + it.say.take(80) }) { i -> replyDialog(list[i]) }

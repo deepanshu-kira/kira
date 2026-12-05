@@ -38,9 +38,9 @@ export async function fridayCommand(env: Env, text: string): Promise<string | nu
   if (cmd === '/friday') {
     if (!a.length) return status(env);
     const [what, val] = [a[0].toLowerCase(), (a[1] ?? '').toLowerCase()];
-    const jobNames = [...BRIEF_NAMES, 'mail', 'rules'] as string[];
+    const jobNames = [...BRIEF_NAMES, 'mail', 'rules', 'ytlab', 'ytidea'] as string[];
     if (!jobNames.includes(what)) return `Ye naam nahi pehchana. Options: ${jobNames.join(', ')}`;
-    const isBrief = (BRIEF_NAMES as readonly string[]).includes(what);
+    const isBrief = (BRIEF_NAMES as readonly string[]).includes(what) || what === 'ytlab' || what === 'ytidea';
     if (val === 'on') { await setSetting(env, `job_${what}`, ''); await audit(env, 'friday_config', 'L3', 'ok', `${what} on`); return `${what} ON (default time).`; }
     if (val === 'off') { await setSetting(env, `job_${what}`, 'off'); await audit(env, 'friday_config', 'L3', 'ok', `${what} off`); return `${what} OFF.`; }
     if (isBrief && parseHHMM(val) !== null) { const m = parseHHMM(val) as number; await setSetting(env, `job_${what}`, fmtHHMM(m)); await audit(env, 'friday_config', 'L3', 'ok', `${what} ${fmtHHMM(m)}`); return `${what} ab ${fmtHHMM(m)} IST par aayegi.`; }

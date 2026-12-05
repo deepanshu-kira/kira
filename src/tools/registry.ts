@@ -17,6 +17,8 @@ import { phoneTools } from './phone.ts';
 import { writeTools } from './write.ts';
 import { scoutTools } from './scout.ts';
 import { studioTools } from './studio.ts';
+import { ytProTools } from './ytpro.ts';
+import { ytLabTools } from './ytlab.ts';
 import { automationTools } from './automation.ts';
 import { opsTools } from './ops.ts';
 import { lifeTools } from './life.ts';
@@ -215,6 +217,8 @@ const tools: Tool[] = [
   ...writeTools,
   ...scoutTools,
   ...studioTools,
+  ...ytProTools,
+  ...ytLabTools,
   ...automationTools,
   ...opsTools,
   ...lifeTools,

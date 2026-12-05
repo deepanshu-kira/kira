@@ -159,10 +159,12 @@ object OfflineBrain {
     private val WAKE = Regex("^(?:(?:hey|hello|hi|ok|okay|suno|sunna|हे|हेलो|हैलो|सुनो)\\s+)*(?:kira|keera|kiraa|kiara|kiyara|किरा|कीरा|किआरा)(?=[\\s,.:!?-]|$)[\\s,.:!-]*", I)
 
     /** Removes the wake word ("Hey Kira, ...") and end punctuation; normalises "wi-fi" and "flash light". */
+    private val WIFI = Regex("wi[- ]?fi", I)
+    private val FLASHLIGHT = Regex("flash ?light", I)
     private fun clean(raw: String): String {
         var s = raw.trim()
         s = WAKE.replace(s, "")
-        s = s.replace(Regex("wi[- ]?fi", I), "wifi").replace(Regex("flash ?light", I), "torch")
+        s = s.replace(WIFI, "wifi").replace(FLASHLIGHT, "torch")
         return s.trim().trimEnd('.', '!', '?', '।', ',').trim()
     }
 

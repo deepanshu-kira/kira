@@ -269,7 +269,7 @@ test('android: persona is stored from a fixed list, sent as X-Kira-Persona, and 
   const r = (f: string) => readFileSync(new URL(`../android/app/src/main/java/com/kira/app/${f}`, import.meta.url), 'utf8');
   assert.match(r('Store.kt'), /val PERSONAS = listOf\("", "friday", "jarvis", "edith"\)/);
   assert.match(r('Store.kt'), /takeIf \{ it in PERSONAS \}/);
-  assert.match(r('Api.kt'), /setRequestProperty\("x-kira-persona", s\.persona\)/);
+  assert.match(r('Api.kt'), /header\("x-kira-persona", s\.persona\)/);
   assert.match(r('MainActivity.kt'), /AI chuno: \$\{personaLabel\(store\.persona\)\}/);
   assert.match(r('MainActivity.kt'), /private fun cyclePersona\(\)/);
 });

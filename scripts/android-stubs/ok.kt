@@ -1,6 +1,6 @@
 package okhttp3
 import java.util.concurrent.TimeUnit
-class Response
+class Response { val code: Int = 0 }
 class Request private constructor() {
     class Builder { fun url(u: String): Builder = this; fun build(): Request = Request() }
 }

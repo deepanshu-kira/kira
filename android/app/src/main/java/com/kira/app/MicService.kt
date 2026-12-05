@@ -64,7 +64,7 @@ class MicService : Service() {
         NetWatch.register(this)
         val sleepIntent = PendingIntent.getService(this, 1, Intent(this, MicService::class.java).setAction("SLEEP"), PendingIntent.FLAG_IMMUTABLE)
         val pauseIntent = PendingIntent.getService(this, 2, Intent(this, MicService::class.java).setAction("PAUSE"), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, Notifs.CH_SVC).setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("KIRA sun rahi hai")
+        val n = Notification.Builder(this, Notifs.CH_SVC).setSmallIcon(R.drawable.ic_notif).setContentTitle("KIRA sun rahi hai")
             .setContentText("Bolo: Hey Kira / Hello Kira / Kira / Suno Kira").setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Pause", pauseIntent).build())
             .addAction(Notification.Action.Builder(null, "Sleep", sleepIntent).build()).build()

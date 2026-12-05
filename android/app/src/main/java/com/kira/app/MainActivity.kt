@@ -22,10 +22,12 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -37,7 +39,7 @@ import org.json.JSONObject
 
 /** KIRA HUD: glowing core, chat, approvals, and panels. Built in code on purpose (no libraries, nothing to configure). */
 class MainActivity : Activity() {
-    companion object { @Volatile var visible = false; private const val CAMERA_REQ = 80 }
+    companion object { @Volatile var visible = false; private const val CAMERA_REQ = 80; private const val REQ_BACKUP_SAVE = 81; private const val REQ_BACKUP_LOAD = 82 }
 
     private lateinit var store: Store
     private lateinit var core: CoreView
@@ -49,12 +51,25 @@ class MainActivity : Activity() {
     private lateinit var speaker: Speaker
     private var recognizer: SpeechRecognizer? = null
     private var meeting: MeetingRecorder? = null
-    private var lang = "hi-IN"
+    private var lang = "en-IN" // default English; saved in Store.lang
     // v3.4: Boss can speak Hindi, English or another Indian language; KIRA's server understands all of them
     private val langList = listOf("hi-IN" to "\u0939\u093F\u0902", "en-IN" to "EN", "pa-IN" to "PA", "mr-IN" to "MR", "bn-IN" to "BN", "gu-IN" to "GU", "ta-IN" to "TA", "te-IN" to "TE", "kn-IN" to "KN", "ml-IN" to "ML", "ur-IN" to "UR")
-    private fun nextLang() { val i = langList.indexOfFirst { it.first == lang }; lang = langList[(i + 1) % langList.size].first }
+    private fun nextLang() { val i = langList.indexOfFirst { it.first == lang }; lang = langList[(i + 1) % langList.size].first; store.lang = lang }
     private fun langLabel(): String = langList.firstOrNull { it.first == lang }?.second ?: "EN"
     private var live: LiveClient? = null
+    private lateinit var micB: ImageView
+    private lateinit var stopB: ImageView
+    private lateinit var voiceB: ImageView
+    private var forceOnline = false // offline speech pack missing: listen online (set once, for this run)
+    private var lastWarm = 0L
+    private var lastHeavy = 0L
+    /** Continuous conversation: after KIRA finishes speaking, the mic opens again by itself until Boss presses Stop. */
+    @Volatile private var convo = false
+    @Volatile private var listening = false
+    @Volatile private var inflight = 0
+    @Volatile private var reqGen = 0 // bumped by Stop: an answer that arrives later is shown but not spoken
+    private var emptyStreak = 0
+    private var pendingBackup: String? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun locked() = (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
@@ -85,8 +100,17 @@ class MainActivity : Activity() {
         setPadding(dp(18), dp(8), dp(18), dp(8)); typeface = medium; press(onClick)
     }
 
-    private fun chip(label: String, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 13f; setTextColor(c("#ECEEF4")); gravity = Gravity.CENTER; typeface = medium
+    private fun icon(res: Int, tint: Int, size: Int = 18) = resources.getDrawable(res, theme).mutate().apply { setTint(tint); setBounds(0, 0, dp(size), dp(size)) }
+
+    /** Round button with a vector icon (v5.3 look: line icons instead of emoji). */
+    private fun iconBtn(res: Int, fill: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(res); setColorFilter(Color.WHITE); scaleType = ImageView.ScaleType.CENTER_INSIDE; contentDescription = desc
+        setPadding(dp(9), dp(9), dp(9), dp(9)); background = roundBg(fill, oval = true); isClickable = true; press(onClick)
+    }
+
+    private fun chip(label: String, iconRes: Int, onClick: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 13f; setTextColor(c("#ECEEF4")); gravity = Gravity.CENTER_VERTICAL; typeface = medium
+        setCompoundDrawablesRelative(icon(iconRes, c("#38BDF8")), null, null, null); compoundDrawablePadding = dp(7)
         background = roundBg(c("#141826"), 20, c("#262C3D"))
         setPadding(dp(14), dp(9), dp(14), dp(9)); isClickable = true; press(onClick)
     }
@@ -99,8 +123,9 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         store = Store(this)
+        lang = store.lang
         speaker = Speaker.get(this)
-        speaker.onDone = { ui { core.state = CoreView.State.IDLE } }
+        speaker.onDone = { ui { core.state = CoreView.State.IDLE; renderConvo(); resumeConvo() } }
         Notifs.channels(this)
         NetWatch.register(this)
 
@@ -120,7 +145,9 @@ class MainActivity : Activity() {
             background = roundBg(c("#13171F"), 20, c("#2A3040")); setPadding(dp(12), dp(5), dp(12), dp(5))
         }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); head.addView(status)
+        voiceB = iconBtn(R.drawable.ic_speaker, c("#7B6CFF"), "Awaaz mein jawab ON/OFF") { toggleVoice() }
+        head.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(voiceB, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(8) }); head.addView(status)
 
         core = CoreView(this)
         log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(6), dp(2), dp(6)) }
@@ -128,14 +155,16 @@ class MainActivity : Activity() {
         approvals = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val panels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((name, fn) in listOf<Pair<String, () -> Unit>>(
-            "\u25A6 Dashboard" to { openDash() }, "\u2709 Mail" to { panel("Mail", "/mail") }, "\uD83D\uDCC8 Portfolio" to { panel("Portfolio", "/portfolio") }, "\uD83D\uDCF0 Feed" to { panel("Feed", "/feed") },
-            "\uD83C\uDF99 Live" to { toggleLive() }, "\uD83D\uDDBC Photo/PDF" to { pickMedia() }, "\uD83D\uDCF7 Camera" to { takePhoto() }, "\u25B6 YouTube" to { ytFlow() },
-            "\uD83D\uDCAC WhatsApp" to { whatsApp() }, "\uD83D\uDCDD Meeting" to { toggleMeeting() }, "\u2699 Settings" to { settings() },
-        )) panels.addView(chip(name, fn).apply {
-            if (name.endsWith("Dashboard")) { // v5.1: the full dashboard is the main way to reach every control
+        for ((name, ic, fn) in listOf<Triple<String, Int, () -> Unit>>(
+            Triple("Dashboard", R.drawable.ic_dash) { openDash() }, Triple("Mail", R.drawable.ic_mail) { panel("Mail", "/mail") },
+            Triple("Portfolio", R.drawable.ic_chart) { panel("Portfolio", "/portfolio") }, Triple("Feed", R.drawable.ic_feed) { panel("Feed", "/feed") },
+            Triple("Live", R.drawable.ic_live) { toggleLive() }, Triple("Photo/PDF", R.drawable.ic_photo) { pickMedia() }, Triple("Camera", R.drawable.ic_camera) { takePhoto() },
+            Triple("YouTube", R.drawable.ic_play) { ytFlow() }, Triple("WhatsApp", R.drawable.ic_chat) { whatsApp() }, Triple("Meeting", R.drawable.ic_note) { toggleMeeting() },
+            Triple("Backup", R.drawable.ic_backup) { backupDialog() }, Triple("Settings", R.drawable.ic_gear) { settings() },
+        )) panels.addView(chip(name, ic, fn).apply {
+            if (name == "Dashboard") { // v5.1: the full dashboard is the main way to reach every control
                 background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(c("#7B6CFF"), c("#38BDF8"))).apply { cornerRadius = dp(20).toFloat() }
-                setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; elevation = dp(4).toFloat()
+                setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; elevation = dp(4).toFloat(); setCompoundDrawablesRelative(icon(R.drawable.ic_dash, Color.WHITE), null, null, null)
             }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
         val panelScroll = HorizontalScrollView(this).apply { addView(panels); isHorizontalScrollBarEnabled = false }
@@ -144,10 +173,11 @@ class MainActivity : Activity() {
             hint = "Likho ya bolo..."; setHintTextColor(c("#6F7889")); setTextColor(Color.WHITE); textSize = 15f
             background = null; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; maxLines = 3
         }
-        val sendB = roundBtn("\u27A4", c("#7B6CFF")) { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
-        val micB = roundBtn("\uD83C\uDFA4", c("#38BDF8")) { listen() }.apply { setOnLongClickListener { nextLang(); toast("Bhasha: $lang"); true } }
-        val langB = roundBtn("\u0939\u093F\u0902", c("#13171F")) { }.apply {
-            textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(c("#7B6CFF")); background = roundBg(c("#13171F"), 20, c("#2A3040"), false)
+        val sendB = iconBtn(R.drawable.ic_send, c("#7B6CFF"), "Bhejo") { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
+        micB = iconBtn(R.drawable.ic_mic, c("#38BDF8"), "Mic: continuous baat") { toggleConvo() }.apply { setOnLongClickListener { nextLang(); toast("Bhasha: $lang"); true } }
+        stopB = iconBtn(R.drawable.ic_stop, c("#EF4444"), "Stop: mic aur awaaz band") { stopAll("Roka: mic aur awaaz band") }.apply { alpha = .45f }
+        val langB = roundBtn(langLabel(), c("#13171F")) { }.apply {
+            textSize = 12f; typeface = Typeface.DEFAULT_BOLD; setTextColor(c("#7B6CFF")); background = roundBg(c("#13171F"), 20, c("#2A3040"), false)
             setOnClickListener { nextLang(); text = langLabel(); toast("Bolne ki bhasha: $lang") }
         }
         val bar = LinearLayout(this).apply {
@@ -155,9 +185,10 @@ class MainActivity : Activity() {
             background = roundBg(c("#13171F"), 10, c("#7B6CFF")); setPadding(dp(16), dp(4), dp(6), dp(4))
         }
         bar.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(langB, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(6) })
-        bar.addView(micB, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(6) })
-        bar.addView(sendB, LinearLayout.LayoutParams(dp(42), dp(42)))
+        bar.addView(langB, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(4) })
+        bar.addView(micB, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(4) })
+        bar.addView(stopB, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(4) })
+        bar.addView(sendB, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         root.addView(head)
         root.addView(panelScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(4) })
@@ -166,6 +197,7 @@ class MainActivity : Activity() {
         root.addView(logScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.5f))
         root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         setContentView(root)
+        renderVoice()
 
         // Ask for permissions FIRST and open the pairing popup only afterwards, so the two popups never fight for the screen.
         val need = buildList { add(Manifest.permission.RECORD_AUDIO); add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION); if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS) }
@@ -186,15 +218,16 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume(); visible = true
+        Api.warm(this) // opens the server connection now, so the first message does not wait for it
         WaStore.ensureBound(this) // reconnect the WhatsApp reader if Android dropped it
         Where.sync(this)
         refresh()
-        if (intent?.getBooleanExtra("listen", false) == true) { intent.removeExtra("listen"); listen() }
+        if (intent?.getBooleanExtra("listen", false) == true) { intent.removeExtra("listen"); convo = true; emptyStreak = 0; renderConvo(); listen() }
         if (intent?.getBooleanExtra("ytgo", false) == true) { intent.removeExtra("ytgo"); ytContinue() }
     }
-    override fun onPause() { visible = false; live?.stop(); if (live != null) MicService.resumeMic(); super.onPause() } // Live mic is only on while the app is on screen
+    override fun onPause() { visible = false; if (convo || listening) stopAll(); live?.stop(); if (live != null) MicService.resumeMic(); super.onPause() } // Live mic is only on while the app is on screen
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i }
-    override fun onDestroy() { Hud.dismissCurrent(); recognizer?.destroy(); meeting?.stop(); Notifs.clearOngoing(this); super.onDestroy() }
+    override fun onDestroy() { speaker.onDone = null; Hud.dismissCurrent(); recognizer?.destroy(); meeting?.stop(); Notifs.clearOngoing(this); super.onDestroy() }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
     private fun append(t: String) {
@@ -208,9 +241,27 @@ class MainActivity : Activity() {
         if (t.isBlank()) { clearLive(); return }
         val b = liveBubble ?: addBubble(t, false).also { liveBubble = it }
         b.text = t
-        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        scrollDown()
     }
-    private fun clearLive() { liveBubble?.let { log.removeView(it) }; liveBubble = null }
+    private fun clearLive() { liveBubble?.let { log.removeView(it) }; liveBubble = null; liveText = "" }
+
+    /** Words arrive many times a second. Redrawing the whole chat for each one made the app crawl, so the text is drawn at most every 70 ms (the newest text always wins). */
+    private var liveText = ""
+    private var livePosted = false
+    private fun showLiveSoon(t: String) {
+        liveText = t
+        if (livePosted) return
+        livePosted = true
+        logScroll.postDelayed({ livePosted = false; if (!isFinishing && !isDestroyed) showLive(liveText) }, 70)
+    }
+
+    /** One scroll to the bottom per 40 ms, however many bubbles or words came in. scrollTo (not fullScroll): fullScroll also moves the keyboard focus to the chat, which could pull it away from the typing box while an answer streams in. */
+    private var scrollPending = false
+    private fun scrollDown() {
+        if (scrollPending) return
+        scrollPending = true
+        logScroll.postDelayed({ scrollPending = false; logScroll.scrollTo(0, log.height) }, 40)
+    }
 
     private fun addBubble(body: String, mine: Boolean): TextView {
         val bubble = TextView(this).apply {
@@ -222,7 +273,10 @@ class MainActivity : Activity() {
         log.addView(bubble, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = if (mine) Gravity.END else Gravity.START; bottomMargin = dp(8)
         })
-        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        // The chat used to grow without limit: hundreds of views made every new word slower. Only the newest 80 stay (an approval card that is still waiting is never removed).
+        var i = 0
+        while (log.childCount > 80 && i < log.childCount) { val v = log.getChildAt(i); if (cards.containsValue(v)) i++ else log.removeViewAt(i) }
+        scrollDown()
         return bubble
     }
 
@@ -232,12 +286,17 @@ class MainActivity : Activity() {
         ui { status.text = label } // refresh() is also called from background threads
         if (store.token.isEmpty()) return
         if (!online) return // everything below needs the internet; phone-only commands and offline notes still work
-        Push.register(this)
         OutboxSync.run(this)
         // Entries written offline (kharcha, task, paani ...) are saved on the server now, and the offline copy of tasks/habits/kharcha is refreshed.
-        OfflineQueue.sync(this) { msg -> ui { append("KIRA: $msg") } }
-        PendingMeetings.upload(this) { msg -> ui { append("KIRA: $msg") } }
-        OfflineCache.refresh(this, locked())
+        // This heavier part runs at most once a minute, so it does not slow down every answer.
+        val now = System.currentTimeMillis()
+        if (now - lastHeavy > 60_000) {
+            lastHeavy = now
+            Push.register(this)
+            OfflineQueue.sync(this) { msg -> ui { append("KIRA: $msg") } }
+            PendingMeetings.upload(this) { msg -> ui { append("KIRA: $msg") } }
+            OfflineCache.refresh(this, locked())
+        }
         bg {
             val r = Api.call(this, "GET", "/approvals")
             val arr = r.json?.optJSONArray("pending")
@@ -268,7 +327,7 @@ class MainActivity : Activity() {
         cards[id] = box
         if (inline) {
             log.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-            logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+            scrollDown()
         } else approvals.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
     }
 
@@ -297,7 +356,8 @@ class MainActivity : Activity() {
     /** Shows and speaks an answer the phone worked out by itself (OfflineBrain). */
     private fun showReply(r: OReply) {
         append("KIRA: ${r.say}")
-        if (r.spoken.isNotEmpty()) { core.state = CoreView.State.SPEAKING; speaker.say(r.spoken) } else core.state = CoreView.State.IDLE
+        val talk = if (lang.startsWith("en")) r.say else r.spoken
+        if (talk.isNotEmpty() && store.voiceOn) { core.state = CoreView.State.SPEAKING; speaker.say(talk) } else { core.state = CoreView.State.IDLE; resumeConvo() }
     }
 
     private fun offlineReply(text: String) {
@@ -314,7 +374,10 @@ class MainActivity : Activity() {
         append("Boss: $text")
         core.state = CoreView.State.THINKING
         val online = Net.online(this)
+        val gen = reqGen
+        inflight++
         bg {
+          try {
             val local = try { OfflineBrain.tryLocal(this, text, online) } catch (e: Exception) { null }
             if (local != null) { ui { showReply(local) }; return@bg }
             if (store.token.isEmpty() && online) { ui { core.state = CoreView.State.IDLE; pair() }; return@bg }
@@ -323,16 +386,36 @@ class MainActivity : Activity() {
             // v5.0: the answer is written word by word (/chat/stream). Approval cards arrive inside the same chat, with the exact content and the buttons.
             val acc = StringBuilder()
             var fin: JSONObject? = null
+            // Speak while writing (English + fast voice): each finished sentence goes to the voice at once, so KIRA starts talking after the first sentence.
+            val canStream = store.voiceOn && store.fastVoice && lang.startsWith("en")
+            var streaming = false
+            var streamed = 0
             var httpCode = Api.stream(this, "/chat/stream", body) { ev, d ->
                 when (ev) {
-                    "delta" -> { acc.append(d.optString("t")); val so = acc.toString(); ui { showLive(so) } }
-                    "reset" -> { acc.setLength(0); ui { clearLive() } }
+                    "delta" -> {
+                        acc.append(d.optString("t")); val so = acc.toString()
+                        if (gen == reqGen) ui { showLiveSoon(so) }
+                        if (canStream && gen == reqGen) {
+                            var cut = -1
+                            for (i in so.length - 1 downTo streamed) {
+                                val ch = so[i]
+                                if (ch == '!' || ch == '?' || ch == '\n' || ch == '\u0964' || (ch == '.' && i + 1 < so.length && so[i + 1].isWhitespace())) { cut = i; break }
+                            }
+                            if (cut >= streamed && cut + 1 - streamed >= 12) {
+                                val chunk = so.substring(streamed, cut + 1); streamed = cut + 1
+                                val first = !streaming; streaming = true
+                                ui { if (gen == reqGen) { if (first) { speaker.streamBegin(); core.state = CoreView.State.SPEAKING }; speaker.streamAdd(chunk) } }
+                            }
+                        }
+                    }
+                    "reset" -> { acc.setLength(0); streamed = 0; if (streaming) { streaming = false; ui { speaker.stop() } }; ui { clearLive() } }
                     "status" -> { val kind = d.optString("type"); ui { status.text = if (kind == "tool") "KIRA: kaam kar rahi hoon..." else if (kind == "check") "KIRA: dobara check kar rahi hoon..." else "KIRA: soch rahi hoon..." } }
                     "final" -> { fin = d }
                 }
             }
             var j: JSONObject? = fin
             if (j == null && httpCode != 401) { // the stream did not work: the plain /chat gives the same answer in one piece
+                if (streaming) { streaming = false; ui { speaker.stop() } }
                 ui { clearLive() }
                 val r = Api.call(this, "POST", "/chat", body)
                 // code 0 = the request never got through; 502-504 = Cloudflare could not reach the Worker. Both: use the offline fallback.
@@ -347,30 +430,121 @@ class MainActivity : Activity() {
                 clearLive()
                 append("KIRA: $say")
                 addApprovals(pend, true)
-                if (say.isNotEmpty()) { core.state = CoreView.State.SPEAKING; speaker.say(spoken) } else core.state = CoreView.State.IDLE
+                if (gen != reqGen) core.state = CoreView.State.IDLE // Boss pressed Stop meanwhile: the text is shown, KIRA stays quiet
+                else if (!store.voiceOn) { core.state = CoreView.State.IDLE; resumeConvo() } // voice mode OFF: text only
+                else if (streaming) { // the rest of the answer after the last spoken sentence
+                    val all = acc.toString(); val tail = if (streamed < all.length) all.substring(streamed).trim() else ""
+                    if (tail.isNotEmpty()) speaker.streamAdd(tail)
+                    speaker.streamEnd()
+                }
+                else if (say.isNotEmpty()) { core.state = CoreView.State.SPEAKING; speaker.say(spoken) } else { core.state = CoreView.State.IDLE; resumeConvo() }
                 if (httpCode == 401) pair()
             }
-            OutboxSync.run(this) // a spoken "alarm laga do" is queued on the server; fetch it right away
-            refresh()
+            refresh() // also fetches the outbox (a spoken "alarm laga do" is queued on the server). It used to be fetched twice here, one request more for every message.
+          } finally { inflight-- }
         }
     }
 
-    private fun listen() {
+    // ---- continuous conversation: mic (toggle) and Stop
+    private fun renderConvo() {
+        micB.background = roundBg(if (convo) c("#F59E0B") else c("#38BDF8"), oval = true)
+        stopB.alpha = if (convo || listening || speaker.speaking || live?.active == true || core.state != CoreView.State.IDLE) 1f else .45f
+        if (convo) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // ---- voice mode (ON: KIRA speaks) and quick-start helpers
+    private fun renderVoice() {
+        voiceB.setImageResource(if (store.voiceOn) R.drawable.ic_speaker else R.drawable.ic_speaker_off)
+        voiceB.background = roundBg(if (store.voiceOn) c("#7B6CFF") else c("#3A3F4D"), oval = true)
+    }
+    private fun toggleVoice() {
+        store.voiceOn = !store.voiceOn; renderVoice()
+        if (!store.voiceOn) { speaker.stop(); core.state = CoreView.State.IDLE; renderConvo(); resumeConvo() }
+        toast(if (store.voiceOn) "Voice mode ON: KIRA bolkar jawab degi" else "Voice mode OFF: sirf likha hua jawab")
+    }
+    /** Wakes the Worker connection (TLS, cold start) while Boss is still speaking, so the answer starts sooner. */
+    private fun warmUp() {
+        val now = System.currentTimeMillis()
+        if (now - lastWarm < 45_000 || store.token.isEmpty() || !Net.online(this)) return
+        lastWarm = now
+        bg { Api.call(this, "GET", "/state") }
+    }
+
+    /** Mic button: turns continuous conversation on (tap again, or the Stop button, turns it off). Long press changes the language. */
+    private fun toggleConvo() {
+        if (live?.active == true) { stopAll(); return }
+        if (convo) { stopAll("Continuous mode band"); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("Is phone par speech recognition nahi hai"); return }
+        convo = true; emptyStreak = 0
+        toast("Continuous mode ON: bolte raho. Rokne ke liye Stop dabao")
+        renderConvo(); listen()
+    }
+
+    /** Stops everything at once: the mic, whatever KIRA is saying, a Live session, and any answer that is still on its way. */
+    private fun stopAll(msg: String? = null) {
+        convo = false; listening = false; reqGen++
+        try { recognizer?.cancel() } catch (_: Exception) { }
         speaker.stop()
-        MicService.pauseMic(25_000)
+        live?.let { if (it.active) it.stop() }
+        MicService.resumeMic()
+        clearLive()
+        core.state = CoreView.State.IDLE
+        renderConvo()
+        if (msg != null) toast(msg)
+    }
+
+    /** Called when KIRA is done (spoke, or had nothing to say): open the mic again, if continuous mode is on. */
+    private fun resumeConvo(delayMs: Long = 400) {
+        if (!convo) return
+        core.postDelayed({
+            if (convo && !listening && inflight == 0 && !speaker.speaking && live?.active != true && !isFinishing && !isDestroyed) listen()
+        }, delayMs)
+    }
+
+    /** Nothing was heard: try again, but give up after 3 empty rounds so the mic never stays open for nothing. */
+    private fun onEmpty() {
+        if (!convo) return
+        if (++emptyStreak >= 3) stopAll("Kuch sunai nahi diya, continuous mode band") else resumeConvo(250)
+    }
+
+    private fun listen() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); convo = false; renderConvo(); return }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("Is phone par speech recognition nahi hai"); convo = false; renderConvo(); return }
+        speaker.stop()
+        warmUp()
+        MicService.pauseMic(if (convo) 20 * 60_000L else 25_000L)
         recognizer?.destroy()
+        listening = true
         core.state = CoreView.State.LISTENING
+        renderConvo()
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { r ->
             r.setRecognitionListener(object : RecognitionListener {
                 override fun onResults(b: Bundle?) {
-                    MicService.resumeMic()
+                    listening = false
+                    if (!convo) MicService.resumeMic()
                     val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     input.setText("")
-                    if (t.isNullOrBlank()) core.state = CoreView.State.IDLE else ask(t)
+                    if (t.isNullOrBlank()) { core.state = CoreView.State.IDLE; onEmpty() } else { emptyStreak = 0; ask(t) }
                 }
-                override fun onError(error: Int) { MicService.resumeMic(); core.state = CoreView.State.IDLE; if (error == 12 || error == 13) toast("Offline bolne ke liye phone mein Hindi/English offline speech pack chahiye: Settings > Google > Voice > Offline speech recognition") else if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) toast("Sunne mein dikkat ($error)") }
+                override fun onError(error: Int) {
+                    listening = false; core.state = CoreView.State.IDLE
+                    if ((error == 12 || error == 13) && store.fastVoice && !forceOnline && Net.online(this@MainActivity)) { // no offline pack: listen online instead of failing
+                        forceOnline = true; toast("Offline pack nahi mila, online sun rahi hoon. Tez ke liye Settings > Offline voice pack"); listen(); return
+                    }
+                    if (!convo) {
+                        MicService.resumeMic(); renderConvo()
+                        if (error == 12 || error == 13) toast("Offline bolne ke liye phone mein Hindi/English offline speech pack chahiye: Settings > Google > Voice > Offline speech recognition")
+                        else if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_CLIENT) toast("Sunne mein dikkat ($error)")
+                        return
+                    }
+                    when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> onEmpty()
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> if (++emptyStreak >= 3) stopAll("Sunne mein dikkat, continuous mode band") else resumeConvo(900)
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopAll("Mic ki permission do")
+                        12, 13 -> stopAll("Offline bolne ke liye phone mein offline speech pack chahiye")
+                        else -> stopAll("Sunne mein dikkat ($error), continuous mode band")
+                    }
+                }
                 override fun onReadyForSpeech(p: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(v: Float) {}
@@ -382,7 +556,8 @@ class MainActivity : Activity() {
             r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !Net.online(this)).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1))
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, (store.fastVoice && !forceOnline) || !Net.online(this)).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L))
         }
     }
 
@@ -463,14 +638,15 @@ class MainActivity : Activity() {
     // ---- Live voice and photo/PDF questions
     private fun toggleLive() {
         val l = live
-        if (l != null && l.active) { l.stop(); return }
+        if (l != null && l.active) { stopAll("Live band"); return }
         if (store.token.isEmpty()) { pair(); return }
         if (!Net.online(this)) { toast("Live voice ke liye internet chahiye. Bina net ke mic button se bolo: alarm, timer, call, kharcha sab chalega."); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
+        convo = false; listening = false; try { recognizer?.cancel() } catch (_: Exception) { }
         speaker.stop()
         MicService.pauseMic(6 * 3_600_000L)
         live = LiveClient(this, object : LiveClient.Listener {
-            override fun onState(text: String) { ui { status.text = text; if (text == "Live band") { MicService.resumeMic(); core.state = CoreView.State.IDLE } else if (text.startsWith("Live: bolo")) core.state = CoreView.State.LISTENING } }
+            override fun onState(text: String) { ui { status.text = text; renderConvo(); if (text == "Live band") { MicService.resumeMic(); core.state = CoreView.State.IDLE } else if (text.startsWith("Live: bolo")) core.state = CoreView.State.LISTENING } }
             override fun onSpeaking(on: Boolean) { ui { core.state = if (on) CoreView.State.SPEAKING else CoreView.State.LISTENING } }
             override fun onTurn(boss: String, kira: String) { ui { if (boss.isNotEmpty()) append("Boss: $boss"); if (kira.isNotEmpty()) append("KIRA: $kira") } }
             override fun onApproval() { refresh() }
@@ -577,6 +753,17 @@ class MainActivity : Activity() {
                 else toast("Upload shuru nahi ho paya, dobara try karo")
             }
             YtUpload.REQ_PICK_NEW -> if (res == RESULT_OK && uri != null) { keepAccess(uri); ytDialog(uri) }
+            REQ_BACKUP_SAVE -> { val text = pendingBackup; pendingBackup = null
+                if (res == RESULT_OK && uri != null && text != null) bg {
+                    val ok = try { contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } != null } catch (e: Exception) { false }
+                    ui { toast(if (ok) "Backup file save ho gayi. Use Drive ya WhatsApp par sambhal ke rakho." else "Backup save nahi hua") }
+                }
+            }
+            REQ_BACKUP_LOAD -> if (res == RESULT_OK && uri != null) bg {
+                val text = try { contentResolver.openInputStream(uri)?.use { it.readBytes().take(AppBackup.MAX_BYTES + 1).toByteArray().toString(Charsets.UTF_8) } } catch (e: Exception) { null }
+                val msg = if (text == null) "File padh nahi payi" else AppBackup.restore(this, text)
+                ui { append("KIRA: $msg"); if (MicService.running()) startForegroundService(Intent(this, MicService::class.java)); refresh() }
+            }
         }
     }
 
@@ -614,6 +801,32 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---- backup (wake word voice + settings) to a file Boss picks, and restore from it
+    private fun backupDialog() {
+        val wake = if (AppBackup.hasWake(this)) "sikhaya hua hai" else "abhi sikhaya nahi"
+        Hud(this).title("Backup / Restore").message("Backup file mein: wake word ki awaaz (sirf numbers, recording nahi), sensitivity, AI (Friday/Jarvis/Edith), awaaz aur server ka address. Pairing token ya koi secret isme nahi jaata.\n\nWake word abhi: $wake.\n\nNaya phone ya reinstall ho to 'Wapas lao' dabao: 2 minute dobara record nahi karna padega. Notes, tasks aur yaadon ka backup Dashboard > Backup mein hai.")
+            .positive("Backup lo") { startBackup() }.neutral("Wapas lao") { startRestore() }.negative("Raho").show()
+    }
+
+    private fun startBackup() {
+        pendingBackup = try { AppBackup.build(this) } catch (e: Exception) { null }
+        if (pendingBackup == null) { toast("Backup nahi ban paya"); return }
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        try { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "kira-app-backup-$day.json"), REQ_BACKUP_SAVE) }
+        catch (_: Exception) { pendingBackup = null; toast("Save nahi ho paya") }
+    }
+
+    private fun startRestore() {
+        try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_BACKUP_LOAD) } catch (_: Exception) { toast("File nahi khul payi") }
+    }
+
+    private fun offlinePackDialog() {
+        Hud(this).title("Offline voice pack").message("Tez jawab ke liye phone mein 2 cheezen chahiye:\n\n1) Offline speech recognition: Settings > Google > Voice (ya Voice input) > Offline speech recognition > English (India) download karo.\n2) Phone ki text-to-speech awaaz: English (India) data install karo.\n\nDono ke baad bolna aur jawab dono bina net ke round trip ke turant hote hain.")
+            .positive("Voice settings") { try { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) } catch (_: Exception) { toast("Settings nahi khul payi") } }
+            .neutral("Awaaz data install") { try { startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } catch (_: Exception) { toast("TTS settings nahi khul payi") } }
+            .negative("Raho").show()
+    }
+
     // ---- settings
     private fun personaLabel(p: String) = when (p) { "friday" -> "Friday"; "jarvis" -> "Jarvis"; "edith" -> "Edith"; else -> "Normal" }
     /** Normal -> Friday -> Jarvis -> Edith -> Normal. The server changes tone and default specialist only; tools and safety rules stay the same. */
@@ -630,9 +843,13 @@ class MainActivity : Activity() {
     private fun settings() {
         val items = listOf<Pair<String, () -> Unit>>(
             "Poora Dashboard kholo (har control)" to { openDash() },
+            "Backup / Restore: wake word awaaz + settings" to { backupDialog() },
+            (if (store.voiceOn) "Voice mode: ON (KIRA bolkar jawab deti hai). Band karo" else "Voice mode: OFF (sirf text). Chalu karo") to { toggleVoice() },
+            (if (store.fastVoice) "Tez awaaz: ON (offline sunna + phone ki awaaz). Band karo" else "Tez awaaz: OFF (online). Chalu karo") to { store.fastVoice = !store.fastVoice; forceOnline = false; toast(if (store.fastVoice) "Tez awaaz ON" else "Tez awaaz OFF") },
+            "Offline voice pack (tez awaaz ke liye): install / check" to { offlinePackDialog() },
             "Phone jodo / dobara jodo" to { pair() },
             "AI chuno: ${personaLabel(store.persona)} (Friday / Jarvis / Edith)" to { cyclePersona() },
-            "Awaaz badlo (phone ki Hindi voice, backup)" to { toast("Awaaz: " + speaker.cycleVoice()); speaker.say("नमस्ते बॉस, मैं किरा हूँ।") },
+            "Awaaz badlo (phone ki Hindi voice, backup)" to { toast("Awaaz: " + speaker.cycleVoice()); speaker.say("नमस्ते बॉस, मैं किरा हूँ।", true) },
             (if (store.sleep) "Sleep mode band karo" else "Sleep mode chalu karo (WhatsApp bolna band)") to { store.sleep = !store.sleep; toast(if (store.sleep) "Sleep mode chalu" else "Sleep mode band") },
             "WhatsApp: jaanch aur setup" to { whatsApp() },
             "Google jodo (mail bhejna ke saath)" to { googleConnect() },
@@ -674,7 +891,7 @@ class MainActivity : Activity() {
                 Hud.dismissCurrent()
                 if (result == null) toast("Training roki gayi")
                 else if (result.startsWith("OK")) {
-                    Hud(this).title("Wake word taiyaar").message("Ab 'Hey Kira', 'Hello Kira', 'Kira' ya 'Suno Kira' bolo. Agar bahut galat jaagti hai ya jaagti nahi, Settings mein sensitivity badlo.").positive("Chalu karo") { wakeOn() }.negative("Baad mein").show()
+                    Hud(this).title("Wake word taiyaar").message("Ab 'Hey Kira', 'Hello Kira', 'Kira' ya 'Suno Kira' bolo. Agar bahut galat jaagti hai ya jaagti nahi, Settings mein sensitivity badlo.").positive("Chalu karo") { wakeOn() }.neutral("Backup lo") { startBackup() }.negative("Baad mein").show()
                 } else Hud(this).title("Wake word").message(result).positive("Theek hai").show()
             }
         }

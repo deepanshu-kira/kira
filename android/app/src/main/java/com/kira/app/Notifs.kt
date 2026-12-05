@@ -21,11 +21,11 @@ object Notifs {
     /** A visible notification, optionally with a tap action. */
     fun show(ctx: Context, title: String, text: String, tap: Intent? = null, sensitive: Boolean = false) {
         channels(ctx)
-        val b = Notification.Builder(ctx, CH).setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle(title)
+        val b = Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setContentTitle(title)
             .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
         if (sensitive) { // lock screen shows only a generic line; the text appears after unlock
             b.setVisibility(Notification.VISIBILITY_PRIVATE)
-            b.setPublicVersion(Notification.Builder(ctx, CH).setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("KIRA").setContentText("Naya sandesh. Unlock karke dekhiye.").build())
+            b.setPublicVersion(Notification.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setContentTitle("KIRA").setContentText("Naya sandesh. Unlock karke dekhiye.").build())
         }
         if (tap != null) {
             tap.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -39,7 +39,7 @@ object Notifs {
     /** Persistent indicator, used while a meeting is being recorded. */
     fun ongoing(ctx: Context, text: String) {
         channels(ctx)
-        val n = Notification.Builder(ctx, CH_SVC).setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("KIRA").setContentText(text).setOngoing(true).build()
+        val n = Notification.Builder(ctx, CH_SVC).setSmallIcon(R.drawable.ic_notif).setContentTitle("KIRA").setContentText(text).setOngoing(true).build()
         ctx.getSystemService(NotificationManager::class.java).notify(ONGOING, n)
     }
     fun clearOngoing(ctx: Context) { ctx.getSystemService(NotificationManager::class.java).cancel(ONGOING) }

@@ -35,7 +35,7 @@ export function isMarketOpen(p: IstParts, holidays: ReadonlySet<string>): boolea
 }
 
 export interface JobDef { name: JobName; label: string; slot: number; tradingOnly: boolean; grace: number; hidden?: boolean; dow?: number }
-export type JobName = 'morning' | 'open' | 'close' | 'night' | 'weekly' | 'housekeeping' | 'backup';
+export type JobName = 'morning' | 'open' | 'close' | 'night' | 'weekly' | 'housekeeping' | 'backup' | 'ytlab' | 'ytidea';
 
 /** Slots are IST. A job still runs up to `grace` minutes late (cron hiccup), never later, never twice. */
 export const JOBS: JobDef[] = [
@@ -46,6 +46,8 @@ export const JOBS: JobDef[] = [
   { name: 'weekly', label: 'Hafte ka review', slot: 20 * 60, tradingOnly: false, grace: 120, dow: 0 }, // Sundays
   { name: 'backup', label: 'Hafte ka backup', slot: 3 * 60 + 30, tradingOnly: false, grace: 120, dow: 0 }, // Sundays
   { name: 'housekeeping', label: 'safai', slot: 3 * 60, tradingOnly: false, grace: 120, hidden: true },
+  { name: 'ytlab', label: 'YouTube raat ki research', slot: 60, tradingOnly: false, grace: 180, hidden: true },
+  { name: 'ytidea', label: 'Subah ka YouTube idea', slot: 8 * 60, tradingOnly: false, grace: 120 },
 ];
 export const BRIEF_NAMES = ['morning', 'open', 'close', 'night', 'weekly'] as const;
 

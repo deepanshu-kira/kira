@@ -15,8 +15,14 @@ export function voiceFor(env: Env, persona?: unknown): string {
   if (p === 'edith') return env.TTS_VOICE_EDITH || PERSONA_VOICES.edith;
   return env.TTS_VOICE || TTS_VOICE;
 }
-/** Newest first. Same request format for all. */
-export const TTS_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
+/** Gemini 3.8 TTS. Flash = best naturalness, Flash-Lite = faster/cheaper, tried when Flash fails or is busy. The 3.1 preview and 2.5 TTS models are retired. */
+export const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+export const TTS_DEAD_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
+/** An old MODEL_TTS var that names a retired model is ignored. */
+export function ttsModels(env: Env): string[] {
+  const v = String(env.MODEL_TTS ?? '').trim().replace(/^models\//, '');
+  return [...new Set([...(v && !TTS_DEAD_MODELS.includes(v) ? [v] : []), ...TTS_MODELS])];
+}
 
 /** Text a voice should actually say: no markdown, emojis, tool names or URLs. */
 export function cleanForSpeech(t: string): string {
@@ -29,42 +35,76 @@ export function cleanForSpeech(t: string): string {
     .replace(/\s+/g, ' ').trim().slice(0, 900);
 }
 
-/** Natural female neural voice via Gemini TTS. Returns base64 16-bit mono PCM (24 kHz), or null so the phone/browser uses its own voice. */
+/** WAV (RIFF) -> bare 16-bit PCM + its sample rate. 3.8 TTS answers with WAV unless raw L16 is asked for; the phone plays bare PCM. Other data passes through. */
+export function stripWav(b64: string): { pcm: string; rate: number | null } {
+  let bin: string;
+  try { bin = atob(b64); } catch { return { pcm: b64, rate: null }; }
+  if (bin.slice(0, 4) !== 'RIFF' || bin.slice(8, 12) !== 'WAVE') return { pcm: b64, rate: null };
+  const u32 = (i: number) => (bin.charCodeAt(i) | (bin.charCodeAt(i + 1) << 8) | (bin.charCodeAt(i + 2) << 16) | (bin.charCodeAt(i + 3) << 24)) >>> 0;
+  let at = 12, rate: number | null = null, start = -1, len = 0;
+  while (at + 8 <= bin.length) {
+    const id = bin.slice(at, at + 4), size = u32(at + 4);
+    if (id === 'fmt ' && at + 16 <= bin.length) rate = u32(at + 12);
+    if (id === 'data') { start = at + 8; len = Math.min(size, bin.length - start); break; }
+    at += 8 + size + (size % 2);
+  }
+  if (start < 0) { start = 44; len = Math.max(0, bin.length - 44); }
+  const body = bin.slice(start, start + len);
+  let out = '';
+  for (let i = 0; i < body.length; i += 0x6000) out += btoa(body.slice(i, i + 0x6000)); // 0x6000 is a multiple of 3: no padding in the middle
+  return { pcm: out, rate };
+}
+
+/** The audio in a reply: Interactions API (steps[].content[] type "audio") or the older generateContent shape (inlineData). Last block wins. */
+export function pickAudio(j: any): { data: string; mime: string } | null {
+  const blocks: { data: string; mime: string }[] = [];
+  for (const st of Array.isArray(j?.steps) ? j.steps : []) for (const c of Array.isArray(st?.content) ? st.content : [])
+    if (c?.type === 'audio' && typeof c.data === 'string' && c.data) blocks.push({ data: c.data, mime: String(c.mime_type ?? c.mimeType ?? '') });
+  if (blocks.length) return blocks[blocks.length - 1];
+  const part = (j?.candidates?.[0]?.content?.parts ?? []).find((p: any) => p?.inlineData?.data);
+  return part ? { data: part.inlineData.data, mime: String(part.inlineData.mimeType ?? '') } : null;
+}
+
+/** Natural neural voice via Gemini TTS. Returns base64 16-bit mono PCM (24 kHz), or null so the phone/browser uses its own voice. */
 export async function synthesize(env: Env, text: string, persona?: unknown): Promise<{ pcm: string; rate: number } | null> {
   if (!env.GEMINI_API_KEY) return null;
   const clean = cleanForSpeech(redact(text));
   if (!clean) return null;
   if ((await getUsage(env, 'tts')) >= TTS_DAILY_CAP) return null;
-  await bumpUsage(env, 'tts');
-  // Google retires preview model names (2.5 models are being routed away from Dec 2026), so try the chosen one, then the others.
-  const models = [...new Set([env.MODEL_TTS || TTS_MODELS[0], ...TTS_MODELS])];
-  const det = detectLang(clean);
-  const hindi = det.lang === 'hi' || (/[\u0900-\u097F]/.test(clean) && det.lang !== 'mr' && det.lang !== 'bho' && det.lang !== 'ne');
-  // a regional language written in its own script gets a style line in that language, so the voice does not read it with a Hindi accent
-  const regional = !det.roman && !hindi && det.lang !== 'en' && det.lang !== 'hinglish' ? LANG_NAME[det.lang] : null;
-  const who = isMale(parsePersona(persona)) ? 'young Indian man' : 'young Indian woman';
-  const style = hindi
-    ? `Speak in clear, natural, expressive Hindi like a friendly ${who}, relaxed pace, correct Hindi pronunciation, small natural pauses`
-    : regional
-      ? `Speak in clear, natural ${regional} like a friendly ${who}, relaxed pace, correct local pronunciation, small natural pauses`
-      : `Speak warmly and naturally like a friendly ${who}, relaxed pace`;
-  const body = JSON.stringify({
-    contents: [{ parts: [{ text: `${style}: ${clean}` }] }],
-    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceFor(env, persona) } } } },
+  const p = parsePersona(persona), voice = voiceFor(env, persona);
+  // 3.8 TTS reads "text" word for word, so the delivery goes in speech_metadata.style (a style line in the text would be spoken aloud). Language is detected from the text.
+  const style = p === 'edith' ? 'clear, crisp and confident' : p === 'jarvis' ? 'calm, polished and reassuring' : 'warm, friendly and natural, relaxed pace';
+  const headers = { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY };
+  const interaction = (model: string) => JSON.stringify({
+    model,
+    input: [{ type: 'user_input', content: [{ type: 'text', text: clean, annotations: [{ type: 'speech_metadata', style }] }] }],
+    response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 },
+    generation_config: { speech_config: [{ voice }] },
   });
-  for (const model of models) {
+  const classic = JSON.stringify({
+    contents: [{ parts: [{ text: clean }] }],
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+  });
+  const done = async (res: Response): Promise<{ pcm: string; rate: number } | null> => {
+    const a = pickAudio(await res.json().catch(() => null));
+    if (!a) return null;
+    const wav = /wav/i.test(a.mime) || a.mime === '';
+    const w = wav ? stripWav(a.data) : { pcm: a.data, rate: null };
+    const rate = Number(/rate=(\d+)/.exec(a.mime)?.[1]) || w.rate || 24000;
+    await bumpUsage(env, 'tts'); // only a voice that was really made counts against the daily limit
+    return { pcm: w.pcm, rate };
+  };
+  for (const model of ttsModels(env)) {
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-        signal: AbortSignal.timeout(12_000), body,
-      });
-      if (!res.ok) { console.error('tts failed', model, res.status); continue; }
-      const j = (await res.json()) as any;
-      const part = (j?.candidates?.[0]?.content?.parts ?? []).find((p: any) => p?.inlineData?.data);
-      const data: string | undefined = part?.inlineData?.data;
-      if (!data) continue;
-      const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType ?? '')?.[1]) || 24000;
-      return { pcm: data, rate };
+      let res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', { method: 'POST', headers, signal: AbortSignal.timeout(15_000), body: interaction(model) });
+      if (res.ok) { const r = await done(res); if (r) return r; }
+      else {
+        console.error('tts failed', model, res.status);
+        if (res.status === 429 || res.status >= 500) continue; // busy or down: the next model is the better bet
+        // request shape refused: the same model through the older generateContent shape
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers, signal: AbortSignal.timeout(15_000), body: classic });
+        if (res.ok) { const r = await done(res); if (r) return r; } else console.error('tts classic failed', model, res.status);
+      }
     } catch (e) { console.error('tts error', model, String(e).slice(0, 120)); }
   }
   return null;

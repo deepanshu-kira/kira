@@ -1,6 +1,6 @@
 // Only the app shell is cached. API calls (/app/*) always go to the network, so nothing private is ever stored by the service worker.
-const CACHE = 'kira-shell-15';
-const SHELL = ['/dashboard/', '/dashboard/dash.js', '/dashboard/dash.css', '/dashboard/theme.js', '/dashboard/manifest.webmanifest',
+const CACHE = 'kira-shell-18';
+const SHELL = ['/dashboard/', '/dashboard/dash.js', '/dashboard/youtube.js', '/dashboard/dash.css', '/dashboard/theme.js', '/dashboard/manifest.webmanifest',
   '/dashboard/fonts/inter-400.woff', '/dashboard/fonts/inter-500.woff', '/dashboard/fonts/inter-600.woff', '/dashboard/fonts/inter-700.woff',
   '/dashboard/fonts/poppins-400.woff', '/dashboard/fonts/poppins-500.woff', '/dashboard/fonts/poppins-700.woff'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));

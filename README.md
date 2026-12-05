@@ -1,5 +1,11 @@
 # KIRA v2 — Phase 0 to 4 (Worker + AI + Memory + Telegram + Google read-only + Stockky read-only + FRIDAY)
 
+> **v5.2 YouTube Pro:** dashboard ka naya YouTube tab, video analyze + SEO, thumbnail aur video maker. Setup aur seemayen: [docs/YOUTUBE.md](docs/YOUTUBE.md)
+> **v5.4 YouTube Idea Lab:** roz raat 01:00 IST par KIRA tumhara channel + niche padhti hai aur YouTube search suggestions se naye Shorts/long ideas banati hai; roz subah 08:00 IST par ek idea ka poora production brief (scene prompts, voice-over, thumbnail, title, description, tags) Telegram/app par aata hai. Channel purana/inactive ho to bhi chalta hai: apni niche ek baar batao ("meri niche Hindi tech tips hai"), KIRA dusre creators ke abhi ke winning videos aur YouTube search se ideas banati hai. Bolo: "aaj ka idea", "naye ideas research karo", "idea 2 ka brief". Band/time badalna: `/friday ytidea off` ya `/friday ytidea 07:30`, `/friday ytlab off`.
+> **v5.4.2 Android speed:** app ab har call par naya connection nahi kholti (ek shared connection reuse hota hai), chat sirf nayi 80 bubbles rakhta hai, jawab ke shabd har 70 ms par draw hote hain (har shabd par nahi), aur core animation ka gradient har frame par dobara nahi banta. APK naya build karna padega (Android Studio ya gradle).
+> **v5.4.3 Android speed (round 2):** jawab bolte waqt har sentence par phone ki awaaz (TTS engine) ko language/voice/pitch dobara set nahi kiya jata aur voices ki list har baar nahi chhani jati (pehle ye sab screen thread par hota tha); chat scroll ab typing box se focus nahi kheenchta; har message par 4 regex dobara nahi bante; aur debug APK ab "debuggable" nahi hai (Android use pura optimise kar sakta hai). Version 5.4.3 (versionCode 13), pichhle APK ke upar install hota hai. Server mein koi badlaav nahi.
+> **v5.4.4 jawab jaldi shuru (server + app):** phone har message ke saath apni location bhejta hai, aur server jawab shuru karne se pehle us jagah ka naam web par dhoondhne ke liye ruk sakta tha (4 second tak, aur lookup fail hone par har message par dobara). Ab position turant save hoti hai, jagah ka naam jawab ke baad dhoondha jata hai (fail hone par 10 minute baad dobara), aur ek hi jagah se lagataar messages par D1 mein dobara likha nahi jata. App har jawab ke baad outbox do baar nahi mangti. `wrangler deploy` karna padega (server badla hai) aur naya APK build karna padega.
+
 > Editor: **Antigravity IDE** (ya VS Code). Is folder mein `AGENTS.md` hai: Antigravity use project rules ki tarah padhta hai. Poora step-by-step setup `docs/SETUP_GUIDE.md` mein, Antigravity ka tareeka `docs/ANTIGRAVITY.md` mein.
 
 Status: **Phase 1 code ready.** Real Cloudflare/Telegram par abhi test hona baaki hai (neeche verify steps). Phase 2+ ke liye `docs/MASTER_PROMPT.md` dekho.
@@ -514,3 +520,21 @@ Verify:
 4. Android Studio mein `android/` build karo (versionCode 9, 5.1.0). App kholo, upar **▦ Dashboard** dabao: dashboard bina login ke khulna chahiye. Backup download dabao: Save dialog aana chahiye.
 
 **Jo yahan nahi chala**: Android build (Gradle/kotlinc yahan nahi tha), asli Cloudflare server. Dashboard ke screenshots sample data par browser mein liye gaye.
+
+## v5.3.1
+
+- **Live voice "token nahi mila" theek:** Google ne purane Live models (`gemini-3.1-flash-live-preview` aur 2.x) band kar diye. Ab `MODEL_LIVE` = `gemini-3.8-live`. Agar wrangler.jsonc mein koi purana model likha reh jaye to Worker use ignore karke naya model use karta hai. Token ke liye "Constrained" WebSocket address use hota hai (v1beta, na chale to v1alpha). Fail hone par app ko Google ka status (jaise 404 NOT_FOUND) dikhta hai, sirf "nahi mila" nahi.
+- **Awaaz (TTS):** `gemini-3.8-flash-tts` (na chale to `gemini-3.8-flash-lite-tts`), Interactions API se; WAV jawab ko Worker bare PCM mein badal deta hai. Purane TTS models ka rasta band.
+- **Continuous baat:** mic button ek baar dabao, KIRA jawab bol kar khud dobara sunna shuru kar deti hai. 3 baar kuch na bola to apne-aap band. "Hey Kira" wake word, widget aur tile se bhi continuous mode chalu hota hai.
+- **Stop button (laal ■):** mic, KIRA ki awaaz, Live session aur raaste mein aaya hua jawab, sab ek saath rok deta hai.
+- **Naye icons:** mic, stop, send aur sab panels ke line-icons (vector), naya launcher icon, notification icon aur widget.
+- **Backup / Restore (Settings ya "Backup" chip):** wake word ki awaaz (sirf numbers), sensitivity, AI choice, awaaz aur server address ek JSON file mein. Token aur secrets file mein nahi jaate. Wake word training ke baad bhi "Backup lo" ka option aata hai.
+- **Optimise:** background kaam ek shared thread pool par (naya Thread har baar nahi, aur ek exception se app crash nahi), Live ke liye ek hi OkHttp client, Live band hone par audio turant flush, continuous mode mein screen on rehti hai aur app background mein jaate hi mic band.
+
+## v5.3.2 (tez jawab + voice mode)
+
+- **Tez awaaz (Settings mein ON/OFF, default ON):** bolna phone ke offline speech pack se hota hai aur jawab phone ki apni awaaz se turant bola jaata hai (server TTS ka round trip nahi). Offline pack na ho to app apne-aap online sunne lagti hai. Pack install karne ka shortcut: Settings > "Offline voice pack".
+- **Bolte-bolte jawab:** English mode mein jawab likha jaate hi har poora sentence turant bolna shuru ho jaata hai, poore jawab ka intezaar nahi.
+- **Voice mode ON/OFF:** upar ka speaker button (ya Settings). OFF mein sirf likha hua jawab aata hai, KIRA bolti nahi. Mic se bolna chalta rehta hai, continuous mode bhi.
+- **Default bhasha English (en-IN).** Bhasha ka button ya mic par long-press se badlo; choice save rehti hai.
+- **Aur tez karne ke chhote kaam:** bolte waqt hi server connection garam kar diya jaata hai, har jawab ke baad bhaari sync ab minute mein ek hi baar, bolne ki chup (silence) jaldi pakadti hai, screen band hone par animation band.

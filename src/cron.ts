@@ -8,6 +8,7 @@ import { fitTick } from './fitness/tick.ts';
 import { expirePending } from './tools/exec.ts';
 import { getSetting, setSetting } from './db.ts';
 import { healthCheck } from './stockky/client.ts';
+import { istDateKey } from './lib/time.ts';
 
 /**
  * ONE 5-minute dispatcher cron (free plan allows 5 triggers; we use 1).
@@ -15,8 +16,7 @@ import { healthCheck } from './stockky/client.ts';
  */
 export async function dispatch(env: Env): Promise<void> {
   await expirePending(env);
-  await env.DB.prepare('DELETE FROM seen_hooks WHERE ts < ?').bind(Date.now() - 86_400_000).run();
-  await env.DB.prepare('DELETE FROM offline_seen WHERE ts < ?').bind(Date.now() - 40 * 86_400_000).run();
+  await housekeeping(env).catch((e) => console.error('housekeeping failed', String(e).slice(0, 160)));
   if (await isStopped(env)) return; // KIRA STOP disables automations
   await stockkyWatch(env).catch((e) => console.error('stockky watch failed', String(e).slice(0, 200)));
 
@@ -45,6 +45,26 @@ export async function dispatch(env: Env): Promise<void> {
   }
 
   await fridayTick(env).catch((e) => console.error('friday tick failed', String(e).slice(0, 300)));
+}
+
+/**
+ * Old rows out, at most once an hour (the cron itself runs every 5 minutes, and these tables only need a trim now and then).
+ * audit, outbox and pending_actions used to grow forever: they slow the health/brief counts and keep old mail drafts and phone commands for no reason.
+ */
+const HOUSEKEEPING_EVERY_MS = 3_600_000, DAY = 86_400_000;
+export async function housekeeping(env: Env, now = Date.now()): Promise<boolean> {
+  if (now - Number((await getSetting(env, 'prune_at')) ?? 0) < HOUSEKEEPING_EVERY_MS) return false;
+  await setSetting(env, 'prune_at', String(now)); // claim first: a failure below retries next hour, never in a loop
+  const old = (d: number) => now - d * DAY;
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM seen_hooks WHERE ts < ?').bind(old(1)),
+    env.DB.prepare('DELETE FROM offline_seen WHERE ts < ?').bind(old(40)),
+    env.DB.prepare('DELETE FROM audit WHERE ts < ?').bind(old(90)),
+    env.DB.prepare("DELETE FROM outbox WHERE status IN ('done','failed','expired') AND created_at < ?").bind(old(7)),
+    env.DB.prepare("DELETE FROM pending_actions WHERE status IN ('done','failed','rejected','expired') AND created_at < ?").bind(old(30)),
+    env.DB.prepare('DELETE FROM ai_usage WHERE day < ?').bind(istDateKey(new Date(old(60)))),
+  ]);
+  return true;
 }
 
 /** Tell Boss once when Stockky goes down (2 failed checks in a row) and once when it is back. Plain code. */

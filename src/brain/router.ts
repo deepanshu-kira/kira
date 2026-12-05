@@ -2,6 +2,8 @@ import { AGENT_SKILLS, SHARED_SKILLS, skillTools } from '../skills/index.ts';
 import { GENERAL_LIFE_TOOLS, lifeToolNames } from '../tools/life.ts';
 import { GENERAL_FIT_TOOLS, fitToolNames } from '../tools/fitness.ts';
 import { fixTypos, normalizeForMatch } from '../lib/lang.ts';
+import { ytProNames } from '../tools/ytpro.ts';
+import { ytLabNames } from '../tools/ytlab.ts';
 
 export const AGENTS = ['general', 'mail', 'stock', 'tube', 'phone', 'scout', 'life'] as const;
 export type Agent = (typeof AGENTS)[number];
@@ -11,7 +13,7 @@ const PATTERNS: [Exclude<Agent, 'general'>, RegExp][] = [
   ['stock', /\b(stock|nifty|banknifty|sensex|portfolio|watchlist|rule|alert|market|bhav|bhaav|price|trade|position|shares|ipo|dividend|demat|intraday|stoploss|ltp|nse|bse|mutual funds?)s?\b|शेयर|बाज़ार|बाजार|भाव|पोर्टफोलियो|निफ्टी|सेंसेक्स|वॉचलिस्ट|वाचलिस्ट|आईपीओ|डिविडेंड|डीमैट|इंट्राडे|म्यूचुअल फंड/i],
   ['life', /\b(tasks?|to-?dos?|habits?|streaks?|expenses?|kharcha|kharche|kharch|spend|spent|spending|budget|udhaa?r|journal|diary|mood|birthdays?|janamdin|bookmarks?|read ?later|goals?|flashcards?|snooze|recurring|grocery|shopping|water|sleep|weight|notes?|bill|idea ?box|pomodoro|pomo|focus timer|din pehle|plan my day|(?:day|din|aaj ka|kal ka) plan|lists?|workouts?|exercises?|kasrat|vyayam|gym|calor(?:y|ies)|kcal|diet|protein|fitness|waist|kamar|vajan|paise|paisa|neend|kharcha|aadat)\b|टास्क|आदत|खर्च|ख़र्च|डायरी|जन्मदिन|उधार|बजट|लक्ष्य|लिस्ट|सूची|मूड|वर्कआउट|कसरत|व्यायाम|कैलोरी|प्रोटीन|फ़िटनेस|फिटनेस|वज़न|वजन|पैसे|पैसा|नींद|हिसाब/i],
   ['mail', /\b(mail|e-?mail|gmail|inbox|unread|calendar|meeting|event|appointment|schedule)s?\b|मेल|ईमेल|कैलेंडर|मीटिंग|अपॉइंटमेंट|अनरीड/i],
-  ['tube', /\b(youtube|channel|video|comment|subscriber|views?|script|content|idea|thumbnail|short|upload|caption|tag|title|reel)s?\b|यूट्यूब|वीडियो|चैनल|कमेंट|सब्सक्राइबर/i],
+  ['tube', /\b(youtube|channel|video|comment|subscriber|views?|script|content|idea|thumbnail|short|upload|caption|tag|title|reel|seo|analytics|playlist|keyword|ctr|retention|subscribe|watch ?time|monetiz\w*|trending|rank\w*|hashtag|description|publish|schedule)s?\b|यूट्यूब|वीडियो|चैनल|कमेंट|सब्सक्राइबर/i],
   ['phone', /\b(alarm|timer|torch|flashlight|dial|call|sms|text message|whatsapp|watsapp|open app)\b|अलार्म|टाइमर|टॉर्च|कॉल|एसएमएस|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|फोन करो/i],
   ['scout', /\b(research|compare|analyse|analyze|summarise|summarize|deep dive|vs\b|versus)\b/i],
   ['scout', /\b(news|khabar|khabr|khabren|search|research|article|summari[sz]e)\b|https?:\/\/|खबर|ख़बर|खबरें|समाचार|न्यूज़|न्यूज|सर्च/i],
@@ -50,10 +52,10 @@ const CORE = ['get_time', 'search_memory', 'doc_search', 'save_note', 'set_remin
 // Every one of these is L2: the exact text shows up in the chat with Approve / Reject (or runs at once only if Boss turned Autopilot on). Scout, tube, stock and life never get them.
 const COMMS = ['mail_find_contact', 'mail_send', 'mail_send_reply', 'phone_call', 'phone_dial', 'phone_sms_send', 'phone_sms', 'phone_wa_send', 'phone_wa_new', 'wa_reply', 'wa_allow'];
 const TOOLS: Record<Agent, string[]> = {
-  general: [...CORE, 'team_ask', 'phone_open_app', 'phone_maps', 'phone_alarm', 'phone_timer', 'phone_torch', 'forget_fact', 'automation_add', 'automation_list', 'automation_delete', 'mail_unread', 'mail_read', 'calendar_today', 'calendar_week', 'calendar_create', 'youtube_stats', 'youtube_videos', ...COMMS, ...GENERAL_LIFE_TOOLS, ...GENERAL_FIT_TOOLS, ...skillTools.map((t) => t.name)],
+  general: [...CORE, 'team_ask', 'phone_open_app', 'phone_maps', 'phone_alarm', 'phone_timer', 'phone_torch', 'forget_fact', 'automation_add', 'automation_list', 'automation_delete', 'mail_unread', 'mail_read', 'calendar_today', 'calendar_week', 'calendar_create', 'youtube_stats', 'youtube_videos', 'youtube_channel_info', 'youtube_analytics', 'youtube_video_info', 'youtube_analyze_video', 'studio_seo_audit', 'studio_channel_audit', ...COMMS, ...GENERAL_LIFE_TOOLS, ...GENERAL_FIT_TOOLS, ...skillTools.map((t) => t.name)],
   mail: [...CORE, ...SHARED_SKILLS, 'mail_unread', 'mail_read', 'calendar_today', 'calendar_week', 'calendar_create', ...COMMS],
   stock: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.stock, 'stock_hot_picks', 'stock_watchlist', 'stock_alerts', 'stock_quote', 'stock_global_cues', 'stock_demo_positions', 'list_rules', 'add_rule', 'delete_rule'],
-  tube: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.tube, 'youtube_stats', 'youtube_comments', 'youtube_reply', 'youtube_videos', 'youtube_upload', 'youtube_update', 'studio_metadata', 'studio_ideas', 'studio_script', 'studio_mood', 'studio_plan_add', 'studio_plan_list'],
+  tube: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.tube, 'youtube_stats', 'youtube_comments', 'youtube_reply', 'youtube_videos', 'youtube_upload', 'youtube_update', 'studio_metadata', 'studio_ideas', 'studio_script', 'studio_mood', 'studio_plan_add', 'studio_plan_list', ...ytProNames, ...ytLabNames],
   phone: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.phone, 'phone_alarm', 'phone_timer', 'phone_torch', 'phone_open_app', 'phone_maps', ...COMMS, 'mail_unread', 'mail_read'],
   scout: [...CORE, ...SHARED_SKILLS, ...AGENT_SKILLS.scout, 'news_search', 'read_url'],
   life: [...CORE, 'reminder_snooze', ...SHARED_SKILLS, ...AGENT_SKILLS.life, ...lifeToolNames, ...fitToolNames],

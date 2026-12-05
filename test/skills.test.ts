@@ -92,19 +92,38 @@ test('voice: spoken text is parsed and cleaned for the TTS voice', () => {
   assert.equal(cleanForSpeech('**Boss** https://x.com/a skill_coin_flip 😀 24°C'), 'Boss link skill coin flip 24 degree celsius');
 });
 
-test('voice: if the newest TTS model is gone, the next one is tried; if all fail, null so the phone voice is used', async () => {
+test('voice: 3.8 TTS via Interactions (style in metadata); a retired MODEL_TTS is ignored; 429 -> Lite; 400 -> generateContent; all fail -> null', async () => {
   const { D1 } = makeDb(); const env = makeEnv(D1, { GEMINI_API_KEY: 'k', MODEL_TTS: 'gemini-3.1-flash-tts-preview' } as any);
-  const real = globalThis.fetch; const urls: string[] = [];
+  const real = globalThis.fetch; const calls: { url: string; body: any }[] = [];
   try {
-    globalThis.fetch = (async (u: any) => {
-      urls.push(String(u));
-      if (String(u).includes('gemini-3.1-flash-tts-preview')) return new Response('{}', { status: 404 });
-      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: 'AAAA' } }] } }] }));
+    globalThis.fetch = (async (u: any, init: any) => {
+      calls.push({ url: String(u), body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'audio', mime_type: 'audio/l16;rate=24000', data: 'AAAA' }] }] }));
     }) as any;
-    const r = await synthesize(env, 'Namaste Boss');
-    assert.deepEqual(r, { pcm: 'AAAA', rate: 24000 });
-    assert.equal(urls.length, 2);
-    assert.match(urls[0], /gemini-3\.1-flash-tts-preview/); assert.match(urls[1], /gemini-2\.5-flash-preview-tts/);
+    assert.deepEqual(await synthesize(env, 'Namaste Boss'), { pcm: 'AAAA', rate: 24000 });
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /v1beta\/interactions$/);
+    assert.equal(calls[0].body.model, 'gemini-3.8-flash-tts');
+    assert.equal(calls[0].body.input[0].content[0].text, 'Namaste Boss');
+
+    calls.length = 0;
+    globalThis.fetch = (async (u: any, init: any) => {
+      const b = JSON.parse(init.body); calls.push({ url: String(u), body: b });
+      if (b.model === 'gemini-3.8-flash-tts') return new Response('{}', { status: 429 });
+      return new Response(JSON.stringify({ steps: [{ content: [{ type: 'audio', data: 'BBBB' }] }] }));
+    }) as any;
+    assert.deepEqual(await synthesize(env, 'Namaste Boss'), { pcm: 'BBBB', rate: 24000 });
+    assert.deepEqual(calls.map((c) => c.body.model), ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']);
+
+    calls.length = 0;
+    globalThis.fetch = (async (u: any, init: any) => {
+      calls.push({ url: String(u), body: JSON.parse(init.body) });
+      if (String(u).endsWith('/interactions')) return new Response('{}', { status: 400 });
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: 'CCCC' } }] } }] }));
+    }) as any;
+    assert.deepEqual(await synthesize(env, 'Namaste Boss'), { pcm: 'CCCC', rate: 24000 });
+    assert.match(calls[1].url, /gemini-3\.8-flash-tts:generateContent$/);
+
     globalThis.fetch = (async () => new Response('{}', { status: 500 })) as any;
     assert.equal(await synthesize(env, 'Namaste Boss'), null);
   } finally { globalThis.fetch = real; }

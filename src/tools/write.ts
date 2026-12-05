@@ -179,15 +179,15 @@ export const writeTools: Tool[] = [
   },
   {
     name: 'youtube_update', level: 'L2',
-    description: 'Change title, caption (description) and/or tags of an existing video (video id from youtube_videos). Leave a field out to keep it. Boss sees before and after.',
-    schema: { video_id: { type: 'string', required: true, maxLen: 20 }, title: { type: 'string', maxLen: 100 }, description: { type: 'string', maxLen: 4000 }, tags: { type: 'string', maxLen: 600 } },
+    description: 'Change title, caption (description), tags, category_id (22 people/blog, 24 entertainment, 27 education, 28 tech, 20 gaming, 10 music, 26 howto) and/or language (hi, en) of an existing video (video id from youtube_videos). Leave a field out to keep it. Boss sees before and after.',
+    schema: { video_id: { type: 'string', required: true, maxLen: 20 }, title: { type: 'string', maxLen: 100 }, description: { type: 'string', maxLen: 5000 }, tags: { type: 'string', maxLen: 600 }, category_id: { type: 'string', maxLen: 3 }, language: { type: 'string', maxLen: 8 } },
     preview: async (env, a) => {
       if (!/^[\w-]{6,20}$/.test(String(a.video_id))) throw new ToolRefusal('Video id galat hai.');
       const sn = await videoSnippet(env, String(a.video_id));
       if (!sn) throw new ToolRefusal('Ye video nahi mili.');
       const m = cleanMeta({ title: a.title ?? sn.title, description: a.description ?? sn.description, tags: a.tags ?? sn.tags });
       const line = (label: string, before: string, after: string, on: boolean) => on ? `${label}\n  pehle: ${before.slice(0, 100) || '(khali)'}\n  ab: ${after.slice(0, 200) || '(khali)'}` : '';
-      return ['Video badalna', line('Title', String(sn.title ?? ''), m.title, a.title !== undefined), line('Caption', String(sn.description ?? ''), m.description, a.description !== undefined), line('Tags', (sn.tags ?? []).join(', '), m.tags.join(', '), a.tags !== undefined)].filter(Boolean).join('\n');
+      return ['Video badalna', line('Title', String(sn.title ?? ''), m.title, a.title !== undefined), line('Caption', String(sn.description ?? ''), m.description, a.description !== undefined), line('Tags', (sn.tags ?? []).join(', '), m.tags.join(', '), a.tags !== undefined), a.category_id !== undefined ? `Category id: ${sn.categoryId ?? '?'} -> ${a.category_id}` : '', a.language !== undefined ? `Language: ${sn.defaultLanguage ?? '?'} -> ${a.language}` : ''].filter(Boolean).join('\n');
     },
     run: async (env, a) => {
       if ((await getUsage(env, 'yt_units')) > 9000) throw new ToolRefusal('Aaj ka YouTube quota lagbhag khatam hai, kal karte hain.');
@@ -197,7 +197,7 @@ export const writeTools: Tool[] = [
       if (!sn) throw new ToolRefusal('Ye video nahi mili.');
       const m = cleanMeta({ title: a.title ?? sn.title, description: a.description ?? sn.description, tags: a.tags ?? sn.tags });
       if (!m.title) throw new ToolRefusal('Title khali nahi ho sakta.');
-      await updateVideo(env, id, sn, { title: a.title !== undefined ? m.title : undefined, description: a.description !== undefined ? m.description : undefined, tags: a.tags !== undefined ? m.tags : undefined });
+      await updateVideo(env, id, sn, { title: a.title !== undefined ? m.title : undefined, description: a.description !== undefined ? m.description : undefined, tags: a.tags !== undefined ? m.tags : undefined, categoryId: /^\d{1,2}$/.test(String(a.category_id ?? '')) ? String(a.category_id) : undefined, language: /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(String(a.language ?? '')) ? String(a.language) : undefined });
       return 'Video update kar diya.';
     },
   },

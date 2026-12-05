@@ -39,26 +39,27 @@ test('market hours: Mon-Fri 09:15-15:30, never on weekend or holiday', () => {
 });
 
 test('pickDueJob: slot, grace, once, trading-only, holiday, settings', () => {
+  const YT = ['ytlab', 'ytidea']; // the YouTube idea jobs have their own tests (ytlab.test.ts); here they count as already done
   const p = (d: string, h: number, m: number) => istParts(at(d, h, m));
   const name = (x: ReturnType<typeof pickDueJob>) => x?.job.name ?? null;
-  assert.equal(name(pickDueJob(p('2026-12-07', 8, 29), none, {}, new Set())), null);
-  assert.equal(name(pickDueJob(p('2026-12-07', 8, 30), none, {}, new Set())), 'morning');
-  assert.equal(name(pickDueJob(p('2026-12-07', 9, 5), none, {}, new Set())), 'morning');     // late by 35 min: still runs
-  assert.equal(name(pickDueJob(p('2026-12-07', 9, 9), none, {}, new Set())), 'morning');
-  assert.equal(name(pickDueJob(p('2026-12-07', 9, 11), none, {}, new Set())), 'open');       // morning grace (40 min) is over, open is due
-  assert.equal(name(pickDueJob(p('2026-12-07', 9, 11), none, {}, new Set(['open']))), null); // already ran today: never twice
-  assert.equal(name(pickDueJob(p('2026-12-07', 10, 1), none, {}, new Set())), null);         // too late: skipped, not sent hours later
+  assert.equal(name(pickDueJob(p('2026-12-07', 8, 29), none, {}, new Set(YT))), null);
+  assert.equal(name(pickDueJob(p('2026-12-07', 8, 30), none, {}, new Set(YT))), 'morning');
+  assert.equal(name(pickDueJob(p('2026-12-07', 9, 5), none, {}, new Set(YT))), 'morning');     // late by 35 min: still runs
+  assert.equal(name(pickDueJob(p('2026-12-07', 9, 9), none, {}, new Set(YT))), 'morning');
+  assert.equal(name(pickDueJob(p('2026-12-07', 9, 11), none, {}, new Set(YT))), 'open');       // morning grace (40 min) is over, open is due
+  assert.equal(name(pickDueJob(p('2026-12-07', 9, 11), none, {}, new Set([...YT, 'open']))), null); // already ran today: never twice
+  assert.equal(name(pickDueJob(p('2026-12-07', 10, 1), none, {}, new Set(YT))), null);         // too late: skipped, not sent hours later
   // trading-only jobs skip weekends and holidays; morning and night do not
-  assert.equal(name(pickDueJob(p('2026-12-05', 9, 10), none, {}, new Set())), null);
-  assert.equal(name(pickDueJob(p('2026-12-05', 8, 30), none, {}, new Set())), 'morning');
-  assert.equal(name(pickDueJob(p('2026-12-25', 15, 45), new Set(['2026-12-25']), {}, new Set())), null);
-  assert.equal(name(pickDueJob(p('2026-12-25', 21, 30), new Set(['2026-12-25']), {}, new Set())), 'night');
+  assert.equal(name(pickDueJob(p('2026-12-05', 9, 10), none, {}, new Set(YT))), null);
+  assert.equal(name(pickDueJob(p('2026-12-05', 8, 30), none, {}, new Set(YT))), 'morning');
+  assert.equal(name(pickDueJob(p('2026-12-25', 15, 45), new Set(['2026-12-25']), {}, new Set(YT))), null);
+  assert.equal(name(pickDueJob(p('2026-12-25', 21, 30), new Set(['2026-12-25']), {}, new Set(YT))), 'night');
   // settings: off, custom time
-  assert.equal(name(pickDueJob(p('2026-12-07', 8, 30), none, { job_morning: 'off' }, new Set())), null);
-  assert.equal(name(pickDueJob(p('2026-12-07', 8, 30), none, { job_morning: '08:45' }, new Set())), null);
-  assert.equal(name(pickDueJob(p('2026-12-07', 8, 45), none, { job_morning: '08:45' }, new Set())), 'morning');
-  assert.equal(name(pickDueJob(p('2026-12-07', 8, 30), none, { job_morning: 'garbage' }, new Set())), 'morning'); // bad value -> default
-  assert.equal(name(pickDueJob(p('2026-12-07', 3, 0), none, {}, new Set())), 'housekeeping');
+  assert.equal(name(pickDueJob(p('2026-12-07', 8, 30), none, { job_morning: 'off' }, new Set(YT))), null);
+  assert.equal(name(pickDueJob(p('2026-12-07', 8, 30), none, { job_morning: '08:45' }, new Set(YT))), null);
+  assert.equal(name(pickDueJob(p('2026-12-07', 8, 45), none, { job_morning: '08:45' }, new Set(YT))), 'morning');
+  assert.equal(name(pickDueJob(p('2026-12-07', 8, 30), none, { job_morning: 'garbage' }, new Set(YT))), 'morning'); // bad value -> default
+  assert.equal(name(pickDueJob(p('2026-12-07', 3, 0), none, {}, new Set(YT))), 'housekeeping');
 });
 
 test('effectiveSlot and mail ticks', () => {

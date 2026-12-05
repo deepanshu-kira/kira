@@ -91,4 +91,105 @@ export const ytBestTime: Tool = {
     : 'Video: weekend subah 9 se 11 ya shaam 5 se 7 (IST). Pehle 2 ghante ke views dekhne ke liye samay fix rakho. Ye aam andaza hai, aapke channel ke data se nahi. Asli samay ke liye YouTube Studio > Analytics > Audience dekho.',
 };
 
-export const youtubeSkills: Tool[] = [ytTags, ytHashtags, ytCheck, ytChapters, ytCaptionDraft, ytBestTime];
+
+// ---------------------------------------------------------------- v5.2 additions (pure code, no network, no AI)
+
+const stamp = (sec: number): string => {
+  const ms = Math.max(0, Math.round(sec * 1000));
+  const h = Math.floor(ms / 3_600_000), m = Math.floor((ms % 3_600_000) / 60_000), s = Math.floor((ms % 60_000) / 1000), x = ms % 1000;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(x).padStart(3, '0')}`;
+};
+const twoLines = (t: string): string => {
+  if (t.length <= 42) return t;
+  let cut = t.lastIndexOf(' ', Math.ceil(t.length / 2) + 6);
+  if (cut < 10) cut = t.indexOf(' ', 10);
+  return cut > 0 ? `${t.slice(0, cut)}\n${t.slice(cut + 1)}` : t;
+};
+
+/** Script text -> SRT. The cues are spread over the video length in proportion to their text length, so the timing is an ESTIMATE (good for an evenly spoken script). */
+export function scriptToSrt(script: string, durationSec: number): string {
+  const text = script.replace(/\r/g, '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const cues: string[] = [];
+  for (const sentence of text.split(/(?<=[.!?\u0964])\s+/).map((x) => x.trim()).filter(Boolean)) {
+    let cur = '';
+    for (const w of sentence.split(' ')) {
+      if (cur && (cur + ' ' + w).length > 84) { cues.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w;
+    }
+    if (cur) cues.push(cur);
+  }
+  const list = cues.slice(0, 400);
+  const total = list.reduce((a, c) => a + c.length, 0) || 1;
+  const span = Math.max(2, (durationSec > 0 ? durationSec : text.length / 14) - 0.4);
+  let t = 0.2;
+  return list.map((c, i) => {
+    const len = (c.length / total) * span;
+    const out = `${i + 1}\n${stamp(t)} --> ${stamp(Math.max(t + 0.8, t + len - 0.05))}\n${twoLines(c)}`;
+    t += len;
+    return out;
+  }).join('\n\n');
+}
+
+export const ytSrt: Tool = {
+  name: 'skill_yt_srt', level: 'L0',
+  description: 'Turn a spoken script into subtitle (SRT) text with estimated timing over the video length (minutes). To put it on a video use youtube_caption_upload.',
+  schema: { script: { type: 'string', required: true, maxLen: 4000 }, minutes: { type: 'number' } },
+  run: async (_e, a) => {
+    const srt = scriptToSrt(String(a.script), Math.max(0, Number(a.minutes) || 0) * 60);
+    return srt ? `SRT (timing andaza hai):\n${srt.slice(0, 2200)}` : 'Script khali hai.';
+  },
+};
+
+const POWER = /\b(best|top|secret|easy|fast|free|new|guide|how|why|vs|mistakes?|tips?|tricks?|complete|full|asli|sach|raaz|aasan|sabse|bina|kaise|kyun|\d+)\b/i;
+export const ytTitleScore: Tool = {
+  name: 'skill_yt_title_score', level: 'L0',
+  description: 'Score a YouTube title out of 100 with fixes: length, keyword at the front, number/curiosity word, capitals, mobile cut-off. Optional keyword to check.',
+  schema: { title: { type: 'string', required: true, maxLen: 200 }, keyword: { type: 'string', maxLen: 60 } },
+  run: async (_e, a) => {
+    const t = String(a.title).trim(), k = String(a.keyword ?? '').trim().toLowerCase();
+    let score = 40; const tips: string[] = [];
+    if (t.length >= 35 && t.length <= 70) score += 20; else tips.push(t.length < 35 ? `Chhota hai (${t.length}): keyword aur faayda jodo, 40-65 akshar achha.` : `Lamba hai (${t.length}): mobile par 70 ke baad kat jaata hai.`);
+    if (k) { const at = t.toLowerCase().indexOf(k); if (at >= 0 && at <= 25) score += 20; else if (at >= 0) { score += 8; tips.push('Keyword title ke shuru ke 25 aksharon mein lao.'); } else tips.push(`Keyword "${k}" title mein nahi hai.`); } else score += 10;
+    if (POWER.test(t)) score += 10; else tips.push('Koi number, "kaise", "sabse" jaisa shabd jodo.');
+    const caps = (t.match(/[A-Z]/g) ?? []).length;
+    if (t.length > 10 && caps / t.length > 0.5) { score -= 10; tips.push('Bahut zyada CAPITAL hai, spammy lagta hai.'); } else score += 5;
+    if (/[!?]{2,}|\p{Extended_Pictographic}{3,}/u.test(t)) { score -= 10; tips.push('!!!, ??? ya bahut emoji hata do.'); } else score += 5;
+    return `Title score ${Math.min(100, Math.max(0, score))}/100 (${t.length} akshar)${tips.length ? '\nSudhaar:\n- ' + tips.join('\n- ') : '\nAchha title hai.'}`;
+  },
+};
+
+export const ytChecklist: Tool = {
+  name: 'skill_yt_checklist', level: 'L0',
+  description: 'Pre-publish checklist for a YouTube video or Short (what to check before pressing Publish).',
+  schema: { kind: { type: 'string', maxLen: 6 } },
+  run: async (_e, a) => String(a.kind ?? '').toLowerCase() === 'short'
+    ? 'Short checklist:\n1. Vertical 9:16, 60 sec ya kam\n2. Pehle 1.5 second mein hook (bolo ya text)\n3. Subtitle on screen\n4. Title mein keyword + #Shorts\n5. Ant loop jaisa ho (shuru se jud jaye)\n6. Audio saaf, music bolne se dheema\n7. Copyright music nahi\n8. Related video ya playlist se jodo'
+    : 'Video checklist:\n1. Pehle 10 second mein hook aur video ka vaada\n2. Title 40-65 akshar, keyword shuru mein\n3. Thumbnail: 3-4 shabd, ek chehra/subject, high contrast\n4. Description ki pehli 2 line mein keyword + hook\n5. 3 hashtag, 12-15 tags\n6. Chapters (0:00 se, 3+)\n7. Subtitle/CC\n8. End screen + card, agli video ka link\n9. Playlist mein daalo\n10. Pinned comment taiyar\n11. Audience: "made for kids" sahi chuna\n12. Public karne ka samay tay',
+};
+
+export const ytCtr: Tool = {
+  name: 'skill_yt_ctr', level: 'L0',
+  description: 'Click-through rate from impressions and clicks (or views from impressions), with a plain verdict.',
+  schema: { impressions: { type: 'number', required: true }, clicks: { type: 'number', required: true } },
+  run: async (_e, a) => {
+    const i = Number(a.impressions), c = Number(a.clicks);
+    if (!(i > 0) || c < 0 || c > i) return 'Impressions zero se zyada aur clicks impressions se kam hone chahiye.';
+    const r = (c / i) * 100;
+    return `CTR ${r.toFixed(2)}%. ${r < 2 ? 'Kam hai: thumbnail aur title badlo.' : r < 5 ? 'Theek-thaak hai (aam range 2-10%, topic par depend karta hai).' : r < 10 ? 'Achha hai.' : 'Bahut achha, par check karo ki impressions kam to nahi.'} Ye aam andaza hai, aapke niche ka alag ho sakta hai.`;
+  },
+};
+
+export const ytGrowth: Tool = {
+  name: 'skill_yt_growth', level: 'L0',
+  description: 'How long to reach a subscriber goal: current subs, goal, and subs gained per week (compound growth percent per week optional).',
+  schema: { current: { type: 'number', required: true }, goal: { type: 'number', required: true }, per_week: { type: 'number', required: true }, growth_pct: { type: 'number' } },
+  run: async (_e, a) => {
+    let cur = Number(a.current); const goal = Number(a.goal), pw = Number(a.per_week), g = Number(a.growth_pct) || 0;
+    if (!(goal > cur) || !(pw > 0)) return 'Goal abhi ke subscribers se bada aur per_week zero se zyada chahiye.';
+    let weeks = 0, add = pw;
+    while (cur < goal && weeks < 1040) { cur += add; add *= 1 + g / 100; weeks++; }
+    return cur >= goal ? `Lagbhag ${weeks} hafte (${(weeks / 4.345).toFixed(1)} mahine) lagenge${g ? `, har hafte ${g}% badhte hue` : ''}. Ye seedha hisaab hai, guarantee nahi.` : 'Is raftaar se 20 saal mein bhi nahi, raftaar badhani hogi.';
+  },
+};
+
+export const youtubeSkills: Tool[] = [ytTags, ytHashtags, ytCheck, ytChapters, ytCaptionDraft, ytBestTime, ytSrt, ytTitleScore, ytChecklist, ytCtr, ytGrowth];

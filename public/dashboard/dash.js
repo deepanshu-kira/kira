@@ -1244,6 +1244,7 @@ const TABS = {
     if (plan) v.append(el('p', { class: 'dim' }, 'Aakhri sync: ' + ago(w.syncedAt)));
     v.append(openApp);
   },
+  YouTube: (v) => youtubeTab(v), // youtube.js
   Meetings: async (v) => {
     const { items } = await getJson('/meetings');
     if (!items.length) return v.append(card('', '', empty('video', 'Abhi koi meeting summary nahi', 'Phone app ka Meeting mode use karo.')));
@@ -1324,7 +1325,7 @@ const TABS = {
 
 // ================= shell: navigation, palette, router =================
 const NAV = [
-  ['Main', [['Home', 'home', 'Home'], ['Chat', 'chat', 'Chat'], ['Life', 'heart', 'Life'], ['Fitness', 'flame', 'Fitness'], ['Commands', 'terminal', 'Commands']]],
+  ['Main', [['Home', 'home', 'Home'], ['Chat', 'chat', 'Chat'], ['Life', 'heart', 'Life'], ['Fitness', 'flame', 'Fitness'], ['YouTube', 'video', 'YouTube'], ['Commands', 'terminal', 'Commands']]],
   ['Inbox', [['Approvals', 'shield', 'Approvals'], ['Mail', 'mail', 'Mail'], ['Feed', 'inbox', 'Feed'], ['Meetings', 'video', 'Meetings']]],
   ['Money', [['Portfolio', 'trending', 'Portfolio']]],
   ['Brain', [['AI', 'cpu', 'AI engines'], ['Memory', 'database', 'Memory']]],

@@ -34,13 +34,19 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
         fun onApproval()
     }
 
-    private val http = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(20, TimeUnit.SECONDS).build()
+    private companion object {
+        /** One shared client for every Live session (connection pool and threads are reused). */
+        val http: OkHttpClient by lazy { OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).pingInterval(20, TimeUnit.SECONDS).build() }
+    }
     @Volatile private var running = false
     @Volatile private var ready = false
     private var ws: WebSocket? = null
     private var token = ""
     private var model = ""
-    private var wsUrl = ""
+    private var urls = listOf<String>()
+    private var urlIdx = 0
+    private var freshTried = false
+    private var lastWhy = ""
     private var handle: String? = null
     private var retries = 0
     private var rec: AudioRecord? = null
@@ -55,20 +61,28 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
         running = true
         ui.onState("Live: jud rahi hoon...")
         bg {
-            val r = Api.call(ctx, "POST", "/live/token", JSONObject())
-            val j = r.json
-            if (!r.ok || j == null || !j.has("token")) { fail(r.say.ifEmpty { "Live voice nahi mili" }); return@bg }
-            token = j.getString("token"); model = j.getString("model"); wsUrl = j.getString("ws")
+            if (!fetchToken()) return@bg
             connect()
             watchStop()
         }
+    }
+
+    /** Asks the Worker for a one-use token. Shows the Worker's own reason (it says which Google error it was) when it fails. */
+    private fun fetchToken(): Boolean {
+        val r = Api.call(ctx, "POST", "/live/token", JSONObject())
+        val j = r.json
+        if (!r.ok || j == null || !j.has("token")) { fail(r.say.ifEmpty { if (r.code == 0) "Internet ya server nahi mila" else "Live voice nahi mili (${r.code})" }); return false }
+        token = j.getString("token"); model = j.getString("model")
+        urls = buildList { add(j.getString("ws")); j.optJSONArray("ws_alt")?.let { a -> for (i in 0 until a.length()) add(a.getString(i)) } }.distinct()
+        urlIdx = 0
+        return true
     }
 
     fun stop() {
         running = false; ready = false
         try { rec?.stop() } catch (e: Exception) {}
         rec?.release(); rec = null
-        try { track?.stop() } catch (e: Exception) {}
+        try { track?.pause(); track?.flush(); track?.stop() } catch (e: Exception) {} // flush: KIRA goes quiet at once
         track?.release(); track = null
         ws?.close(1000, "bye"); ws = null
         ui.onSpeaking(false)
@@ -78,7 +92,7 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
     private fun fail(msg: String) { stop(); ui.onState(msg) }
 
     private fun connect() {
-        val url = wsUrl + "?access_token=" + URLEncoder.encode(token, "UTF-8")
+        val url = urls[urlIdx] + "?access_token=" + URLEncoder.encode(token, "UTF-8")
         ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(w: WebSocket, response: Response) {
                 val setup = JSONObject().put("model", "models/$model")
@@ -89,12 +103,28 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
             }
             override fun onMessage(w: WebSocket, text: String) = handleMessage(text)
             override fun onMessage(w: WebSocket, bytes: ByteString) = handleMessage(bytes.utf8())
-            override fun onClosed(w: WebSocket, code: Int, reason: String) { if (running && w === ws) reconnect() }
-            override fun onFailure(w: WebSocket, t: Throwable, response: Response?) { if (running && w === ws) reconnect() }
+            override fun onClosed(w: WebSocket, code: Int, reason: String) { if (running && w === ws) lost("$code ${reason.take(90)}".trim()) }
+            override fun onFailure(w: WebSocket, t: Throwable, response: Response?) { if (running && w === ws) lost(if (response != null) "HTTP ${response.code}" else (t.message ?: "network").take(60)) }
         })
     }
 
-    /** Google ends a connection about every 10 minutes: reconnect with the saved resumption handle. */
+    /**
+     * The socket closed. Before the first "setupComplete" that means the address or token was refused: try the next address, then a fresh token.
+     * After it, Google just ends long sessions (about every 10 minutes): reconnect with the saved resumption handle.
+     */
+    private fun lost(why: String) {
+        lastWhy = why
+        if (ready) { reconnect(); return }
+        ready = false
+        bg {
+            if (!running) return@bg
+            if (urlIdx + 1 < urls.size) { urlIdx++; connect(); return@bg }
+            if (handle != null && !freshTried) { freshTried = true; if (fetchToken()) connect(); return@bg } // the old one-use token may be spent
+            if (retries++ < 1) { Thread.sleep(800); if (running) { urlIdx = 0; connect() }; return@bg }
+            fail("Live nahi juda ($lastWhy). Thodi der baad try karo.")
+        }
+    }
+
     private fun reconnect() {
         ready = false
         if (retries++ >= 3) { fail("Live connection toot gayi"); return }
@@ -104,7 +134,7 @@ class LiveClient(private val ctx: Context, private val ui: Listener, private val
 
     private fun handleMessage(raw: String) {
         val m = try { JSONObject(raw) } catch (e: Exception) { return }
-        if (m.has("setupComplete")) { ready = true; retries = 0; startAudio(); ui.onState("Live: bolo"); return }
+        if (m.has("setupComplete")) { ready = true; retries = 0; freshTried = false; startAudio(); ui.onState("Live: bolo"); return }
         m.optJSONObject("sessionResumptionUpdate")?.let { if (it.optBoolean("resumable", true) && it.has("newHandle")) handle = it.getString("newHandle") }
         if (m.has("goAway")) { ws?.close(1000, "resume"); return }
         m.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->

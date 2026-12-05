@@ -25,6 +25,18 @@ class Store(ctx: Context) {
     var persona: String
         get() = (p.getString("persona", "") ?: "").takeIf { it in PERSONAS } ?: ""
         set(v) { p.edit().putString("persona", if (v in PERSONAS) v else "").apply() }
+    /** Speech language for the mic. Default English (en-IN); the "hi" button / long-press on the mic changes it. */
+    var lang: String
+        get() = p.getString("lang", "en-IN") ?: "en-IN"
+        set(v) { p.edit().putString("lang", v).apply() }
+    /** Voice mode: ON = KIRA speaks her answers, OFF = answers only as text. */
+    var voiceOn: Boolean
+        get() = p.getBoolean("voiceOn", true)
+        set(v) { p.edit().putBoolean("voiceOn", v).apply() }
+    /** Fast voice: listen with the phone's offline speech pack and speak with the phone's own voice (no network round trip for the voice). */
+    var fastVoice: Boolean
+        get() = p.getBoolean("fastVoice", true)
+        set(v) { p.edit().putBoolean("fastVoice", v).apply() }
     var sleep: Boolean
         get() = p.getBoolean("sleep", false)
         set(v) { p.edit().putBoolean("sleep", v).apply() }

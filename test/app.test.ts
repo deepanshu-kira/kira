@@ -329,7 +329,7 @@ test('weekly backup job: Sunday 03:30 sends one file, never on other days, never
   try {
     const SUN = '2026-12-06';
     assert.equal(pickDueJob({ day: SUN, dow: 0, min: 210 }, new Set(), {}, new Set(['housekeeping']))?.job.name, 'backup');
-    assert.equal(pickDueJob({ day: '2026-12-07', dow: 1, min: 210 }, new Set(), {}, new Set(['housekeeping'])), null);
+    assert.equal(pickDueJob({ day: '2026-12-07', dow: 1, min: 210 }, new Set(), {}, new Set(['housekeeping', 'ytlab'])), null);
     await fridayTick(env, at(SUN, 3, 35));
     assert.equal(f.sent.filter((s) => /\[document\] KIRA backup/.test(s.text)).length, 1);
     await fridayTick(env, at(SUN, 3, 40));

@@ -123,6 +123,14 @@ function readShortcut(t: string): Intent | null {
   { const w = s.match(/^(?:mera |my |aaj ka |aaj )?(?:weight|vajan|wazan|वज़न|वजन)\s*(?:aaj\s*)?(\d{2,3}(?:[.,]\d)?)\s*(?:kg|kilo)?(?:\s*(?:hai|h|ho gaya))?$/i);
     if (w) return { kind: 'cmd', text: `/weight ${w[1].replace(',', '.')}` }; }
 
+  // YouTube (v5.2): strict read-only shortcuts, plain code
+  if (/^(?:mere |my |meri )?(?:youtube|yt|channel)(?: channel)?(?: ke| ka| ki)?\s+(?:analytics|growth|report|performance)(?:\s+(?:dikhao|batao|show|kya hai|do))?$|^(?:youtube|channel)\s+(?:kaisa|kaise)\s+chal\s+(?:raha|rahi)\s+hai$/i.test(t)) return { kind: 'tool', name: 'youtube_analytics', args: {} };
+  if (/^(?:mere |my |meri )?(?:youtube|yt|channel)(?: channel)?(?: ke| ka| ki)?\s+(?:stats?|subscribers?|haal|numbers)(?:\s+(?:dikhao|batao|show|kya hai|do))?$/i.test(t)) return { kind: 'tool', name: 'youtube_stats', args: {} };
+
+  // v5.4 YouTube Idea Lab: strict shortcuts for today's idea with the full production brief, and for a fresh research round
+  if (/^(?:aaj ka|today'?s|naya|new)\s+(?:youtube\s+|video\s+)?(?:video\s+)?idea(?:\s+(?:do|batao|dikhao|chahiye|bhejo))?$/i.test(t)) return { kind: 'tool', name: 'studio_idea_brief', args: {} };
+  if (/^(?:idea|ideas)\s+(?:research|lab)(?:\s+(?:karo|chalao|do))?$|^(?:naye|new)\s+(?:video\s+)?ideas?\s+(?:research\s+)?(?:karo|do|batao|dhundo)$/i.test(t)) return { kind: 'tool', name: 'studio_idea_lab', args: {} };
+
   // Navigation: "navigate to Hazratganj", "Hazratganj ka rasta"
   const nav = t.match(/^(?:navigate|directions?)\s+(?:to\s+)?(.{2,80})$/i) ?? t.match(/^(.{2,80}?)\s+ka\s+rasta(?:\s+(?:dikhao|batao|chalu karo))?$/i);
   if (nav) return { kind: 'tool', name: 'phone_maps', args: { query: nav[1].trim(), navigate: 'yes' } };

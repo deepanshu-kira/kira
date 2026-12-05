@@ -121,11 +121,12 @@ export async function uploadQuotaError(env: Env): Promise<string> {
   return (await getUsage(env, 'yt_units')) + 1600 > 9500 ? 'Aaj ka YouTube quota upload ke liye kaafi nahi bacha (ek upload 1600 units leta hai). Kal try karte hain.' : '';
 }
 
-export async function startUpload(env: Env, m: VideoMeta, privacy: string, size: number, mime: string): Promise<string> {
+export async function startUpload(env: Env, m: VideoMeta, privacy: string, size: number, mime: string, o: { publishAt?: string; madeForKids?: boolean; categoryId?: string; origin?: string } = {}): Promise<string> {
   const url = await gresumable(env, 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
-    snippet: { title: m.title, description: m.description, tags: m.tags, categoryId: '22' },
-    status: { privacyStatus: privacy, selfDeclaredMadeForKids: false, embeddable: true },
-  }, size, mime);
+    snippet: { title: m.title, description: m.description, tags: m.tags, categoryId: o.categoryId || '22' },
+    // YouTube accepts a publish time only on a private video
+    status: { privacyStatus: o.publishAt ? 'private' : privacy, selfDeclaredMadeForKids: !!o.madeForKids, embeddable: true, ...(o.publishAt ? { publishAt: o.publishAt } : {}) },
+  }, size, mime, o.origin);
   await addUsage(env, 'yt_units', 1600);
   return url;
 }
@@ -154,9 +155,10 @@ export async function videoSnippet(env: Env, id: string): Promise<any | null> {
   return v.items?.[0]?.snippet ?? null;
 }
 
-/** Changes title/description/tags of one video. YouTube needs the full snippet back, so unchanged parts are copied from the live video. */
-export async function updateVideo(env: Env, id: string, snippet: any, next: { title?: string; description?: string; tags?: string[] }): Promise<void> {
-  const body = { id, snippet: { title: next.title ?? snippet.title, description: next.description ?? snippet.description ?? '', tags: next.tags ?? snippet.tags ?? [], categoryId: snippet.categoryId ?? '22' } };
+/** Changes title/description/tags (and optionally category / language) of one video. YouTube needs the full snippet back, so unchanged parts are copied from the live video. */
+export async function updateVideo(env: Env, id: string, snippet: any, next: { title?: string; description?: string; tags?: string[]; categoryId?: string; language?: string }): Promise<void> {
+  const lang = next.language ?? snippet.defaultLanguage;
+  const body = { id, snippet: { title: next.title ?? snippet.title, description: next.description ?? snippet.description ?? '', tags: next.tags ?? snippet.tags ?? [], categoryId: next.categoryId ?? snippet.categoryId ?? '22', ...(lang ? { defaultLanguage: lang } : {}) } };
   await gput(env, `${B}/videos?part=snippet`, body);
   await addUsage(env, 'yt_units', 50);
 }

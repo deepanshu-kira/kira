@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS audit (
   detail TEXT NOT NULL DEFAULT ''
 );
 
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit(ts);
+CREATE INDEX IF NOT EXISTS idx_audit_tool_status ON audit(tool, status, ts);
+
 CREATE TABLE IF NOT EXISTS pending_actions (
   id TEXT PRIMARY KEY,
   tool TEXT NOT NULL,

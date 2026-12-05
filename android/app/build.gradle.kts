@@ -13,10 +13,15 @@ android {
         applicationId = "com.kira.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "5.1.0"
+        versionCode = 14
+        versionName = "5.4.4"
     }
     sourceSets { if (wakeKeyword.exists()) getByName("main").java.srcDir("src/wake/kotlin") }
+    buildTypes {
+        // v5.4.3: the debug build ran with Android's "debuggable" switch ON, which makes the whole app slower (the system cannot fully pre-compile and optimise it).
+        // Off now. Same debug signing key, so the APK still installs over the old one. If Android Studio ever complains about this line, delete the whole buildTypes block.
+        getByName("debug") { isDebuggable = false }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }

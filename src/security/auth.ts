@@ -10,7 +10,13 @@ export async function safeEqual(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
+/** Random base-36 id. Bytes >= 252 are thrown away so every character is equally likely (plain `% 36` favours 0-3). */
 export function randomId(len = 6): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(len));
-  return Array.from(bytes, (b) => (b % 36).toString(36)).join('');
+  let out = '';
+  while (out.length < len) {
+    for (const b of crypto.getRandomValues(new Uint8Array(len * 2))) {
+      if (b < 252 && out.length < len) out += (b % 36).toString(36);
+    }
+  }
+  return out;
 }

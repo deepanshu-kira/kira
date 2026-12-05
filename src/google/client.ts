@@ -11,6 +11,7 @@ export const SCOPES = [
   'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/youtube.readonly',
+  'https://www.googleapis.com/auth/yt-analytics.readonly', // v5.2: views, watch time, retention, traffic sources (also enable "YouTube Analytics API" in Google Cloud)
 ];
 export const SCOPES_WRITE = [
   'https://www.googleapis.com/auth/gmail.send',
@@ -165,13 +166,14 @@ export async function gput(env: Env, url: string, body: unknown): Promise<any> {
  * Starts a YouTube RESUMABLE upload and returns the one-time session URL. The Worker never touches the video bytes:
  * the phone PUTs the file straight to that URL (it carries its own upload id, so no token is handed to the phone).
  */
-export async function gresumable(env: Env, url: string, metadata: unknown, size: number, mime: string): Promise<string> {
+export async function gresumable(env: Env, url: string, metadata: unknown, size: number, mime: string, origin = ''): Promise<string> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await fetch(url, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${await accessToken(env, attempt > 0)}`, 'content-type': 'application/json; charset=UTF-8',
         ...(size > 0 ? { 'x-upload-content-length': String(size) } : {}), 'x-upload-content-type': mime,
+        ...(origin ? { origin } : {}), // a browser may send the bytes to the session only from this origin (CORS)
       },
       body: JSON.stringify(metadata), signal: AbortSignal.timeout(20000),
     });
@@ -184,6 +186,36 @@ export async function gresumable(env: Env, url: string, metadata: unknown, size:
     const loc = res.headers.get('location');
     if (!loc || !loc.startsWith('https://')) throw new Error('google upload: session URL nahi mila');
     return loc;
+  }
+  throw new GoogleNotConnected();
+}
+
+/** DELETE a Google API resource as the owner (comment, playlist item, video, playlist ...). Only called from L2 tools after approval. */
+export async function gdelete(env: Env, url: string): Promise<void> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(url, { method: 'DELETE', headers: { authorization: `Bearer ${await accessToken(env, attempt > 0)}` }, signal: AbortSignal.timeout(20000) });
+    if (res.status === 401 && attempt === 0) continue;
+    if (!res.ok && res.status !== 204) {
+      const t = (await res.text()).slice(0, 200);
+      if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
+      throw new Error(`google api ${res.status}: ${t}`);
+    }
+    return;
+  }
+  throw new GoogleNotConnected();
+}
+
+/** POST raw bytes or text (thumbnail image, caption file). content-type is whatever the API expects. */
+export async function gpostRaw(env: Env, url: string, body: BodyInit, contentType: string): Promise<any> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${await accessToken(env, attempt > 0)}`, 'content-type': contentType }, body, signal: AbortSignal.timeout(30000) });
+    if (res.status === 401 && attempt === 0) continue;
+    if (!res.ok) {
+      const t = (await res.text()).slice(0, 200);
+      if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
+      throw new Error(`google api ${res.status}: ${t}`);
+    }
+    return res.json().catch(() => ({}));
   }
   throw new GoogleNotConnected();
 }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { makeDb, makeEnv } from './helpers.ts';
 import { synthesize, voiceFor, PERSONA_VOICES } from '../src/app/tts.ts';
 
-const ok = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: 'AAAA' } }] } }] }));
+const ok = () => new Response(JSON.stringify({ steps: [{ content: [{ type: 'audio', mime_type: 'audio/l16;rate=24000', data: 'AAAA' }] }] }));
 async function sent(persona: unknown, extra: Record<string, string> = {}, text = 'Namaste Boss, aaj ka din accha hai') {
   const { D1 } = makeDb(); const env = makeEnv(D1, { GEMINI_API_KEY: 'k', ...extra } as any);
   const real = globalThis.fetch; let body: any = null;
@@ -12,7 +12,8 @@ async function sent(persona: unknown, extra: Record<string, string> = {}, text =
     globalThis.fetch = (async (_u: any, init: any) => { body = JSON.parse(init.body); return ok(); }) as any;
     assert.deepEqual(await synthesize(env, text, persona), { pcm: 'AAAA', rate: 24000 });
   } finally { globalThis.fetch = real; }
-  return { voice: body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName as string, style: body.contents[0].parts[0].text as string };
+  const item = body.input[0].content[0];
+  return { voice: body.generation_config.speech_config[0].voice as string, style: item.annotations[0].style as string, text: item.text as string };
 }
 
 test('voiceFor: each AI has its own voice, env overrides win, unknown or missing persona is Friday', () => {
@@ -24,10 +25,10 @@ test('voiceFor: each AI has its own voice, env overrides win, unknown or missing
   assert.deepEqual(['friday', 'jarvis', 'edith'].map((p) => voiceFor(e2, p)), ['Leda', 'Puck', 'Zephyr']);
 });
 
-test('synthesize: the request carries the persona voice and a gender-matching style line', async () => {
-  const f = await sent('friday'); assert.equal(f.voice, 'Aoede'); assert.match(f.style, /young Indian woman/);
-  const j = await sent('jarvis'); assert.equal(j.voice, PERSONA_VOICES.jarvis); assert.match(j.style, /young Indian man/); assert.doesNotMatch(j.style, /woman/);
-  const e = await sent('edith'); assert.equal(e.voice, PERSONA_VOICES.edith); assert.match(e.style, /young Indian woman/);
-  const hi = await sent('jarvis', {}, 'ठीक है बॉस, मैं देख रहा हूँ'); assert.match(hi.style, /Hindi like a friendly young Indian man/);
-  const none = await sent(undefined); assert.equal(none.voice, 'Aoede');
+test('synthesize: the request carries the persona voice and a matching delivery style; the style never enters the spoken text', async () => {
+  const f = await sent('friday'); assert.equal(f.voice, 'Aoede'); assert.match(f.style, /warm/);
+  const j = await sent('jarvis'); assert.equal(j.voice, PERSONA_VOICES.jarvis); assert.match(j.style, /calm/);
+  const e = await sent('edith'); assert.equal(e.voice, PERSONA_VOICES.edith); assert.match(e.style, /crisp/);
+  const hi = await sent('jarvis', {}, 'ठीक है बॉस, मैं देख रहा हूँ'); assert.equal(hi.text, 'ठीक है बॉस, मैं देख रहा हूँ');
+  const none = await sent(undefined); assert.equal(none.voice, 'Aoede'); assert.equal(none.text, 'Namaste Boss, aaj ka din accha hai');
 });

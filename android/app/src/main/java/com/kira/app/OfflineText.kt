@@ -57,6 +57,8 @@ object OText {
     private val AMPM = Regex("\\b([ap])\\.\\s?m\\.?")
     private val DIGIT_LETTER = Regex("(?<=\\d)(?=[a-z\\u0900-\\u097F])")
     private val WORD = Regex("[\\p{L}\\p{M}\\p{N}]+(?:[:./][\\p{N}]+)*|[+*/×÷^=-]")
+    private val CTRL_CHARS = Regex("[\\u0000-\\u001f\\u007f]")
+    private val SPACES = Regex("\\s+")
 
     /** Lower-cases, turns Devanagari digits into 0-9, makes "p.m." into "pm", "%" into " percent ", "₹" into " rs ". */
     fun prep(input: String): String {
@@ -66,7 +68,7 @@ object OText {
         s = s.replace("o'clock", "oclock").replace("o’clock", "oclock")
         s = s.replace("%", " percent ").replace("₹", " rs ").replace("&", " and ")
         s = DIGIT_LETTER.replace(s, " ")                       // "6pm" -> "6 pm", "5km" -> "5 km", "5बजे" -> "5 बजे"
-        return s.replace(Regex("[\\u0000-\\u001f\\u007f]"), " ").replace(Regex("\\s+"), " ").trim()
+        return s.replace(CTRL_CHARS, " ").replace(SPACES, " ").trim()
     }
 
     fun tokens(input: String): List<Tok> =

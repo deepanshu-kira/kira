@@ -7,11 +7,12 @@ import { nowLine } from './lib/time.ts';
 import { verifyHmac } from './security/hmac.ts';
 import { handleStockHook } from './stockky/hook.ts';
 import { appRoutes } from './app/routes.ts';
+import { VERSION } from './version.ts';
 
 const app = new Hono<{ Bindings: Env }>();
 
 // Public health check: no secrets, no data.
-app.get('/health', (c) => c.json({ ok: true, name: 'KIRA', phase: 16, time: nowLine() }));
+app.get('/health', (c) => c.json({ ok: true, name: 'KIRA', version: VERSION, time: nowLine() }));
 
 app.route('/app', appRoutes);
 

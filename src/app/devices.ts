@@ -26,7 +26,9 @@ export async function redeemPairCode(env: Env, code: string, name: string): Prom
   const claim = viaKey ? { meta: { changes: 1 } }
     : await env.DB.prepare('DELETE FROM pair_codes WHERE code_hash=? AND expires_at>?').bind(await sha256Hex(code.trim().toUpperCase()), Date.now()).run();
   if ((claim.meta.changes ?? 0) !== 1) {
-    const fails = Number((await getSetting(env, 'pair_fails')) ?? 0) + 1;
+    const lastFail = Number((await getSetting(env, 'pair_fail_at')) ?? 0);
+    const fails = (Date.now() - lastFail > LOCK_MS ? 0 : Number((await getSetting(env, 'pair_fails')) ?? 0)) + 1;
+    await setSetting(env, 'pair_fail_at', String(Date.now()));
     if (fails >= MAX_FAILS) { await setSetting(env, 'pair_lock', String(Date.now() + LOCK_MS)); await setSetting(env, 'pair_fails', '0'); await audit(env, 'pair', 'L0', 'locked'); }
     else await setSetting(env, 'pair_fails', String(fails));
     return null;

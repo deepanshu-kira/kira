@@ -200,10 +200,8 @@ function cacheKey(o: GenOpts): string {
   if (!o.cache) return '';
   const total = o.messages.reduce((n, m) => n + m.content.length, 0);
   if (o.messages.length > 1 || total > 180) return '';
-  let h = 5381;
-  const str = `${o.tier}|${o.json ? 1 : 0}|${o.maxTokens ?? ''}|${o.system}|${o.messages[0]?.content ?? ''}`;
-  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
-  return `${h}:${str.length}`;
+  // The key is the whole string (max 40 entries, 90 s), so two different prompts can never share a cached answer.
+  return `${o.tier}|${o.json ? 1 : 0}|${o.maxTokens ?? ''}|${o.system}|${o.messages[0]?.content ?? ''}`;
 }
 
 export async function generate(env: Env, o: GenOpts): Promise<{ text: string; provider: string }> {

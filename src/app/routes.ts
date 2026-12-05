@@ -39,10 +39,11 @@ import { progressText, todayText, weekText } from '../fitness/format.ts';
 import { addCustom, logFood, logWater, logWeight, markTask, nudgeSetting, setNudge } from '../fitness/actions.ts';
 import { fmtSlot } from '../life/logic.ts';
 import { istParts } from '../friday/schedule.ts';
-import { saveLocation, getLocation } from '../lib/location.ts';
+import { saveLocation, savePhoneFix, getLocation } from '../lib/location.ts';
 import { parsePersona } from '../brain/persona.ts';
 import { evalHistory, judgeAnswer } from './judge.ts';
 import { turnEventToSse } from './sse.ts';
+import { mountYoutube } from './ytroutes.ts';
 import { addFeedback, deleteFeedback, evalExport, feedbackCounts, listFeedback, setFeedbackStatus } from './feedback.ts';
 
 type Vars = { Bindings: Env; Variables: { dev: string } };
@@ -76,12 +77,16 @@ appRoutes.use('*', async (c, next) => {
 
 appRoutes.get('/state', async (c) => {
   const env = c.env;
-  const reminders = await env.DB.prepare('SELECT id,text,due_at FROM reminders WHERE done=0 ORDER BY due_at LIMIT 5').all<{ id: number; text: string; due_at: number }>();
+  const [reminders, stopped, autopilot, quiet, connected, gemini, groq, pressure, ytUnits, pending] = await Promise.all([
+    env.DB.prepare('SELECT id,text,due_at FROM reminders WHERE done=0 ORDER BY due_at LIMIT 5').all<{ id: number; text: string; due_at: number }>(),
+    isStopped(env), autopilotOn(env), getQuiet(env), isConnected(env),
+    getUsage(env, 'gemini'), getUsage(env, 'groq'), quotaPressure(env), getUsage(env, 'yt_units'), listPending(env),
+  ]);
   return c.json({
-    time: formatIST(new Date()), stopped: await isStopped(env), autopilot: await autopilotOn(env), quiet: describeQuiet(await getQuiet(env)),
-    google: (await isConnected(env)) ? ((await writeEnabled(env)) ? 'read+write' : 'read') : 'off',
-    ai: { gemini: await getUsage(env, 'gemini'), groq: await getUsage(env, 'groq') }, quota: Math.round((await quotaPressure(env)) * 100), yt_units: await getUsage(env, 'yt_units'),
-    pending: await listPending(env), reminders: reminders.results.map((r) => ({ id: r.id, text: r.text, due: formatIST(r.due_at) })),
+    time: formatIST(new Date()), stopped, autopilot, quiet: describeQuiet(quiet),
+    google: connected ? ((await writeEnabled(env)) ? 'read+write' : 'read') : 'off',
+    ai: { gemini, groq }, quota: Math.round(pressure * 100), yt_units: ytUnits,
+    pending, reminders: reminders.results.map((r) => ({ id: r.id, text: r.text, due: formatIST(r.due_at) })),
   });
 });
 
@@ -89,7 +94,8 @@ appRoutes.post('/chat', async (c) => {
   const b = await json(c);
   const text = String(b.text ?? '').trim().slice(0, 2000);
   if (!text) return c.json({ error: 'text khali hai' }, 400);
-  if (b.lat != null && b.lon != null) await saveLocation(c.env, b.lat, b.lon, b.acc).catch(() => null);
+  // v5.4.3: the position is saved without waiting for a web lookup of the place name (that runs after the reply, see savePhoneFix)
+  if (b.lat != null && b.lon != null) await savePhoneFix(c.env, b.lat, b.lon, b.acc, (p) => { try { c.executionCtx.waitUntil(p); } catch { /* no execution context (tests) */ } }).catch(() => null);
   { const k = await killSwitchText(c.env, text); if (k) return c.json({ say: k, spoken: k, pending: [] }); }
   if (await isStopped(c.env)) return c.json({ say: 'STOP mode on hai. Yahan "KIRA START" likho ya Settings mein START dabao.', pending: [] });
   try {
@@ -153,23 +159,28 @@ appRoutes.post('/chat/stream', async (c) => {
   const b = await json(c);
   const text = String(b.text ?? '').trim().slice(0, 2000);
   if (!text) return c.json({ error: 'text khali hai' }, 400);
-  if (b.lat != null && b.lon != null) await saveLocation(c.env, b.lat, b.lon, b.acc).catch(() => null);
   const persona = parsePersona(c.req.header('x-kira-persona') ?? b.persona);
   const enc = new TextEncoder();
   const { readable, writable } = new TransformStream<Uint8Array>();
   const w = writable.getWriter();
   const emit = (event: string, data: unknown) => w.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).catch(() => undefined);
   const run = (async () => {
+    // v5.4.3: the phone's position is saved while the stream is already open and the checks below run (it used to hold the whole response back,
+    // sometimes for seconds when the place-name lookup was slow). The place name itself is looked up after the reply.
+    const fixP = b.lat != null && b.lon != null
+      ? savePhoneFix(c.env, b.lat, b.lon, b.acc, (p) => { try { c.executionCtx.waitUntil(p); } catch { /* no execution context (tests) */ } }).catch(() => null)
+      : null;
     try {
       { const k = await killSwitchText(c.env, text); if (k) { await emit('final', { say: k, spoken: k, pending: [] }); return; } }
       if (await isStopped(c.env)) { await emit('final', { say: 'STOP mode on hai. Yahan "KIRA START" likho ya Settings mein START dabao.', pending: [] }); return; }
       emit('status', { type: 'think', step: 0 });
+      if (fixP) await fixP; // the answer may use the new position
       const r = await handleText(c.env, 'app', text, { locked: !!b.locked, persona, onEvent: (e) => { void emit(...turnEventToSse(e)); } });
       await emit('final', { say: r.text, spoken: r.spoken, pending: r.pending, meta: r.meta });
     } catch (e) {
       console.error('app chat stream failed', String(e).slice(0, 200));
       await emit('final', { say: 'Boss, andar kuch gadbad ho gayi.', pending: [], error: true });
-    } finally { await w.close().catch(() => undefined); }
+    } finally { if (fixP) await fixP; await w.close().catch(() => undefined); }
   })();
   try { c.executionCtx.waitUntil(run); } catch { /* no execution context (tests): the stream still completes */ }
   return new Response(readable, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
@@ -431,6 +442,9 @@ appRoutes.post('/yt/draft', async (c) => {
   }, 'owner', { locked: !!b.locked });
   return c.json({ say: r.text, pending: r.pending ? [r.pending] : [] });
 });
+
+// ---- v5.2 YouTube tab (overview, analyze, SEO, thumbnail, comments, approval buttons): see ytroutes.ts
+mountYoutube(appRoutes);
 
 // ---- Offline sync: entries the phone wrote with no internet (max 50 per call; see offline.ts)
 appRoutes.post('/offline/sync', async (c) => {

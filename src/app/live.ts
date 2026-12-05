@@ -11,7 +11,20 @@ import { voiceFor } from './tts.ts';
 // Every tool call the model makes is sent back to the Worker (/app/live/tool), so approvals, lock policy and the audit log stay in one place.
 
 export const LIVE_DAILY_CAP = 20;
-export const LIVE_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+// A token made by /auth_tokens is only accepted by the "Constrained" endpoint (?access_token=). Google's pages disagree on v1beta vs v1alpha for it,
+// so the phone gets a main address plus fallbacks and tries them in order until the setup is accepted.
+const WS_BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.';
+export const LIVE_WS = WS_BASE + 'v1beta.GenerativeService.BidiGenerateContentConstrained';
+export const LIVE_WS_ALT = [WS_BASE + 'v1alpha.GenerativeService.BidiGenerateContentConstrained'];
+
+/** Current Live model. gemini-3.1-flash-live-preview (and the 2.x ones) were retired by Google: that was why "Live ka token nahi mila". */
+export const LIVE_MODEL = 'gemini-3.8-live';
+export const LIVE_DEAD_MODELS = ['gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-live-2.5-flash-preview', 'gemini-2.0-flash-live-001'];
+/** Models to try, best first. An old MODEL_LIVE var that points at a retired model is ignored, so a stale wrangler.jsonc cannot break Live again. */
+export function liveModels(env: Env): string[] {
+  const v = String(env.MODEL_LIVE ?? '').trim().replace(/^models\//, '');
+  return [...new Set([v && !LIVE_DEAD_MODELS.includes(v) ? v : LIVE_MODEL, LIVE_MODEL])];
+}
 
 export const LIVE_VOICE = 'Aoede'; // warm, natural female prebuilt voice
 
@@ -60,6 +73,7 @@ export const LIVE_CORE = [
   // a few skills for the maths/money/time questions the Live prompt sends to skill_ functions
   'skill_capabilities', 'skill_calculator', 'skill_unit_convert', 'skill_date_calc', 'skill_world_time', 'skill_gst', 'skill_emi', 'skill_sip', 'skill_percent',
   'skill_market_status', 'skill_weather', 'skill_currency', 'skill_translate',
+  'youtube_stats', 'youtube_analytics', 'youtube_videos', 'studio_seo_audit', 'youtube_apply_seo', 'studio_idea_lab', 'studio_idea_brief', 'studio_niche_set',
 ];
 export function liveSpecs(env: Env) {
   const all = toolSpecs();
@@ -68,41 +82,50 @@ export function liveSpecs(env: Env) {
   return all.filter((t) => keep.has(t.name));
 }
 
-export interface LiveToken { token: string; model: string; ws: string; expires: string }
+export interface LiveToken { token: string; model: string; ws: string; ws_alt: string[]; expires: string }
 
 export async function mintLiveToken(env: Env, personaRaw?: unknown): Promise<LiveToken> {
   const persona = parsePersona(personaRaw);
   if (!env.GEMINI_API_KEY) throw new ToolRefusal('Gemini key set nahi hai, Live voice nahi chalegi.');
   if (await isStopped(env)) throw new ToolRefusal('STOP mode on hai. App mein "KIRA START" bolo ya Settings mein START dabao.');
   if ((await getUsage(env, 'live_tokens')) >= LIVE_DAILY_CAP) throw new ToolRefusal(`Aaj ki Live voice limit (${LIVE_DAILY_CAP} session) poori ho gayi.`);
-  await bumpUsage(env, 'live_tokens');
-  const model = env.MODEL_LIVE || 'gemini-3.1-flash-live-preview';
   const now = Date.now();
   const expires = new Date(now + 30 * 60_000).toISOString();
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    body: JSON.stringify({
-      uses: 1, expireTime: expires, newSessionExpireTime: new Date(now + 60_000).toISOString(),
-      liveConnectConstraints: {
-        model: `models/${model}`,
-        config: {
-          sessionResumption: {}, responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: persona ? voiceFor(env, persona) : LIVE_VOICE } } },
-          systemInstruction: { parts: [{ text: liveSystem(persona) }] },
-          tools: [{ functionDeclarations: toDeclarations(liveSpecs(env)) }],
-          inputAudioTranscription: {}, outputAudioTranscription: {},
-        },
-      },
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const j = (await res.json().catch(() => ({}))) as { name?: string };
-  if (!res.ok || !j.name) {
-    console.error('live token failed', res.status);
-    throw new ToolRefusal('Live voice ka token nahi mila. Thodi der baad try karo.');
+  const config = {
+    sessionResumption: {}, responseModalities: ['AUDIO'],
+    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: persona ? voiceFor(env, persona) : LIVE_VOICE } } },
+    systemInstruction: { parts: [{ text: liveSystem(persona) }] },
+    tools: [{ functionDeclarations: toDeclarations(liveSpecs(env)) }],
+    inputAudioTranscription: {}, outputAudioTranscription: {},
+  };
+  let last = { status: 0, why: '' };
+  for (const model of liveModels(env)) {
+    let res: Response;
+    try {
+      res = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+        body: JSON.stringify({ uses: 1, expireTime: expires, newSessionExpireTime: new Date(now + 60_000).toISOString(), liveConnectConstraints: { model: `models/${model}`, config } }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (e) { console.error('live token network error', model, String(e).slice(0, 120)); last = { status: 0, why: 'network' }; break; }
+    const text = await res.text().catch(() => '');
+    let j: any = {}; try { j = JSON.parse(text); } catch { /* not JSON */ }
+    if (res.ok && typeof j?.name === 'string' && j.name) {
+      await bumpUsage(env, 'live_tokens'); // only a session that really started counts against the daily limit
+      await audit(env, 'live_token', 'L0', 'ok', `model=${model}`);
+      return { token: j.name, model, ws: LIVE_WS, ws_alt: LIVE_WS_ALT, expires };
+    }
+    // Google's reason goes to the Worker log (never to the phone, it can echo request text). The phone only gets the status and Google's short status word.
+    console.error('live token failed', model, res.status, text.slice(0, 300).replace(/AIza[\w-]{20,}/g, '[key]'));
+    const word = typeof j?.error?.status === 'string' && /^[A-Z_]{3,30}$/.test(j.error.status) ? j.error.status : '';
+    last = { status: res.status, why: word };
+    if (res.status !== 400 && res.status !== 404) break; // only a bad/retired model is worth trying the next model for
   }
-  await audit(env, 'live_token', 'L0', 'ok', `model=${model}`);
-  return { token: j.name, model, ws: LIVE_WS, expires };
+  await audit(env, 'live_token', 'L0', 'error', `status=${last.status} ${last.why}`.trim());
+  const hint = last.status === 404 || last.why === 'NOT_FOUND' ? ' Model band ho sakta hai: wrangler.jsonc mein MODEL_LIVE ko gemini-3.8-live karo.'
+    : last.status === 403 || last.status === 401 ? ' API key ya uski permission check karo.'
+    : last.status === 429 ? ' Google ki limit lagi hai, thodi der baad.' : '';
+  throw new ToolRefusal(`Live voice ka token nahi mila (Google ${last.status || 'network'}${last.why ? ' ' + last.why : ''}).${hint}`.trim());
 }
 
 export interface LiveToolResult { ok: boolean; text: string; pending?: PendingInfo }

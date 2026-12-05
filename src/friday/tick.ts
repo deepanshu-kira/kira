@@ -7,6 +7,9 @@ import { pollRules } from './rules.ts';
 import { mailWatch } from './mailwatch.ts';
 import { sendBackup } from '../app/backup.ts';
 import { runDueAutomation } from './autorun.ts';
+import { isYtTick, ytWatch } from './ytwatch.ts';
+import { ideaOfTheDay, chunkText, researchIdeas } from '../ai/ytlab.ts';
+import { isConnected } from '../google/client.ts';
 
 const SETTING_KEYS = [...JOBS.map((j) => `job_${j.name}`), 'job_mail', 'job_rules'];
 
@@ -38,14 +41,22 @@ async function runJob(env: Env, job: JobDef, day: string, now: number): Promise<
   try {
     if (job.name === 'housekeeping') await housekeeping(env, day);
     else if (job.name === 'backup') await sendBackup(env);
-    else await proactive(env, `brief:${job.name}`, await BRIEFS[job.name](env, now), 'normal');
+    else if (job.name === 'ytlab') { if (await isConnected(env)) await researchIdeas(env, { now }); } // quiet: nothing is sent at night, ideas wait in the bank
+    else if (job.name === 'ytidea') {
+      if (await isConnected(env)) {
+        const r = await ideaOfTheDay(env, { now });
+        const parts = chunkText(`Good morning Boss! Aaj ka YouTube idea (${r.kind === 'short' ? 'Short' : 'Long video'}):\n\n${r.text}`);
+        for (const part of parts) await proactive(env, 'youtube', part, 'normal');
+      }
+    }
+    else await proactive(env, `brief:${job.name}`, await BRIEFS[job.name as keyof typeof BRIEFS](env, now), 'normal');
     await env.DB.prepare("UPDATE job_runs SET status='ok' WHERE job=? AND day=?").bind(job.name, day).run();
     await audit(env, `friday_${job.name}`, 'L0', 'ok');
   } catch (e) {
     console.error('friday job failed', job.name, String(e).slice(0, 200));
     await env.DB.prepare("UPDATE job_runs SET status='failed' WHERE job=? AND day=?").bind(job.name, day).run();
     await audit(env, `friday_${job.name}`, 'L0', 'error', String(e));
-    if (!job.hidden) await proactive(env, 'friday', `${job.label} nahi ban payi, Boss. /brief ${job.name} se dobara maang sakte ho.`, 'silent').catch(() => undefined);
+    if (!job.hidden) await proactive(env, 'friday', `${job.label} nahi ban payi, Boss. ${job.name === 'ytidea' ? 'Bolo "aaj ka idea" to main abhi bana dungi. Niche set nahi hai to bolo: "meri niche ... hai".' : `/brief ${job.name} se dobara maang sakte ho.`}`, 'silent').catch(() => undefined);
   }
   return true;
 }
@@ -77,6 +88,8 @@ export async function fridayTick(env: Env, now = Date.now()): Promise<string[]> 
     await mailWatch(env).catch((e) => console.error('mail watch failed', String(e).slice(0, 200)));
     ran.push('mail');
   }
+  // v5.2: new-upload watcher on its own tick slots (minutes 10-14 and 40-44), so it never shares a tick with a mail check.
+  if (isYtTick(p.min) && !isMailTick(p.min) && (await ytWatch(env).catch(() => false))) { ran.push('yt'); return ran; }
   // Mail ticks are the heaviest (several Google calls); an automation waits for the next tick. Never more than one per tick.
   if (!isMailTick(p.min) && (await runDueAutomation(env, p).catch(() => false))) ran.push('automation');
   return ran;

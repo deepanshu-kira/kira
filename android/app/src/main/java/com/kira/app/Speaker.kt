@@ -26,6 +26,8 @@ private val RX_MALE = Regex("(?<![fe])male|hid|hie|-x-eng", RegexOption.IGNORE_C
 
 /** How long one sentence waits for the server voice before the phone's own voice says it instead. */
 private const val SERVER_VOICE_WAIT_MS = 8_000
+/** Saved server-voice sentences kept on the phone (about 250 KB each). The oldest are deleted first. */
+private const val VOICE_CACHE_MAX = 150
 
 /**
  * KIRA's voice. First choice: the natural female neural voice from the server (/app/tts, Gemini).
@@ -81,7 +83,8 @@ class Speaker private constructor(private val ctx: Context) {
         if (!store.voiceOn) return
         ++gen; stopAudio(); tts?.stop()
         synchronized(this) { pending = 0; streamOpen = true }
-        srvStream = server; srvDown = false
+        ownStream = ownMode()
+        srvStream = server || ownStream; srvDown = false
         speaking = true
     }
 
@@ -100,27 +103,62 @@ class Speaker private constructor(private val ctx: Context) {
     }
 
     // ---- v5.7: server voice, sentence by sentence
-    private class VoiceJob(val text: String) {
+    private class VoiceJob(val text: String, val own: Boolean = false) {
         @Volatile var pcm: ByteArray? = null
         @Volatile var rate = 24000
         val ready = CountDownLatch(1)
     }
     private val player = Executors.newSingleThreadExecutor { r -> Thread(r, "kira-voice").apply { isDaemon = true } } // one thread: sentences play in the order they were written
     @Volatile private var srvStream = false
+    @Volatile private var ownStream = false // v5.8.2: this answer is spoken by KIRA's own offline voice
+    private fun ownMode() = store.ownVoice && OwnVoice.ready(ctx)
     @Volatile private var srvDown = false // the server voice failed once in this answer: the rest of it goes straight to the phone voice
     @Volatile private var fallbackLatch: CountDownLatch? = null
 
+    // ---- v5.8.1: saved copies of the server voice. A sentence KIRA has said once is kept on the phone, so it sounds the same later even with no internet, no token left or the daily limit reached.
+    private fun cacheFile(text: String): java.io.File {
+        val d = java.io.File(ctx.filesDir, "voicecache"); d.mkdirs()
+        val h = java.security.MessageDigest.getInstance("SHA-1").digest((store.persona + "|" + text).toByteArray()).joinToString("") { "%02x".format(it) }
+        return java.io.File(d, h)
+    }
+    private fun cacheGet(text: String): Pair<ByteArray, Int>? = try {
+        val f = cacheFile(text)
+        if (!f.exists()) null else {
+            val b = f.readBytes()
+            if (b.size <= 4) null else { f.setLastModified(System.currentTimeMillis()); Pair(b.copyOfRange(4, b.size), java.nio.ByteBuffer.wrap(b, 0, 4).int) }
+        }
+    } catch (e: Exception) { null }
+    private fun cachePut(text: String, pcm: ByteArray, rate: Int) {
+        try {
+            val f = cacheFile(text)
+            f.writeBytes(java.nio.ByteBuffer.allocate(4).putInt(rate).array() + pcm)
+            val all = f.parentFile?.listFiles() ?: return
+            if (all.size > VOICE_CACHE_MAX) all.sortedBy { it.lastModified() }.take(all.size - VOICE_CACHE_MAX).forEach { it.delete() }
+        } catch (e: Exception) { /* a full disk must not stop the voice */ }
+    }
+
     private fun serverAdd(clean: String) {
         val g = gen
-        val job = VoiceJob(clean.take(500))
+        val own = ownStream
+        val job = VoiceJob(clean.take(500), own)
         synchronized(this) { pending++ }
-        if (srvDown) job.ready.countDown()
-        else bg { // fetched now, so the next sentence is already here when the current one ends
+        bg { // fetched now, so the next sentence is already here when the current one ends
             try {
-                val r = Api.call(ctx, "POST", "/tts", JSONObject().put("text", job.text))
-                val p = r.json?.optString("pcm").orEmpty()
-                if (g == gen && r.ok && p.isNotEmpty()) { job.pcm = Base64.decode(p, Base64.DEFAULT); job.rate = r.json?.optInt("rate", 24000) ?: 24000 }
-                else if (g == gen) srvDown = true // no key, daily limit or no network
+                val hit = if (own) null else cacheGet(job.text)
+                if (own) {
+                    val o = OwnVoice.synth(ctx, job.text) // v5.8.2: made on the phone itself
+                    if (o != null) { job.pcm = o.first; job.rate = o.second }
+                }
+                else if (hit != null) { job.pcm = hit.first; job.rate = hit.second }
+                else if (!srvDown) {
+                    val r = Api.call(ctx, "POST", "/tts", JSONObject().put("text", job.text))
+                    val p = r.json?.optString("pcm").orEmpty()
+                    if (g == gen && r.ok && p.isNotEmpty()) {
+                        job.pcm = Base64.decode(p, Base64.DEFAULT); job.rate = r.json?.optInt("rate", 24000) ?: 24000
+                        cachePut(job.text, job.pcm!!, job.rate)
+                    }
+                    else if (g == gen) srvDown = true // no key, daily limit or no network
+                }
             } catch (e: Exception) { srvDown = true }
             job.ready.countDown()
         }
@@ -130,11 +168,12 @@ class Speaker private constructor(private val ctx: Context) {
     private fun playJob(job: VoiceJob, g: Int) {
         try {
             var waited = 0
-            while (g == gen && !job.ready.await(100, TimeUnit.MILLISECONDS) && waited < SERVER_VOICE_WAIT_MS) waited += 100
+            val limit = if (job.own) 25_000 else SERVER_VOICE_WAIT_MS // the phone's own voice may need a moment (first sentence loads the model)
+            while (g == gen && !job.ready.await(100, TimeUnit.MILLISECONDS) && waited < limit) waited += 100
             if (g != gen) return
             val data = job.pcm
             if (data != null) play(data, job.rate, g, finish = false)
-            else { if (waited >= SERVER_VOICE_WAIT_MS) srvDown = true; speakOnDevice(job.text, g) } // too slow or refused: the phone's voice says this sentence
+            else { if (!job.own && waited >= SERVER_VOICE_WAIT_MS) srvDown = true; if (!store.voiceLock || job.own) speakOnDevice(job.text, g) } // too slow or refused: the phone's voice says this sentence (not with Voice lock: one voice only)
         } catch (e: Exception) { /* a failed sentence must not stop the next ones */ }
         finally { jobFinished(g) }
     }
@@ -165,6 +204,16 @@ class Speaker private constructor(private val ctx: Context) {
         if (finished) done()
     }
 
+    private val RX_SPLIT = Regex("(?<=[।.!?])\\s+|\\n+")
+    /** Sentences for the own voice. Very short pieces are joined to the one before, so the voice does not stutter. */
+    private fun sentences(t: String): List<String> {
+        val out = ArrayList<String>()
+        for (s in RX_SPLIT.split(t).map { it.trim() }.filter { it.isNotEmpty() }) {
+            if (out.isNotEmpty() && out.last().length < 12) out[out.lastIndex] = out.last() + " " + s else out.add(s)
+        }
+        return out
+    }
+
     /** No links, markdown signs or emoji read aloud. */
     private fun speakable(t: String) = t.replace(RX_URL, " link ").replace(RX_MARK, " ").replace(RX_EMOJI, " ").replace(RX_SPACE, " ").trim()
     private fun hasHindi(t: String) = t.any { it in 'ऀ'..'ॿ' }
@@ -182,6 +231,7 @@ class Speaker private constructor(private val ctx: Context) {
         picked[key]?.let { return it }
         val v = choose(hindi)
         if (v != null) picked[key] = v // a miss (voices not loaded yet) is not remembered: the next sentence tries again
+        if (v != null && hindi && store.persona != "jarvis" && store.voice.isEmpty()) store.voice = v.name // v5.8.1: pinned, so the backup voice stays the same one
         return v
     }
 
@@ -233,14 +283,28 @@ class Speaker private constructor(private val ctx: Context) {
         if (text.isBlank() || (!store.voiceOn && !force)) { done(); return }
         speaking = true
         // Fast voice: the phone's own voice speaks at once, no server round trip (this is the quickest way to answer)
-        if (store.fastVoice || store.token.isEmpty() || !Net.online(ctx)) { main.post { deviceSay(text, g) }; return }
+        // v5.8.2: KIRA's own offline voice: the answer is cut into sentences and spoken one after the other
+        if (store.voiceOn && ownMode()) {
+            main.post { if (g == gen) { streamBegin(true); sentences(speakable(text)).forEach { streamAdd(it) }; streamEnd() } }
+            return
+        }
+        if (store.fastVoice && !store.voiceLock) { main.post { deviceSay(text, g) }; return }
         bg {
-            val r = if (store.token.isEmpty() || !Net.online(ctx)) null else Api.call(ctx, "POST", "/tts", JSONObject().put("text", text.take(700)))
+            val key = text.take(700)
+            val hit = cacheGet(key) // v5.8.1: a saved copy sounds exactly the same, with or without internet
+            if (hit != null) { try { play(hit.first, hit.second, g); return@bg } catch (e: Exception) { if (g != gen) return@bg } }
+            val canNet = store.token.isNotEmpty() && Net.online(ctx)
+            val r = if (!canNet) null else Api.call(ctx, "POST", "/tts", JSONObject().put("text", key))
             val pcm = r?.json?.optString("pcm").orEmpty()
             if (g != gen) return@bg
             if (r != null && r.ok && pcm.isNotEmpty()) {
-                try { play(Base64.decode(pcm, Base64.DEFAULT), r.json?.optInt("rate", 24000) ?: 24000, g); return@bg } catch (e: Exception) { if (g != gen) return@bg }
+                try {
+                    val raw = Base64.decode(pcm, Base64.DEFAULT); val rate = r.json?.optInt("rate", 24000) ?: 24000
+                    cachePut(key, raw, rate)
+                    play(raw, rate, g); return@bg
+                } catch (e: Exception) { if (g != gen) return@bg }
             }
+            if (store.voiceLock) { done(); return@bg } // one voice only: no switch to the phone's voice
             main.post { deviceSay(text, g) }
         }
     }

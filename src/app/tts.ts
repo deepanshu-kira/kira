@@ -5,6 +5,8 @@ import { detectLang, LANG_NAME } from '../lib/lang.ts';
 import { isMale, parsePersona } from '../brain/persona.ts';
 
 export const TTS_DAILY_CAP = 300;
+/** v5.8.1: set TTS_DAILY_CAP (a number) in wrangler.jsonc vars to raise or lower the daily limit of server voices. */
+export function ttsCap(env: Env): number { const n = Number(env.TTS_DAILY_CAP); return Number.isFinite(n) && n > 0 ? Math.floor(n) : TTS_DAILY_CAP; }
 /** Warm, natural female prebuilt Gemini voice. Override with the TTS_VOICE var (e.g. Kore, Leda, Zephyr). */
 export const TTS_VOICE = 'Aoede';
 /** Per-AI voices (v4.7). Friday keeps the voice above (env TTS_VOICE). Jarvis is male (masculine Hindi), Edith is a crisper female voice. Override with TTS_VOICE_JARVIS / TTS_VOICE_EDITH. */
@@ -70,7 +72,7 @@ export async function synthesize(env: Env, text: string, persona?: unknown): Pro
   if (!env.GEMINI_API_KEY) return null;
   const clean = cleanForSpeech(redact(text));
   if (!clean) return null;
-  if ((await getUsage(env, 'tts')) >= TTS_DAILY_CAP) return null;
+  if ((await getUsage(env, 'tts')) >= ttsCap(env)) return null;
   const p = parsePersona(persona), voice = voiceFor(env, persona);
   // 3.8 TTS reads "text" word for word, so the delivery goes in speech_metadata.style (a style line in the text would be spoken aloud). Language is detected from the text.
   const style = p === 'edith' ? 'clear, crisp and confident' : p === 'jarvis' ? 'calm, polished and reassuring' : 'warm, friendly and natural, relaxed pace';

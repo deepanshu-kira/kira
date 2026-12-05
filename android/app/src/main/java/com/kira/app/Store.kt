@@ -37,6 +37,18 @@ class Store(ctx: Context) {
     var fastVoice: Boolean
         get() = p.getBoolean("fastVoice", true)
         set(v) { p.edit().putBoolean("fastVoice", v).apply() }
+    /** v5.8.1: ONE voice only. ON = KIRA is always spoken by the server voice (or its saved copy on the phone); when the server cannot make it she stays silent (text only) instead of switching to the phone's different voice. */
+    var voiceLock: Boolean
+        get() = p.getBoolean("voiceLock", false)
+        set(v) { p.edit().putBoolean("voiceLock", v).apply() }
+    /** v5.8.2: KIRA's own offline voice (a neural Hindi model stored on the phone). ON = every answer is spoken by it: no server, no token, same voice always. */
+    var ownVoice: Boolean
+        get() = p.getBoolean("ownVoice", false)
+        set(v) { p.edit().putBoolean("ownVoice", v).apply() }
+    /** Last link of a voice pack (.zip) that was downloaded. */
+    var packUrl: String
+        get() = p.getString("packUrl", "") ?: ""
+        set(v) { p.edit().putString("packUrl", v.trim()).apply() }
     var sleep: Boolean
         get() = p.getBoolean("sleep", false)
         set(v) { p.edit().putBoolean("sleep", v).apply() }

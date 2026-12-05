@@ -29,6 +29,9 @@
 
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:showWhenLocked="true" android:turnScreenOn="true" android:windowSoftInputMode="adjustResize|stateHidden">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+            <!-- v5.8.1: lets Android list KIRA under Settings > Apps > Default apps > Digital assistant app (and starts listening when she is called) -->
+            <intent-filter><action android:name="android.intent.action.ASSIST"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VOICE_COMMAND"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
         </activity>
 
         <!-- v5.1: full web dashboard inside the app (KIRA server origin only). Not shown over the lock screen. -->
@@ -67,6 +70,15 @@
 
         <!-- Offline sync: Android calls this when the internet is back (see NetWatch.kt). Only our own PendingIntent names it. -->
         <receiver android:name=".NetReceiver" android:exported="false"/>
+
+        <!-- v5.8.1: digital assistant. Settings > Apps > Default apps > Digital assistant app > KIRA. Home-button long press / power-button hold then opens KIRA listening. -->
+        <service android:name=".KiraAssistService" android:exported="true" android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/kira_assistant"/>
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService"/></intent-filter>
+        </service>
+        <service android:name=".KiraSessionService" android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"/>
 
         <service android:name=".KiraTile" android:exported="true" android:label="KIRA" android:icon="@drawable/ic_notif"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

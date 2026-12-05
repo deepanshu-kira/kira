@@ -142,6 +142,7 @@ class MainActivity : Activity() {
         store = Store(this)
         lang = store.lang
         speaker = Speaker.get(this)
+        bg { OwnVoice.installBundled(this) } // v5.8.2: built-in own voice, copied once
         speaker.onDone = { ui { core.state = CoreView.State.IDLE; renderConvo(); resumeConvo() } }
         Notifs.channels(this)
         NetWatch.register(this)
@@ -329,7 +330,8 @@ class MainActivity : Activity() {
         WaStore.ensureBound(this) // reconnect the WhatsApp reader if Android dropped it
         Where.sync(this)
         refresh()
-        if (intent?.getBooleanExtra("listen", false) == true) { intent.removeExtra("listen"); convo = true; emptyStreak = 0; renderConvo(); listen() }
+        val asked = intent?.getBooleanExtra("listen", false) == true || intent?.action == Intent.ACTION_ASSIST || intent?.action == Intent.ACTION_VOICE_COMMAND // v5.8.1: also when Android calls KIRA as the digital assistant
+        if (asked) { intent.removeExtra("listen"); intent.action = Intent.ACTION_MAIN; convo = true; emptyStreak = 0; renderConvo(); listen() }
         if (intent?.getBooleanExtra("ytgo", false) == true) { intent.removeExtra("ytgo"); ytContinue() }
     }
     override fun onPause() { visible = false; if (convo || listening) stopAll(); live?.stop(); if (live != null) MicService.resumeMic(); super.onPause() } // Live mic is only on while the app is on screen
@@ -511,7 +513,7 @@ class MainActivity : Activity() {
             // v5.6: this used to be English only, so Hindi/Hinglish answers were spoken only after the whole reply (and its spoken copy) was written. Speaker picks the Hindi voice by itself when a sentence has Devanagari.
             // v5.7: also with the natural server voice (fast voice OFF): sentences are fetched from /tts as they are written and played in order. Longer pieces there (fewer /tts calls, smoother voice).
             val canStream = store.voiceOn
-            val serverVoice = !store.fastVoice
+            val serverVoice = !store.fastVoice || store.voiceLock || (store.ownVoice && OwnVoice.ready(this))
             val minChunk = if (serverVoice) 40 else 12
             // v5.7 watchdog: no first word from the server in 10 s (25 s once it says it runs a tool) -> cancel the stream and answer offline
             val started = System.currentTimeMillis()
@@ -1013,6 +1015,31 @@ class MainActivity : Activity() {
         try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_BACKUP_LOAD) } catch (_: Exception) { toast("File nahi khul payi") }
     }
 
+    /** v5.8.2: KIRA's own offline voice: status, download of a voice pack (.zip link) and a test. */
+    private fun ownVoiceDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val url = Hud.input(this, "Voice pack .zip ka https link", initial = store.packUrl).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
+        box.addView(url, LinearLayout.LayoutParams(-1, -2))
+        Hud(this).title("KIRA ki apni awaaz (offline)").message(OwnVoice.status(this) + "\n\nPack banane aur engine jodne ke tareeke: docs/OWN_VOICE.md").view(box)
+            .positive("Download") {
+                val u = url.text.toString().trim()
+                if (u.isEmpty()) { toast("Pehle pack ka .zip link likho"); return@positive }
+                store.packUrl = u
+                bg {
+                    val err = OwnVoice.download(this, u) { p -> ui { status.text = p } }
+                    ui {
+                        if (err == null) { store.ownVoice = true; toast(if (SherpaBridge.available) "Apni awaaz tayyar" else "Pack aa gaya, par engine app mein nahi hai"); if (OwnVoice.ready(this)) speaker.say("नमस्ते बॉस, मैं किरा हूँ।", true) }
+                        else toast(err)
+                    }
+                }
+            }
+            .neutral("Chalu + test") {
+                store.ownVoice = true
+                if (OwnVoice.ready(this)) speaker.say("नमस्ते बॉस, मैं किरा हूँ। यही मेरी अपनी आवाज़ है।", true) else toast(OwnVoice.status(this).lines().take(2).joinToString(" | "))
+            }
+            .negative("Raho").show()
+    }
+
     private fun offlinePackDialog() {
         Hud(this).title("Offline voice pack").message("Tez jawab ke liye phone mein 2 cheezen chahiye:\n\n1) Offline speech recognition: Settings > Google > Voice (ya Voice input) > Offline speech recognition > English (India) download karo.\n2) Phone ki text-to-speech awaaz: English (India) data install karo.\n\nDono ke baad bolna aur jawab dono bina net ke round trip ke turant hote hain.")
             .positive("Voice settings") { try { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) } catch (_: Exception) { toast("Settings nahi khul payi") } }
@@ -1039,6 +1066,12 @@ class MainActivity : Activity() {
             "Backup / Restore: wake word awaaz + settings" to { backupDialog() },
             (if (store.voiceOn) "Voice mode: ON (KIRA bolkar jawab deti hai). Band karo" else "Voice mode: OFF (sirf text). Chalu karo") to { toggleVoice() },
             (if (store.fastVoice) "Tez awaaz: ON (offline sunna + phone ki awaaz). Band karo" else "Tez awaaz: OFF (online). Chalu karo") to { store.fastVoice = !store.fastVoice; forceOnline = false; toast(if (store.fastVoice) "Tez awaaz ON" else "Tez awaaz OFF") },
+            (if (store.voiceLock) "Ek hi awaaz (Voice lock): ON. Band karo" else "Ek hi awaaz (Voice lock): OFF. Chalu karo (server ki awaaz hi, phone ki alag awaaz kabhi nahi)") to { store.voiceLock = !store.voiceLock; toast(if (store.voiceLock) "Voice lock ON: hamesha ek hi awaaz" else "Voice lock OFF") },
+            (if (store.ownVoice) "KIRA ki apni awaaz (offline): ON. Band karo" else "KIRA ki apni awaaz (offline): OFF. Chalu karo") to { store.ownVoice = !store.ownVoice; toast(if (!store.ownVoice) "Apni awaaz band" else if (OwnVoice.ready(this)) "Apni awaaz ON: hamesha wahi awaaz, bina net" else "ON, par pack/engine nahi hai: neeche 'Apni awaaz: pack download' dekho") },
+            "Apni awaaz: pack download / status" to { ownVoiceDialog() },
+            "Apni awaaz ka pack hatao" to { OwnVoice.delete(this); toast("Pack hata diya") },
+            "Hindi awaaz download karo (offline, phone ki voice data)" to { try { startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } catch (e: Exception) { toast("Phone Settings > Text-to-speech > Google > Hindi voice data se download karo") } },
+            "Digital assistant banao: Settings kholo (KIRA ko default assistant chuno)" to { try { startActivity(Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)) } catch (e: Exception) { try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e2: Exception) { toast("Settings > Apps > Default apps > Digital assistant app") } } },
             "Offline voice pack (tez awaaz ke liye): install / check" to { offlinePackDialog() },
             "Phone jodo / dobara jodo" to { pair() },
             "AI chuno: ${personaLabel(store.persona)} (Friday / Jarvis / Edith)" to { cyclePersona() },

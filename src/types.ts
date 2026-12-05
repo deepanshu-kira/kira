@@ -34,6 +34,7 @@ export interface Env {
   /** v5.6: 'default' = leave Gemini thinking as the model likes it. Anything else (or unset) = thinking off for the fast tier and a small budget for the reason tier, which makes answers start much sooner. */
   GEMINI_THINKING?: string;
   TTS_VOICE?: string;
+  TTS_DAILY_CAP?: string; // v5.8.1: daily limit of server voices (default 300)
   TTS_VOICE_JARVIS?: string;
   TTS_VOICE_EDITH?: string;
   // vars (wrangler.jsonc)

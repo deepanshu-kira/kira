@@ -10,7 +10,7 @@ export const automationTools: Tool[] = [
     preview: async (_e, a) => {
       const w = parseWhen(String(a.when));
       if (!w) throw new ToolRefusal('Samay samajh nahi aaya. "daily 08:30" ya "weekly sunday 09:00" chahiye.');
-      return `Nayi automation\nKab: ${describeAuto(w)} (IST)\nKaam: ${a.task}\n\nYe sirf padhegi aur report bhejegi. Kuch bhejegi, badlegi ya approve nahi karegi.`;
+      return `Nayi automation\nKab: ${describeAuto(w)} (IST)\nKaam: ${a.task}\n\nYe apne-aap chalegi aur report bhejegi. Mail/SMS/WhatsApp jaisa kuch bhejna ho to wo aapse approval maangegi, khud kuch nahi bhejegi.`;
     },
     run: async (env, a) => `Automation lag gayi (#${(await addAutomation(env, String(a.when), String(a.task))).id}).`,
   },

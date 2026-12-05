@@ -9,7 +9,11 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
   del: (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
-const token = () => store.get(KEY);
+// v5.1: inside the KIRA Android app the page uses the phone's own device token (window.KiraApp, only offered on the KIRA server's origin)
+const APP = (() => { try { return window.KiraApp && window.KiraApp.isApp() ? window.KiraApp : null; } catch { return null; } })();
+if (APP) document.documentElement.classList.add('in-app');
+const token = () => { if (APP) { try { return APP.token() || ''; } catch { return ''; } } return store.get(KEY); };
+const logoutHere = () => { if (APP) { APP.logout(); return; } store.del(KEY); show(); };
 const SVGNS = 'http://www.w3.org/2000/svg';
 
 // ---- tiny DOM helper: el('div', {class:'x', onclick:fn}, 'text', node, [more]) ----
@@ -119,7 +123,7 @@ async function api(path, opts = {}) {
   let res;
   try { res = await fetch('/app' + path, { ...opts, headers: { authorization: 'Bearer ' + token(), ...(opts.headers || {}) } }); }
   catch { throw new Error('Internet ya server se connection nahi ban paya.'); }
-  if (res.status === 401) { store.del(KEY); show(); throw new Error('Dobara login chahiye.'); }
+  if (res.status === 401) { if (APP) { toast('Phone ka login purana ho gaya. App mein dobara jodo.', 'bad'); setTimeout(() => APP.close(), 2500); } else { logoutHere(); } throw new Error('Dobara login chahiye.'); }
   return res;
 }
 const getJson = async (p) => (await api(p)).json();
@@ -191,39 +195,144 @@ function md(text) {
   return frag;
 }
 
+
+// ---- Multi-AI Team (Friday / Jarvis / Edith) ----
+const AI_TEAM = {
+  friday: {
+    id: 'friday',
+    name: 'Friday',
+    role: 'Everyday ops · quick & warm',
+    color: [34, 211, 238],
+    pitch: 1.15,
+    rate: 1.02,
+    greet: ['Haan Boss, boliye', 'Main sun rahi hoon', 'Kya karna hai aaj?'],
+    style: 'friendly young Indian woman, warm and efficient'
+  },
+  jarvis: {
+    id: 'jarvis',
+    name: 'Jarvis',
+    role: 'Systems · precise & calm',
+    color: [251, 191, 36],
+    pitch: 0.95,
+    rate: 0.92,
+    greet: ['At your service, Boss', 'Ready when you are', 'How may I assist?'],
+    style: 'calm precise British-tinged male assistant, formal but warm'
+  },
+  edith: {
+    id: 'edith',
+    name: 'Edith',
+    role: 'Deep work · sharp & focused',
+    color: [192, 132, 252],
+    pitch: 1.08,
+    rate: 0.98,
+    greet: ['Listening', 'What are we solving?', 'Go ahead'],
+    style: 'sharp focused young woman, concise and intelligent'
+  }
+};
+let activeAI = store.get('kira_ai') || 'friday';
+if (!AI_TEAM[activeAI]) activeAI = 'friday';
+
+function setActiveAI(id) {
+  if (!AI_TEAM[id]) return;
+  activeAI = id;
+  store.set('kira_ai', id);
+  document.body.dataset.persona = id;
+  const sp = document.getElementById('sidePersona');
+  if (sp) sp.textContent = AI_TEAM[id].name;
+  // update orb colors
+  const c = AI_TEAM[id].color;
+  LOOKS.idle = [c[0], c[1], c[2], 0.05, 1];
+  LOOKS.listen = [c[0], c[1], c[2], 0.12, 2];
+  LOOKS.think = [Math.min(255,c[0]+40), Math.min(255,c[1]+20), Math.min(255,c[2]+40), 0.1, 4];
+  LOOKS.speak = [c[0], c[1], c[2], 0.16, 3];
+  setOrb(orbState);
+  try { drawOrbs(performance.now()); } catch {}
+}
+
 // ---- brand orb: reacts to state (idle / listening / thinking / speaking). Static when motion is off. ----
 const motionMQ = matchMedia('(prefers-reduced-motion: reduce)');
 const motionOff = () => motionMQ.matches || document.documentElement.getAttribute('data-motion') === 'off';
-const LOOKS = { idle: [123, 108, 255, 0.04, 1], listen: [56, 189, 248, 0.1, 2], think: [217, 70, 239, 0.08, 4], speak: [99, 179, 255, 0.14, 3] };
+const LOOKS = { idle: [34, 211, 238, 0.05, 1], listen: [34, 211, 238, 0.12, 2], think: [74, 231, 255, 0.1, 4], speak: [34, 211, 238, 0.16, 3] };
 const orbs = new Set();
 let orbState = 'idle';
 function makeOrb(c) { if (c) { orbs.add({ c, x: c.getContext('2d') }); drawOrbs(performance.now()); } return c; }
 function drawOrbs(t) {
   const [r, g, b, amp, cyc] = LOOKS[orbState] || LOOKS.idle;
+  const sec = t / 1000;
+  const spinBoost = orbState === 'think' ? 2.8 : orbState === 'speak' ? 1.6 : orbState === 'listen' ? 1.2 : 1;
   for (const o of orbs) {
     const { c, x } = o;
     if (!c.isConnected) { orbs.delete(o); continue; }
     if (!c.getClientRects().length) continue;
-    const w = c.width, h = c.height, cx = w / 2, cy = h / 2, base = Math.min(w, h) * 0.22;
+    const w = c.width, h = c.height, cx = w / 2, cy = h / 2;
+    const base = Math.min(w, h) * 0.20;
     x.clearRect(0, 0, w, h);
-    const R = base * (1 + amp * Math.sin((t / 1000) * cyc * 2));
-    const glow = x.createRadialGradient(cx, cy, 0, cx, cy, R * 2.4);
-    glow.addColorStop(0, `rgba(${r},${g},${b},.5)`); glow.addColorStop(.5, `rgba(${r},${g},${b},.14)`); glow.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = glow; x.beginPath(); x.arc(cx, cy, R * 2.4, 0, 7); x.fill();
-    const core = x.createRadialGradient(cx - R * .3, cy - R * .35, 0, cx, cy, R);
-    core.addColorStop(0, '#ffffff'); core.addColorStop(.35, `rgb(${Math.min(255, r + 70)},${Math.min(255, g + 70)},255)`); core.addColorStop(1, `rgb(${r},${g},${b})`);
-    x.fillStyle = core; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fill();
-    x.lineWidth = Math.max(1.5, w / 80); x.lineCap = 'round';
-    for (let i = 0; i < 2; i++) {
-      const rr = R * (1.55 + i * .5), a0 = (t / 1000) * (i ? -1 : 1) * (.7 + i * .3) * (orbState === 'think' ? 3 : 1);
-      x.strokeStyle = `rgba(${r},${g},${b},.15)`; x.beginPath(); x.arc(cx, cy, rr, 0, 7); x.stroke();
-      x.strokeStyle = `rgba(${r},${g},${b},.85)`; x.beginPath(); x.arc(cx, cy, rr, a0, a0 + 1.2 + i * .4); x.stroke();
+    // breathing core size
+    const breath = 1 + amp * Math.sin(sec * cyc * 2.1);
+    const R = base * breath;
+
+    // outer soft bloom
+    const bloom = x.createRadialGradient(cx, cy, 0, cx, cy, R * 3.1);
+    bloom.addColorStop(0, `rgba(${r},${g},${b},${0.22 + amp * 0.5})`);
+    bloom.addColorStop(0.45, `rgba(${r},${g},${b},0.08)`);
+    bloom.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = bloom; x.beginPath(); x.arc(cx, cy, R * 3.1, 0, Math.PI * 2); x.fill();
+
+    // mid glow ring haze
+    const mid = x.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.2);
+    mid.addColorStop(0, `rgba(${r},${g},${b},0.35)`);
+    mid.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = mid; x.beginPath(); x.arc(cx, cy, R * 2.2, 0, Math.PI * 2); x.fill();
+
+    // solid core with specular highlight
+    const core = x.createRadialGradient(cx - R * 0.35, cy - R * 0.4, 0, cx, cy, R);
+    core.addColorStop(0, '#ffffff');
+    core.addColorStop(0.28, `rgb(${Math.min(255, r + 90)},${Math.min(255, g + 80)},${Math.min(255, b + 60)})`);
+    core.addColorStop(0.7, `rgb(${r},${g},${b})`);
+    core.addColorStop(1, `rgb(${Math.max(0,r-40)},${Math.max(0,g-40)},${Math.max(0,b-20)})`);
+    x.fillStyle = core; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.fill();
+
+    // inner bright nucleus
+    x.fillStyle = `rgba(255,255,255,${0.55 + 0.2 * Math.sin(sec * 3)})`;
+    x.beginPath(); x.arc(cx - R * 0.15, cy - R * 0.18, R * 0.22, 0, Math.PI * 2); x.fill();
+
+    // orbital arcs (3 rings)
+    x.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const rr = R * (1.45 + i * 0.42);
+      const speed = (i % 2 ? -1 : 1) * (0.55 + i * 0.22) * spinBoost;
+      const a0 = sec * speed + i * 1.1;
+      const sweep = 0.9 + i * 0.35 + (orbState === 'speak' ? 0.4 : 0);
+      // faint full ring
+      x.lineWidth = Math.max(1, w / 110);
+      x.strokeStyle = `rgba(${r},${g},${b},0.12)`;
+      x.beginPath(); x.arc(cx, cy, rr, 0, Math.PI * 2); x.stroke();
+      // bright arc
+      x.lineWidth = Math.max(1.8, w / 70);
+      x.strokeStyle = `rgba(${r},${g},${b},${0.75 - i * 0.12})`;
+      x.beginPath(); x.arc(cx, cy, rr, a0, a0 + sweep); x.stroke();
+      // trailing soft arc
+      x.lineWidth = Math.max(3, w / 50);
+      x.strokeStyle = `rgba(${r},${g},${b},0.15)`;
+      x.beginPath(); x.arc(cx, cy, rr, a0 - 0.3, a0); x.stroke();
+    }
+
+    // floating sparkles / energy dots
+    const sparkN = orbState === 'idle' ? 5 : 8;
+    for (let i = 0; i < sparkN; i++) {
+      const ang = sec * (0.4 + i * 0.07) * spinBoost + i * 2.1;
+      const dist = R * (1.7 + 0.55 * Math.sin(sec * 1.3 + i));
+      const px = cx + Math.cos(ang) * dist;
+      const py = cy + Math.sin(ang) * dist;
+      const pr = Math.max(1.2, w / 90) * (0.6 + 0.4 * Math.sin(sec * 4 + i));
+      x.fillStyle = `rgba(${r},${g},${b},${0.35 + 0.35 * Math.sin(sec * 3 + i)})`;
+      x.beginPath(); x.arc(px, py, pr, 0, Math.PI * 2); x.fill();
     }
   }
 }
 let lastOrb = 0;
 function frame(t) {
-  if (!document.hidden && !motionOff() && t - lastOrb > 40) { drawOrbs(t); lastOrb = t; }
+  if (!document.hidden && !motionOff() && t - lastOrb > 28) { drawOrbs(t); lastOrb = t; }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -234,22 +343,33 @@ const setOrb = (s) => { orbState = s || 'idle'; const sub = $('sub'); if (sub) s
 let actx = null, curSrc = null, speakOn = store.get('kira_speak') !== '0';
 function unlockAudio() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch { /* no audio */ } }
 function stopSpeaking() { try { curSrc?.stop(); } catch { /* already stopped */ } curSrc = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); }
-function pickVoice(hindi) {
-  const vs = speechSynthesis.getVoices(); const lang = hindi ? 'hi' : 'en';
+// v3.4: the device voice follows the SCRIPT of the reply (Devanagari -> hi-IN, Bengali -> bn-IN, Tamil -> ta-IN ...), not just Hindi/English
+const SCRIPT_LANG = [[/[ঀ-৿]/, 'bn-IN'], [/[਀-੿]/, 'pa-IN'], [/[઀-૿]/, 'gu-IN'], [/[଀-୿]/, 'or-IN'], [/[஀-௿]/, 'ta-IN'], [/[ఀ-౿]/, 'te-IN'], [/[ಀ-೿]/, 'kn-IN'], [/[ഀ-ൿ]/, 'ml-IN'], [/[؀-ۿ]/, 'ur-IN'], [/[ऀ-ॿ]/, 'hi-IN']];
+function textLang(text) { for (const [re, l] of SCRIPT_LANG) if (re.test(text)) return l; return 'en-IN'; }
+function pickVoice(code) {
+  const vs = speechSynthesis.getVoices(); const lang = code.slice(0, 2).toLowerCase();
   const mine = vs.filter((v) => v.lang.toLowerCase().startsWith(lang));
   return mine.find((v) => /female|swara|kalpana|lekha|heera|hia|hic|neerja|priya|zira/i.test(v.name)) || mine.find((v) => !/male|ravi|hemant|madhur|prabhat|hid|hie/i.test(v.name)) || mine[0] || null;
 }
 function fallbackSpeak(text) {
   if (!('speechSynthesis' in window)) return setOrb('idle');
-  const hindi = /[ऀ-ॿ]/.test(text); const u = new SpeechSynthesisUtterance(text);
-  u.lang = hindi ? 'hi-IN' : 'en-IN'; const v = pickVoice(hindi); if (v) u.voice = v; u.pitch = 1.12; u.rate = 0.95;
+  const code = textLang(text); const u = new SpeechSynthesisUtterance(text);
+  u.lang = code; const v = pickVoice(code); if (v) u.voice = v;
+  const ai = AI_TEAM[activeAI] || AI_TEAM.friday;
+  u.pitch = ai.pitch; u.rate = ai.rate;
   u.onstart = () => setOrb('speak'); u.onend = u.onerror = () => setOrb('idle'); speechSynthesis.speak(u);
 }
 async function speak(text) {
   if (!speakOn || !text) return setOrb('idle');
   stopSpeaking();
+  // Prefer offline browser voice first (fast). Server neural TTS only if user opted into "high quality" or offline fails.
+  const preferOffline = store.get('kira_tts_mode') !== 'server';
+  if (preferOffline && 'speechSynthesis' in window) {
+    fallbackSpeak(text);
+    return;
+  }
   try {
-    const res = await api('/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+    const res = await api('/tts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-kira-persona': activeAI }, body: JSON.stringify({ text }) });
     if (res.status === 200 && actx) {
       const j = await res.json(); const bin = atob(j.pcm); const n = bin.length >> 1; const buf = actx.createBuffer(1, n, j.rate); const ch = buf.getChannelData(0);
       for (let i = 0; i < n; i++) { const v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); ch[i] = (v > 32767 ? v - 65536 : v) / 32768; }
@@ -262,12 +382,15 @@ async function speak(text) {
 }
 
 // ---- shared state ----
-let recLang = store.get('kira_lang', 'hi-IN');
+// v3.4: Boss can speak in any of these (the browser's speech recognizer takes the code); KIRA understands all of them
+const REC_LANGS = [['hi-IN', 'हिं', 'Hindi'], ['en-IN', 'EN', 'English'], ['pa-IN', 'ਪੰ', 'Punjabi'], ['mr-IN', 'मरा', 'Marathi'], ['bn-IN', 'বাং', 'Bengali'], ['gu-IN', 'ગુ', 'Gujarati'], ['ta-IN', 'தமி', 'Tamil'], ['te-IN', 'తె', 'Telugu'], ['kn-IN', 'ಕನ್', 'Kannada'], ['ml-IN', 'മല', 'Malayalam'], ['ur-IN', 'اردو', 'Urdu']];
+const recInfo = (c) => REC_LANGS.find((x) => x[0] === c) || REC_LANGS[0];
+let recLang = recInfo(store.get('kira_lang', 'hi-IN'))[0];
 let lifeNote = '', lifeSub = 'Aaj';
 let busy = false, pendingAsk = '', chatApi = null, current = '', navId = 0;
 let chatLog = [];
 try { chatLog = JSON.parse(sessionStorage.getItem('kira_chat') || '[]').filter((m) => m && (m.who === 'me' || m.who === 'ai') && typeof m.text === 'string'); } catch { chatLog = []; }
-const saveChat = () => { try { sessionStorage.setItem('kira_chat', JSON.stringify(chatLog.slice(-60).map(({ who, text, ts, raw }) => ({ who, text, ts, raw })))); } catch { /* full */ } };
+const saveChat = () => { try { sessionStorage.setItem('kira_chat', JSON.stringify(chatLog.slice(-60).map(({ who, text, ts, raw, meta, fb }) => ({ who, text, ts, raw, meta, fb })))); } catch { /* full */ } };
 let fix = null; // last browser location fix {lat, lon, acc}; sent with every chat message
 function getFix() {
   return new Promise((res) => {
@@ -283,10 +406,36 @@ const COMMAND_GROUPS = [
   ['Rules / alerts', [['Meri rules', '/rules'], ['Girne par...', null, '/rule fall 3'], ['Chadhne par...', null, '/rule rise 5 TCS'], ['Upar...', null, '/rule above RELIANCE 3000'], ['Niche...', null, '/rule below INFY 1400'], ['Rule hatao...', null, '/rule_del 1']]],
   ['FRIDAY / samay', [['FRIDAY haal', '/friday'], ['Quiet hours', '/quiet'], ['Quiet set...', null, '/quiet 23:00 07:00'], ['Holidays', '/holiday'], ['Holiday jodo...', null, '/holiday add 2026-12-25 Christmas'], ['Reminders', '/reminders']]],
   ['Life organizer', [['Aaj ka plan', '/plan'], ['Tasks', '/tasks'], ['Kharcha', '/spent today'], ['Habits', '/habits'], ['Sab commands', '/life'], ['Task jodo...', null, '/task Bijli bill due:kal'], ['Kharcha jodo...', null, '/spend 250 food chai']]],
+  ['Documents', [['Meri documents', '/docs'], ['Dhoondo...', null, '/docs find leave policy'], ['Sawaal...', null, '/docs ask carry forward leave kitni?']]],
   ['System', [['Status', '/status'], ['Health', '/health'], ['AI haal', '/ai'], ['Yaadein', '/facts'], ['Audit', '/audit'], ['Automations', '/automations'], ['Devices', '/devices'], ['WhatsApp list', '/wa list'], ['Google jodo', '/connect_google'], ['Google (likhna bhi)', '/connect_google write'], ['Backup Telegram par', '/backup'], ['Help', '/help']]],
 ];
 
 // ---- shared building blocks ----
+// ---- documents (v4.5+): PDF / text file -> plain text in the browser (pdf.js is loaded only when a PDF is chosen), then saved with POST /app/docs ----
+const MAX_PDF_PAGES = 150;
+async function fileToText(file, onProgress) {
+  const name = file.name || 'document';
+  if (/\.pdf$/i.test(name) || file.type === 'application/pdf') {
+    const pdfjs = await import('/dashboard/vendor/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = '/dashboard/vendor/pdf.worker.min.mjs';
+    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, useSystemFonts: false });
+    const pdf = await task.promise;
+    const pages = Math.min(pdf.numPages, MAX_PDF_PAGES), out = [];
+    try { for (let i = 1; i <= pages; i++) {
+      const tc = await (await pdf.getPage(i)).getTextContent();
+      let line = '';
+      for (const it of tc.items) { line += it.str; line += it.hasEOL ? '\n' : ' '; }
+      out.push(line.replace(/[ \t]+\n/g, '\n').trim());
+      if (onProgress) onProgress(i, pages);
+    } } finally { await task.destroy().catch(() => undefined); }
+    const text = out.join('\n\n').trim();
+    if (text.length < 20) throw new Error('Is PDF mein text nahi mila (shayad scan ki hui photo hai). Text wali PDF ya .txt chuno.');
+    return { text, note: pdf.numPages > pages ? `Sirf pehle ${pages} pages padhe.` : '' };
+  }
+  if (/\.(txt|md|csv)$/i.test(name) || /^text\//.test(file.type)) return { text: await file.text(), note: '' };
+  throw new Error('Sirf PDF, .txt ya .md file chalegi.');
+}
+
 const card = (ic, title, body, more, cls = '') => el('section', { class: 'card ' + cls }, title ? el('div', { class: 'card-h' }, ic ? icon(ic) : null, el('h3', {}, title), more ? el('div', { class: 'more' }, more) : null) : null, body);
 const secH = (t) => el('div', { class: 'sec-h' }, el('h3', {}, t), el('span', { class: 'line' }));
 const empty = (ic, title, text) => el('div', { class: 'empty' }, el('div', { class: 'ib' }, icon(ic)), el('b', {}, title), text ? el('span', { class: 'dim' }, text) : null);
@@ -297,7 +446,9 @@ const progress = (pct, cls = '') => { const i = el('i'); i.style.width = Math.ma
 const skeleton = () => el('div', { class: 'page' }, el('div', { class: 'sk h1' }), el('div', { class: 'sk h3' }), el('div', { class: 'grid g2' }, el('div', { class: 'sk h2' }), el('div', { class: 'sk h2' })), el('div', { class: 'sk h3' }));
 const errorState = (e) => card('alert', 'Kuch gadbad ho gayi', [el('p', { class: 'dim' }, String((e && e.message) || e)), btn('Phir koshish karo', () => openTab(current), 'sm', 'refresh')]);
 const copyText = async (t, msg = 'Copy ho gaya') => { try { await navigator.clipboard.writeText(t); toast(msg); } catch { toast('Copy nahi ho paya', 'bad'); } };
-function downloadBlob(blob, name) { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); }
+function downloadBlob(blob, name) {
+  if (APP) { blob.text().then((t) => APP.save(name, blob.type || 'text/plain', t)).catch(() => toast('Save nahi ho paya', 'bad')); return; } // WebView cannot download blob: links
+  const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); }
 
 // pending approvals badge (sidebar, bottom bar)
 let pendingCount = 0;
@@ -326,63 +477,179 @@ function goAsk(text) { if (current === 'Chat' && chatApi) chatApi.ask(text); els
 
 const TABS = {
   Home: async (v) => {
-    const [st, lf, ap, fd, ft] = (await Promise.allSettled([getJson('/state'), getJson('/life'), getJson('/approvals'), getJson('/feed'), getJson('/fitness/today')])).map((r) => (r.status === 'fulfilled' ? r.value : null));
+    const [st, lf, ap, fd, ft, td] = (await Promise.allSettled([getJson('/state'), getJson('/life'), getJson('/approvals'), getJson('/feed'), getJson('/fitness/today'), getJson('/today')])).map((r) => (r.status === 'fulfilled' ? r.value : null));
     const life = lf && !lf.error ? lf : null;
     const pend = (ap && ap.pending) || []; setBadge(pend.length);
     const h = new Date().getHours();
     const hello = h < 5 ? 'Shubh ratri' : h < 12 ? 'Suprabhat' : h < 17 ? 'Namaste' : h < 21 ? 'Shubh sandhya' : 'Shubh ratri';
-    const ask = el('input', { placeholder: 'KIRA se kuch bhi poochho...', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': 'KIRA se poochho' });
-    const go = () => { if (ask.value.trim()) goAsk(ask.value.trim()); };
-    ask.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     const stopped = st && st.stopped;
+    const ai = AI_TEAM[activeAI] || AI_TEAM.friday;
+
+    // Hero + status
     v.append(el('section', { class: 'card hl' },
       el('div', { class: 'faint' }, new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })),
       el('h2', { class: 'hero-t' }, hello + ', ', el('span', { class: 'grad' }, 'Boss')),
-      el('div', { class: 'row' }, el('span', { class: 'pill ' + (st ? (stopped ? 'bad' : 'ok') : '') }, el('i', { class: 'dot' }), st ? (stopped ? 'STOP mode ON' : 'KIRA chal rahi hai') : 'Status nahi mila'),
-        st && st.google ? el('span', { class: 'pill' }, icon('globe'), 'Google: ' + st.google) : null),
-      el('div', { class: 'row' }, el('div', { class: 'grow' }, ask), ibtn('send', 'Bhejo', go, 'pri'))));
+      el('div', { class: 'row' }, el('span', { class: 'pill ' + (st ? (stopped ? 'bad' : 'ok') : '') }, el('i', { class: 'dot' }), st ? (stopped ? 'STOP mode ON' : 'KIRA team online') : 'Status nahi mila'),
+        st && st.google ? el('span', { class: 'pill' }, icon('globe'), 'Google: ' + st.google) : null,
+        el('span', { class: 'pill' }, 'Active: ' + ai.name))));
+
+    // ===== AAJ KA PLAN (v4.8): today's calendar, reminders, tasks, habits, birthdays, spending in one card =====
+    let planCard = null; // v5.1: built here, shown after the stats so the top of Home stays calm
+    if (td && !td.error && td.day) {
+      const sec = (title, ...kids) => el('div', { class: 'stack' }, el('div', { class: 'faint' }, title), ...kids);
+      const parts = [];
+      if (td.next) parts.push(el('div', { class: 'row' }, el('span', { class: 'badge acc' }, 'Agla'), el('span', { class: 'grow' }, td.next.text), el('span', { class: 'faint' }, td.next.time)));
+      if (td.calendar.status === 'ok' && td.calendar.events.length) parts.push(sec('Calendar', ...td.calendar.events.map((e) => el('div', {}, e))));
+      const other = td.reminders.filter((r) => !td.next || r.text !== td.next.text || r.time !== td.next.time);
+      if (other.length) parts.push(sec('Reminders aaj', ...other.map((r) => el('div', { class: 'row' }, el('span', { class: 'grow' + (r.past ? ' faint' : '') }, r.text), el('span', { class: 'faint' }, r.time)))));
+      if (td.tasks.length) parts.push(sec('Tasks', ...td.tasks.slice(0, 5).map((t) => {
+        const cb = el('input', { type: 'checkbox', 'aria-label': 'Ho gaya: ' + t.title });
+        cb.addEventListener('change', async () => { try { const r = await send('/life/task/' + t.id + '/done', 'POST', {}); if (r.error) throw new Error(r.error); toast('Task ho gaya'); openTab('Home', true); } catch (e) { cb.checked = false; toast(String(e.message || e), 'bad'); } });
+        return el('label', { class: 'row' }, cb, el('span', { class: 'grow' }, t.title), t.overdue ? el('span', { class: 'badge bad' }, 'late') : t.urgent ? el('span', { class: 'badge' }, 'zaroori') : null);
+      })));
+      if (td.tasks.length > 5) parts.push(el('p', { class: 'faint' }, `+${td.tasks.length - 5} aur tasks (Life tab)`));
+      if (td.habitsPending.length) parts.push(sec(`Habits baaki (${td.habitsPending.length}/${td.habitsTotal})`, el('div', { class: 'chips' }, td.habitsPending.map((h) => el('span', { class: 'pill' }, h)))));
+      for (const b of td.birthdays) parts.push(el('div', { class: 'row' }, el('span', { class: 'badge acc' }, b.days === 0 ? 'Aaj' : b.days === 1 ? 'Kal' : b.days + ' din'), el('span', { class: 'grow' }, b.name + ' ka janamdin' + (b.turns ? ` (${b.turns} saal)` : ''))));
+      if (td.cardsDue) parts.push(el('div', { class: 'row' }, el('span', { class: 'badge' }, String(td.cardsDue)), el('span', { class: 'grow' }, 'Flashcards due hain')));
+      if (td.spend.today > 0 || td.spend.budget > 0) {
+        const pct = td.spend.budget ? Math.min(100, Math.round((td.spend.month / td.spend.budget) * 100)) : 0;
+        parts.push(sec('Kharcha', el('div', { class: 'row' }, el('span', { class: 'grow' }, 'Aaj ₹' + Math.round(td.spend.today)), el('span', { class: 'faint' }, 'Is mahine ₹' + Math.round(td.spend.month) + (td.spend.budget ? ' / ₹' + Math.round(td.spend.budget) : ''))),
+          td.spend.budget ? (() => { const bar = progress(pct, pct >= 100 ? 'bad' : pct >= 80 ? 'warn' : 'ok'); bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-valuenow', String(pct)); bar.setAttribute('aria-label', 'Budget use'); return bar; })() : null));
+      }
+      if (parts.length && td.calendar.status === 'off') parts.push(el('p', { class: 'faint' }, 'Calendar: Google connect nahi hai.')); // only a footnote; an empty day stays an empty state
+      // Morning brief text (v4.9): built only when Boss presses the button, because it also reads mail, headlines and YouTube. Plain code, no AI call.
+      const briefBtn = btn('Subah ka brief dekho', () => openSheet('Subah ka brief', (close) => {
+        const out = el('div', { class: 'brief', role: 'status' }, 'Brief bana rahi hoon (mail, headlines, calendar). Thoda time lag sakta hai...');
+        send('/cmd', 'POST', { text: '/brief morning' }).then((r) => { out.textContent = r.text || r.error || 'Brief nahi mila.'; }).catch((e) => { out.textContent = String(e.message || e); });
+        return el('div', {}, out, el('div', { class: 'row end' }, btn('Band karo', () => close(), 'ghost')));
+      }), 'ghost sm', 'sun');
+      const body = parts.length ? el('div', { class: 'stack' }, parts) : empty('check', 'Aaj ka din khaali hai', 'Koi reminder, task ya event nahi.');
+      planCard = (card('calendar', 'Aaj ka plan', el('div', { class: 'stack' }, body, el('div', { class: 'row end' }, briefBtn)), el('span', { class: 'faint' }, td.label)));
+    }
+
+    // ===== 3 AI TEAM CARDS =====
+    const team = el('div', { class: 'ai-team' });
+    for (const id of ['friday', 'jarvis', 'edith']) {
+      const a = AI_TEAM[id];
+      const card = el('button', { class: 'ai-card' + (activeAI === id ? ' active' : ''), type: 'button', 'data-ai': id, 'aria-pressed': activeAI === id ? 'true' : 'false' });
+      const canvas = el('canvas', { width: '160', height: '160', 'aria-hidden': 'true' });
+      // temporary per-card orb using the shared drawer with forced color
+      const ctx = canvas.getContext('2d');
+      const drawMini = (t) => {
+        const w = canvas.width, h = canvas.height, cx = w/2, cy = h/2;
+        const [r,g,b] = a.color;
+        const active = activeAI === id;
+        const sec = t / 1000;
+        const base = Math.min(w,h) * 0.20;
+        const amp = active ? 0.10 : 0.035;
+        const R = base * (1 + amp * Math.sin(sec * 1.8));
+        ctx.clearRect(0,0,w,h);
+        // bloom
+        const bloom = ctx.createRadialGradient(cx,cy,0,cx,cy,R*2.8);
+        bloom.addColorStop(0, `rgba(${r},${g},${b},${active?0.5:0.28})`);
+        bloom.addColorStop(0.5, `rgba(${r},${g},${b},0.1)`);
+        bloom.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = bloom; ctx.beginPath(); ctx.arc(cx,cy,R*2.8,0,Math.PI*2); ctx.fill();
+        // core
+        const core = ctx.createRadialGradient(cx-R*.32,cy-R*.38,0,cx,cy,R);
+        core.addColorStop(0,'#ffffff');
+        core.addColorStop(0.3, `rgb(${Math.min(255,r+70)},${Math.min(255,g+55)},${Math.min(255,b+45)})`);
+        core.addColorStop(1, `rgb(${r},${g},${b})`);
+        ctx.fillStyle = core; ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.fill();
+        // nucleus
+        ctx.fillStyle = `rgba(255,255,255,${0.5+0.2*Math.sin(sec*3)})`;
+        ctx.beginPath(); ctx.arc(cx-R*.14,cy-R*.16,R*.2,0,Math.PI*2); ctx.fill();
+        // arcs
+        ctx.lineCap = 'round';
+        const rings = active ? 3 : 2;
+        for (let i=0;i<rings;i++){
+          const rr = R*(1.48+i*.4);
+          const speed = (i%2?-1:1)*(0.5+i*.2)*(active?1.5:1);
+          const a0 = sec*speed + i;
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = `rgba(${r},${g},${b},0.15)`;
+          ctx.beginPath(); ctx.arc(cx,cy,rr,0,Math.PI*2); ctx.stroke();
+          ctx.lineWidth = active ? 2.4 : 1.8;
+          ctx.strokeStyle = `rgba(${r},${g},${b},${active?0.9:0.7})`;
+          ctx.beginPath(); ctx.arc(cx,cy,rr,a0,a0+0.95+i*.25); ctx.stroke();
+        }
+        // sparkles when active
+        if (active) {
+          for (let i=0;i<6;i++){
+            const ang = sec*(0.5+i*0.08)+i*1.7;
+            const dist = R*(1.75+0.4*Math.sin(sec*1.4+i));
+            const px = cx+Math.cos(ang)*dist, py = cy+Math.sin(ang)*dist;
+            ctx.fillStyle = `rgba(${r},${g},${b},${0.4+0.3*Math.sin(sec*3.5+i)})`;
+            ctx.beginPath(); ctx.arc(px,py,1.6,0,Math.PI*2); ctx.fill();
+          }
+        }
+      };
+      drawMini(performance.now());
+      // light continuous animation for the three cards
+      if (!motionOff()) {
+        let last = 0;
+        const loop = (t) => {
+          if (!card.isConnected) return;
+          if (t - last > 32) { drawMini(t); last = t; }
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+      }
+      const talkBtn = el('span', { class: 'ai-talk' }, 'Baat karo');
+      card.append(
+        canvas,
+        el('div', { class: 'ai-name' }, a.name),
+        el('div', { class: 'ai-role' }, a.role),
+        el('div', { class: 'ai-status' }, el('i'), activeAI === id ? 'Active' : 'Ready'),
+        talkBtn
+      );
+      card.addEventListener('click', () => {
+        setActiveAI(id);
+        // visual update of all cards
+        team.querySelectorAll('.ai-card').forEach(c => {
+          const on = c.dataset.ai === id;
+          c.classList.toggle('active', on);
+          c.setAttribute('aria-pressed', on ? 'true' : 'false');
+          const st = c.querySelector('.ai-status');
+          if (st) st.lastChild.textContent = on ? 'Active' : 'Ready';
+        });
+        // open chat and greet
+        const greet = a.greet[Math.floor(Math.random()*a.greet.length)];
+        toast(a.name + ' ready · ' + greet);
+        // speak a short greeting offline
+        if (speakOn) {
+          unlockAudio();
+          fallbackSpeak(greet);
+        }
+        // jump to chat so user can talk immediately
+        pendingAsk = null;
+        openTab('Chat');
+      });
+      team.append(card);
+    }
+    v.append(team);
+
+    // Quick ask bar
+    const ask = el('input', { placeholder: ai.name + ' se kuch bhi poochho...', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': 'KIRA se poochho' });
+    const go = () => { if (ask.value.trim()) goAsk(ask.value.trim()); };
+    ask.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    v.append(el('section', { class: 'card askbar' },
+      el('div', { class: 'composer' }, icon('sparkles'), el('div', { class: 'grow' }, ask), ibtn('send', 'Bhejo', go, 'pri round'))));
+
+    // Stats row (same as before, kept for speed)
     const open = life ? life.tasks.length : '—';
     const doneH = life ? life.habits.filter((x) => x.doneToday).length : 0;
     v.append(el('div', { class: 'grid g4' },
       stat('tasks', 'Open tasks', String(open), life ? (life.tasks.some((t) => t.prio === 1) ? 'Zaroori kaam hain' : 'Sab control mein') : 'Phone unlock chahiye', () => { lifeSub = 'Aaj'; openTab('Life'); }),
       stat('wallet', 'Aaj ka kharcha', life ? rs(life.spend.today) : '—', life ? 'Is mahine ' + rs(life.spend.month) : '', () => { lifeSub = 'Paise'; openTab('Life'); }),
-      stat('flame', 'Habits aaj', life ? `${doneH}/${life.habits.length}` : '—', life && life.habits.length ? (doneH === life.habits.length ? 'Sab ho gaye' : (life.habits.length - doneH) + ' baaki') : 'Koi habit nahi', () => { lifeSub = 'Aaj'; openTab('Life'); }),
-      stat('shield', 'Approvals', String(pend.length), pend.length ? 'Aapka intezaar hai' : 'Sab clear', () => openTab('Approvals'))));
+      stat('flame', 'Habits aaj', life ? `${doneH}/${life.habits.length}` : '—', life && life.habits.length ? (doneH === life.habits.length ? 'Sab ho gaye' : (life.habits.length - doneH) + ' baaki') : '', () => { lifeSub = 'Habits'; openTab('Life'); }),
+      stat('heart', 'Approvals', String(pend.length), pend.length ? 'Action chahiye' : 'Sab clear', () => openTab('Approvals'))));
+    if (planCard) v.append(planCard);
 
-    v.append(secH('Jaldi karo'));
-    v.append(el('div', { class: 'grid g4' },
-      tile('calendar', 'Aaj ka plan', () => goAsk('/plan')), tile('mail', 'Mail dekho', () => openTab('Mail')),
-      tile('sparkles', 'Morning brief', () => goAsk('/brief morning')), tile('sun', 'Aaj ka mausam', () => goAsk('Aaj ka mausam kaisa hai?')),
-      tile('plus', 'Task jodo', () => { lifeSub = 'Aaj'; openTab('Life'); }), tile('wallet', 'Kharcha jodo', () => { lifeSub = 'Paise'; openTab('Life'); }),
-      tile('trending', 'Portfolio', () => openTab('Portfolio')), tile('command', 'Sab commands', () => openTab('Commands'))));
-
-    const left = el('div'), right = el('div');
-    if (pend.length) left.append(card('shield', 'Approval chahiye', pend.slice(0, 3).map((p) => approvalBox(p, () => setTimeout(() => openTab('Home', true), 900))), pend.length > 3 ? btn('Sab dekho (' + pend.length + ')', () => openTab('Approvals'), 'sm ghost') : null, 'hl'));
-    if (life) {
-      const tasks = life.tasks.slice(0, 6);
-      left.append(card('tasks', 'Aaj ke kaam', tasks.length ? el('div', { class: 'list' }, tasks.map((t) => {
-        const cb = el('input', { type: 'checkbox', 'aria-label': 'Ho gaya: ' + t.title });
-        cb.addEventListener('change', async () => { const r = await send('/life/task/' + t.id + '/done', 'POST', {}).catch(() => ({ error: 'Nahi hua' })); if (r.error) { toast(r.error, 'bad'); cb.checked = false; } else { toast(r.say || 'Shabash Boss!'); openTab('Home', true); } });
-        return el('div', { class: 'li' }, cb, el('div', { class: 'body' }, el('div', { class: 'ttl' }, t.title), (t.due_day || t.tag) ? el('div', { class: 'meta' }, [t.due_day, t.tag ? '#' + t.tag : ''].filter(Boolean).join('  ·  ')) : null), t.prio === 1 ? el('span', { class: 'badge bad' }, 'Zaroori') : null);
-      })) : empty('check', 'Koi open task nahi', 'Maze karo, ya naya task jodo.'), btn('Sab tasks', () => { lifeSub = 'Aaj'; openTab('Life'); }, 'sm ghost', 'right')));
-      if (life.insights.length) left.append(card('sparkles', 'Smart salah', life.insights.slice(0, 3).map((t) => el('p', { class: 'dim pre' }, t))));
-      if (life.habits.length) left.append(card('flame', 'Habits', el('div', { class: 'list' }, life.habits.slice(0, 5).map((x) => el('div', { class: 'li' }, el('span', { class: 'badge ' + (x.doneToday ? 'ok' : '') }, x.doneToday ? 'Ho gaya' : 'Baaki'), el('div', { class: 'body' }, el('div', { class: 'ttl' }, x.name), el('div', { class: 'meta' }, `Streak ${x.streak} din  ·  hafte mein ${x.week}/7`)))))));
-    } else left.append(card('lock', 'Life organizer', empty('lock', 'Abhi band hai', 'Phone unlock hone par tasks, habits aur kharcha yahan dikhenge.')));
-    if (ft && !ft.error) {
-      const fv = ft.linked && ft.view && ft.view.hasPlan ? ft.view : null;
-      const fd1 = fv ? fv.tasks.filter((t) => t.d).length : 0;
-      right.append(card('flame', 'Fitness aaj', fv ? [
-        el('p', { class: 'dim' }, `Kaam ${fd1}/${fv.tasks.length} · Paani ${fv.water}/${fv.waterGoal} · ${fv.eat}/${fv.goalKcal} kcal`),
-        progress(fv.tasks.length ? (fd1 / fv.tasks.length) * 100 : 0),
-        el('div', { class: 'row' }, btn('+1 glass', async () => { const r = await send('/fitness/log', 'POST', { kind: 'water', glasses: 1 }).catch(() => ({ error: 'Nahi hua' })); if (r.error) toast(r.error, 'bad'); else { toast(r.text); openTab('Home', true); } }, 'sm', 'plus'), btn('Fitness kholo', () => openTab('Fitness'), 'sm ghost', 'right'))]
-        : [el('p', { class: 'dim' }, 'Fitness app ek baar kholo, phir yahan aaj ka haal dikhega.'), btn('Fitness kholo', () => openTab('Fitness'), 'sm ghost', 'right')]));
+    // Keep any pending approvals / feed snippets if present in original (light version)
+    if (pend.length) {
+      v.append(card('shield', 'Approval chahiye', pend.slice(0, 3).map((p) => approvalBox(p, () => setTimeout(() => openTab('Home', true), 900))), pend.length > 3 ? btn('Sab dekho (' + pend.length + ')', () => openTab('Approvals'), 'sm ghost') : null, 'hl'));
     }
-    const rem = (st && st.reminders) || [];
-    right.append(card('bell', 'Aane wale reminders', rem.length ? el('div', { class: 'list' }, rem.slice(0, 5).map((r) => el('div', { class: 'li' }, el('div', { class: 'body' }, el('div', { class: 'ttl' }, r.text), el('div', { class: 'meta' }, r.due))))) : empty('bell', 'Koi reminder pending nahi')));
-    const feed = (fd && fd.items) || [];
-    right.append(card('inbox', 'Haal ki activity', feed.length ? el('div', { class: 'list' }, feed.slice(0, 4).map((i) => el('div', { class: 'li' }, el('div', { class: 'body' }, el('div', { class: 'meta' }, `${when(i.ts)}  ·  ${i.kind}`), el('div', { class: 'ttl pre' }, String(i.text).slice(0, 160)))))) : empty('inbox', 'Abhi kuch nahi aaya'), feed.length ? btn('Poori feed', () => openTab('Feed'), 'sm ghost', 'right') : null));
-    if (life && life.birthdays.length) right.append(card('gift', 'Janamdin', el('div', { class: 'list' }, life.birthdays.slice(0, 3).map((b) => el('div', { class: 'li' }, el('div', { class: 'avatar' }, initial(b.name)), el('div', { class: 'body' }, el('div', { class: 'ttl' }, b.name), el('div', { class: 'meta' }, (b.days === 0 ? 'AAJ' : b.days + ' din baad') + (b.turns ? ` · ${b.turns} saal` : ''))))))));
-    v.append(el('div', { class: 'cols' }, left, right));
   },
 
   Chat: async (v) => {
@@ -401,16 +668,62 @@ const TABS = {
       return el('div', { class: 'msgrow ' + m.who }, el('div', { class: 'av' }, m.who === 'me' ? 'B' : 'K'),
         el('div', { class: 'bwrap' }, body, el('div', { class: 'mfoot' }, hhmm(m.ts || Date.now()),
           el('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Copy', title: 'Copy', onclick: () => copyText(m.text) }, icon('copy')),
+          m.who === 'ai' && !m.raw && m.ts ? el('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Yeh jawab galat tha', title: m.fb ? 'Note ho gaya' : 'Yeh jawab galat tha', disabled: !!m.fb, onclick: () => feedbackSheet(m, i0(m)) }, icon('alert')) : null,
           m.who === 'ai' && last && lastMe ? el('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Dobara jawab do', title: 'Dobara jawab do', onclick: () => ask(lastMe.text, true) }, icon('refresh')) : null)));
     };
+    // the question that produced chatLog[idx]
+    const i0 = (m) => { const i = chatLog.indexOf(m); for (let k = i - 1; k >= 0; k--) if (chatLog[k].who === 'me') return chatLog[k].text; return ''; };
+    const feedbackSheet = (m, question) => openSheet('Yeh jawab galat tha?', (close) => {
+      const note = el('textarea', { rows: '3', placeholder: 'Kya galat tha / sahi jawab kya hota? (optional)', maxlength: '500', 'aria-label': 'Kya galat tha' });
+      return el('div', {}, el('p', { class: 'dim' }, 'Sawaal, jawab aur kaunsa tool/AI chala, ye save hoga. Baad mein ye eval test ban sakta hai.'), note,
+        el('div', { class: 'row end' }, btn('Raho', () => close(), 'ghost'), btn('Galat hai, note karo', async () => {
+          try { const r = await send('/feedback', 'POST', { question, answer: m.text, note: note.value, meta: m.meta }); if (r.error) throw new Error(r.error); m.fb = r.id; saveChat(); close(); toast('Note ho gaya. Shukriya Boss.'); if (current === 'Chat') paint(); }
+          catch (e) { toast(String(e.message || e), 'bad'); }
+        }, 'pri', 'check')));
+    });
     const paint = () => {
       log.replaceChildren();
       if (!chatLog.length) {
-        log.append(el('div', { class: 'welcome' }, makeOrb(el('canvas', { width: '280', height: '280', 'aria-hidden': 'true' })), el('h2', { class: 'hero-t' }, 'Boliye, ', el('span', { class: 'grad' }, 'Boss')),
-          el('p', { class: 'dim' }, 'Likho, mic dabao ya Hindi/English mein kuch bhi poochho. "/" se commands milte hain.'),
+        const ai = AI_TEAM[activeAI] || AI_TEAM.friday;
+        log.append(el('div', { class: 'welcome' }, makeOrb(el('canvas', { width: '280', height: '280', 'aria-hidden': 'true' })), el('h2', { class: 'hero-t' }, ai.name + ' yahan hai, ', el('span', { class: 'grad' }, 'Boss')),
+          el('p', { class: 'dim' }, 'Likho, mic dabao, ya neeche se quick sawaal chuno. Active AI: ' + ai.name + ' · ' + ai.role),
           el('div', { class: 'chips' }, CHIPS.map(([ic, c]) => el('button', { class: 'chip', type: 'button', onclick: () => ask(c) }, icon(ic), c)))));
       } else chatLog.forEach((m, i) => log.append(row(m, i === chatLog.length - 1)));
       toEnd(); saveChat();
+    };
+    const TOOL_SAY = { get_time: 'samay dekh {r}', skill_weather: 'mausam dekh {r}', mail_unread: 'mail check kar {r}', mail_read: 'mail padh {r}', calendar_today: 'calendar dekh {r}', calendar_week: 'calendar dekh {r}', news_search: 'khabrein dhoondh {r}', read_url: 'page padh {r}', stock_quote: 'bhav dekh {r}', youtube_stats: 'YouTube stats dekh {r}', search_memory: 'yaad kar {r}' };
+    // Jarvis speaks in masculine Hindi (server persona), so the live status line does too: "rahi hoon" -> "raha hoon".
+    const sayR = (t) => t.replace('{r}', activeAI === 'jarvis' ? 'raha hoon' : 'rahi hoon');
+    // Streaming chat: live status ("mausam dekh rahi hoon...") from /chat/stream, then the final answer.
+    // Falls back to plain /chat ONLY if the stream never started (old server, proxy that blocks streaming, network error before any reply).
+    // Once the server has begun the turn, a second /chat call would run the same tools twice (a double send / double entry), so a dropped stream is reported instead.
+    const chatStream = async (text, onStatus, onDelta, onReset) => {
+      const payload = JSON.stringify({ text, ...(fix || {}) });
+      const hdr = { 'content-type': 'application/json', 'x-kira-persona': activeAI };
+      let started = false;
+      try {
+        const res = await api('/chat/stream', { method: 'POST', headers: hdr, body: payload });
+        if (!res.ok || !res.body || !(res.headers.get('content-type') || '').includes('text/event-stream')) throw new Error('no stream');
+        started = true;
+        const rd = res.body.getReader(), dec = new TextDecoder(); let buf = '', final = null;
+        for (;;) {
+          const { done, value } = await rd.read(); if (done) break;
+          buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+          let i; while ((i = buf.indexOf('\n\n')) >= 0) {
+            const blk = buf.slice(0, i); buf = buf.slice(i + 2);
+            const ev = /^event: (\w+)/m.exec(blk)?.[1], data = /^data: (.*)$/m.exec(blk)?.[1];
+            if (!ev || !data) continue;
+            let d; try { d = JSON.parse(data); } catch { continue; }
+            if (ev === 'status') onStatus(d); else if (ev === 'delta') { if (onDelta && typeof d.t === 'string') onDelta(d.t); } else if (ev === 'reset') { if (onReset) onReset(); } else if (ev === 'final') final = d;
+          }
+        }
+        if (final) return final;
+        throw new Error('stream ended');
+      } catch (e) {
+        if (String(e.message).includes('Dobara login')) throw e;
+        if (started) throw new Error('Jawab aate-aate connection toot gaya. Kaam shayad ho gaya hai, dobara bhejne se pehle History ya list check kar lo.');
+        return (await api('/chat', { method: 'POST', headers: hdr, body: payload })).json();
+      }
     };
     const ask = async (text, retry = false) => {
       text = String(text || '').trim();
@@ -419,12 +732,21 @@ const TABS = {
       busy = true; box.value = ''; autosize(); pop.hidden = true; sendBtn.disabled = true;
       if (retry) { if (chatLog.length && chatLog[chatLog.length - 1].who === 'ai') chatLog.pop(); } else chatLog.push({ who: 'me', text, ts: Date.now() });
       paint();
-      log.append(el('div', { class: 'msgrow ai' }, el('div', { class: 'av' }, 'K'), el('div', { class: 'bwrap' }, el('div', { class: 'b ai' }, el('span', { class: 'dots', 'aria-label': 'KIRA soch rahi hai' }, el('span'), el('span'), el('span'))))));
+      const statusEl = el('span', { class: 'faint', role: 'status' });
+      const dotsEl = el('span', { class: 'dots', 'aria-label': 'KIRA soch rahi hai' }, el('span'), el('span'), el('span'));
+      // word-by-word answer (v4.9): plain text only (textContent), replaced by the formatted final answer when the stream ends
+      const liveEl = el('div', { class: 'live' });
+      log.append(el('div', { class: 'msgrow ai' }, el('div', { class: 'av' }, 'K'), el('div', { class: 'bwrap' }, el('div', { class: 'b ai' }, dotsEl, statusEl, liveEl))));
       toEnd(); setOrb('think');
+      const onStatus = (d) => { statusEl.textContent = d.type === 'tool' ? ' ' + sayR(TOOL_SAY[d.name] || 'kaam kar {r}') + '...' : d.type === 'check' ? ' ' + sayR('ek baar check kar {r}') + '...' : d.step > 0 ? ' ' + sayR('soch {r}') + '...' : ''; };
       let reply = '';
       try {
         if (text.startsWith('/')) { const r = await send('/cmd', 'POST', { text }); chatLog.push({ who: 'ai', text: r.text || r.error || '...', pending: r.pending || [], ts: Date.now(), raw: true }); }
-        else { const r = await send('/chat', 'POST', { text, ...(fix || {}) }); reply = r.spoken || r.say || ''; chatLog.push({ who: 'ai', text: r.say || r.error || '...', pending: r.pending || [], ts: Date.now() }); }
+        else {
+          // X-Kira-Persona: the server switches tone and default specialist to the active AI (Friday / Jarvis / Edith)
+          const r = await chatStream(text, onStatus, (t) => { dotsEl.hidden = true; statusEl.textContent = ''; liveEl.textContent += t; log.scrollHeight - log.scrollTop - log.clientHeight < 160 && toEnd(); }, () => { liveEl.textContent = ''; dotsEl.hidden = false; });
+          reply = r.spoken || r.say || ''; chatLog.push({ who: 'ai', text: r.say || r.error || '...', pending: r.pending || [], ts: Date.now(), meta: r.meta });
+        }
       } catch (e) { chatLog.push({ who: 'ai', text: 'Connection mein dikkat: ' + String(e.message || e), ts: Date.now() }); }
       busy = false; sendBtn.disabled = false;
       if (current === 'Chat') paint(); else saveChat();
@@ -458,8 +780,8 @@ const TABS = {
     }, 'round'); if (!SR) mic.hidden = true;
     // tools row
     const spk = ibtn(speakOn ? 'volume' : 'mute', 'Jawab bolkar sunao', () => { unlockAudio(); speakOn = !speakOn; store.set('kira_speak', speakOn ? '1' : '0'); spk.replaceChildren(icon(speakOn ? 'volume' : 'mute')); if (!speakOn) { stopSpeaking(); setOrb('idle'); } toast(speakOn ? 'Voice jawab ON' : 'Voice jawab OFF'); }, 'ghost sm');
-    const lang = el('button', { class: 'btn ghost sm', type: 'button', title: 'Bolne ki bhasha', 'aria-label': 'Bolne ki bhasha' }, recLang === 'hi-IN' ? 'हिं' : 'EN');
-    lang.addEventListener('click', () => { recLang = recLang === 'hi-IN' ? 'en-IN' : 'hi-IN'; store.set('kira_lang', recLang); lang.textContent = recLang === 'hi-IN' ? 'हिं' : 'EN'; toast(recLang === 'hi-IN' ? 'Bolne ki bhasha: Hindi' : 'Bolne ki bhasha: English'); });
+    const lang = el('button', { class: 'btn ghost sm', type: 'button', title: 'Bolne ki bhasha', 'aria-label': 'Bolne ki bhasha' }, recInfo(recLang)[1]);
+    lang.addEventListener('click', () => { const i = REC_LANGS.findIndex((x) => x[0] === recLang); recLang = REC_LANGS[(i + 1) % REC_LANGS.length][0]; store.set('kira_lang', recLang); lang.textContent = recInfo(recLang)[1]; toast('Bolne ki bhasha: ' + recInfo(recLang)[2]); });
     if (!SR) lang.hidden = true;
     const loc = ibtn('pin', 'Meri location KIRA ko do', async () => {
       const f = await getFix();
@@ -546,7 +868,7 @@ const TABS = {
       el('p', { class: 'dim' }, s.stopped ? 'STOP mode mein KIRA koi kaam ya alert nahi bhejegi. Chalu karne ke liye neeche dabao.' : 'Alerts, reminders aur briefs chal rahe hain. Emergency mein ek tap se sab rok sakte ho.'),
       el('button', { class: 'btn ' + (s.stopped ? 'pri' : 'bad'), type: 'button', onclick: async () => { if (!s.stopped && !(await confirmDialog('KIRA ko rokna hai?', 'Sab alerts aur kaam band ho jayenge jab tak aap wapas chalu na karo.', 'Haan, roko'))) return; await send('/stop', 'POST', { on: !s.stopped }); toast(s.stopped ? 'KIRA wapas chalu' : 'KIRA ruk gayi'); openTab('Status', true); } }, icon('power'), s.stopped ? 'KIRA chalu karo' : 'KIRA rok do')));
     const info = (ic, k, val) => el('div', { class: 'stat info' }, el('span', { class: 'l' }, icon(ic), k), el('span', { class: 'v' }, String(val)));
-    const grid = el('div', { class: 'grid g2' }, info('clock', 'Samay', s.time), info('bell', 'Quiet hours', s.quiet), info('globe', 'Google', s.google), info('cpu', 'AI aaj', `Gemini ${s.ai.gemini} · Groq ${s.ai.groq}`), info('video', 'YouTube quota', s.yt_units + ' units'));
+    const grid = el('div', { class: 'grid g2' }, info('clock', 'Samay', s.time), info('bell', 'Quiet hours', s.quiet), info('globe', 'Google', s.google), info('cpu', 'AI aaj', `Gemini ${s.ai.gemini} · Groq ${s.ai.groq}` + (s.quota != null ? ` · quota ${s.quota}%` + (s.quota >= 80 ? ' (tez mode)' : '') : '')), info('video', 'YouTube quota', s.yt_units + ' units'));
     v.append(grid);
     const h = await getJson('/health');
     v.append(card('activity', 'Health check', [el('div', { class: 'list' }, h.lines.map((x) => el('div', { class: 'li' }, icon('check'), el('div', { class: 'body pre' }, x)))), h.problems.length ? el('div', { class: 'stack' }, h.problems.map((x) => el('div', { class: 'badge warn pre' }, icon('alert'), x))) : el('span', { class: 'badge ok' }, icon('check'), 'Sab theek lag raha hai')]));
@@ -598,6 +920,35 @@ const TABS = {
   },
 
   Memory: async (v) => {
+    try {
+      const fbd = await getJson('/feedback');
+      const n = (fbd.counts && fbd.counts.new) || 0;
+      v.append(card('alert', `Galat jawab (${n} naye)`, [el('p', { class: 'dim' }, 'Jahan 👎 dabaya wo yahan jama hota hai. "Eval download" se ye test cases ban jaate hain (evals/cases/ mein daalo).'),
+        ...(fbd.items || []).slice(0, 5).map((f) => el('div', { class: 'row' }, el('span', { class: 'badge' }, f.status), el('span', { class: 'grow' }, f.question.slice(0, 80) + (f.note ? ' · ' + f.note.slice(0, 40) : '')),
+          ibtn('trash', 'Hatao', async () => { await api('/feedback/' + f.id, { method: 'DELETE' }); openTab('Memory', true); }, 'ghost sm'))),
+        btn('Eval download', async () => { try { downloadBlob(await (await api('/feedback/eval?mark=1')).blob(), 'cases.feedback.json'); toast('Download ho gaya'); } catch (e) { toast(String(e.message || e), 'bad'); } }, 'pri', 'download')]));
+    } catch { /* feedback card is optional */ }
+    try {
+      const dd = await getJson('/docs');
+      const fileIn = el('input', { type: 'file', accept: '.pdf,.txt,.md,application/pdf,text/plain', 'aria-label': 'Document chuno' });
+      const st = el('p', { class: 'faint', role: 'status' });
+      const kb = (n) => n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
+      v.append(card('database', `Documents (${(dd.items || []).length})`, [
+        el('p', { class: 'dim' }, 'PDF ya text file jodo, phir KIRA se uske baare mein poochho (\"mere document mein leave policy kya hai?\"). PDF aapke phone/browser mein hi text banti hai, sirf text server par jaata hai.'),
+        ...(dd.items || []).map((d) => el('div', { class: 'row' }, el('span', { class: 'badge' }, kb(d.chars)), el('span', { class: 'grow' }, d.name), ibtn('trash', 'Hatao', async () => { if (await confirmDialog('Ye document mita doon?', d.name)) { await api('/docs/' + d.id, { method: 'DELETE' }); toast('Document hata diya'); openTab('Memory', true); } }, 'ghost sm'))),
+        fileIn,
+        btn('Document jodo', async () => {
+          const f = fileIn.files[0]; if (!f) return toast('Pehle file chuno', 'bad');
+          if (f.size > 25 * 1024 * 1024) return toast('File 25 MB se badi hai', 'bad');
+          try {
+            st.textContent = 'Padh rahi hoon...';
+            const { text, note } = await fileToText(f, (i, n) => { st.textContent = `Page ${i}/${n} padh rahi hoon...`; });
+            const r = await send('/docs', 'POST', { name: f.name.replace(/\.[^.]+$/, ''), text });
+            if (r.error) throw new Error(r.error);
+            toast('Document save ho gaya' + (note ? '. ' + note : '')); openTab('Memory', true);
+          } catch (e) { st.textContent = ''; toast(String(e.message || e), 'bad'); }
+        }, 'pri', 'upload'), st]));
+    } catch { /* documents card is optional (older server) */ }
     const ta = el('textarea', { rows: '2', placeholder: 'Kuch yaad rakhwana hai... (jaise: meri gaadi ka number UP32...)', 'aria-label': 'Nayi yaad' });
     v.append(card('database', 'Nayi yaad', [ta, el('div', { class: 'row end' }, btn('Save karo', async () => { if (!ta.value.trim()) return toast('Pehle kuch likho', 'bad'); await send('/facts', 'POST', { text: ta.value }); toast('Yaad save ho gayi'); openTab('Memory', true); }, 'pri', 'check'))]));
     const { items } = await getJson('/facts');
@@ -666,7 +1017,7 @@ const TABS = {
     else {
       const pMin = el('input', { placeholder: '25', inputmode: 'numeric', 'aria-label': 'Minute' }), pRounds = el('input', { placeholder: '1', inputmode: 'numeric', 'aria-label': 'Round' }), pLabel = el('input', { placeholder: 'Kis kaam ke liye (optional)', 'aria-label': 'Label' });
       pm.append(el('div', { class: 'two' }, field('Minute', pMin), field('Round', pRounds)), field('Label', pLabel), btn('Shuru karo', () => post('/life/pomo', { minutes: pMin.value, rounds: pRounds.value, label: pLabel.value }), 'pri', 'play'),
-        el('p', { class: 'faint' }, 'Ping Telegram par aati hai. Cron 5 minute ke gap se chalta hai, to ping 0 se 5 minute late ho sakti hai.'));
+        el('p', { class: 'faint' }, 'Ping app mein aati hai. Cron 5 minute ke gap se chalta hai, to ping 0 se 5 minute late ho sakti hai.'));
     }
     A.append(pm);
 
@@ -838,7 +1189,7 @@ const TABS = {
     if (d.birthdays.length) Y.append(card('gift', 'Janamdin', el('div', { class: 'list' }, d.birthdays.map((b) => el('div', { class: 'li' }, el('div', { class: 'avatar' }, initial(b.name)), el('div', { class: 'body' }, el('div', { class: 'ttl' }, b.name), el('div', { class: 'meta' }, (b.days === 0 ? 'AAJ' : b.days + ' din baad') + (b.turns ? ` (${b.turns} saal)` : ''))))))));
     if (d.goals.length) Y.append(card('target', 'Goals', el('div', { class: 'list' }, d.goals.map((g) => { const pct = Math.round((g.progress / g.target) * 100); return el('div', { class: 'li' }, el('div', { class: 'body' }, el('div', { class: 'row' }, el('div', { class: 'ttl grow' }, g.title), el('b', {}, pct + '%')), el('div', { class: 'meta' }, `#${g.id}  ·  ${g.progress}/${g.target} ${g.unit}`), progress(pct, pct >= 100 ? 'ok' : ''))); }))));
     Y.append(card('tasks', 'Lists', el('div', { class: 'pre' }, d.lists)));
-    if (d.cardsDue) Y.append(el('div', { class: 'badge acc' }, icon('book'), `Flashcards due: ${d.cardsDue} (Telegram par /review)`));
+    if (d.cardsDue) Y.append(el('div', { class: 'badge acc' }, icon('book'), `Flashcards due: ${d.cardsDue} (chat mein bolo: /review)`));
 
     v.append(seg, ...Object.values(panels)); setSub(lifeSub);
   },
@@ -919,7 +1270,7 @@ const TABS = {
     const codeBox = el('div', { class: 'stack' });
     v.append(card('phone', 'Naya device jodo', [el('p', { class: 'dim' }, 'Phone ya doosre browser ke liye 10 minute ka ek-baar wala code banao.'), codeBox,
       el('div', { class: 'row' }, btn('Naya device code', async () => { const r = await send('/pair/new', 'POST', {}); codeBox.replaceChildren(el('div', { class: 'hero-t grad mono' }, r.code), el('p', { class: 'faint' }, `10 minute, ek baar. Server: ${r.server}`), btn('Code copy karo', () => copyText(r.code), 'sm', 'copy')); }, 'pri', 'plus'),
-        btn('Is browser se logout', async () => { if (await confirmDialog('Logout karna hai?', 'Dobara jodne ke liye naya /pair code lagega.', 'Logout')) { store.del(KEY); show(); } }, '', 'logout'))], null, 'hl'));
+        btn(APP ? 'Is phone se logout' : 'Is browser se logout', async () => { if (await confirmDialog('Logout karna hai?', 'Dobara jodne ke liye naya device code lagega.', 'Logout')) { logoutHere(); } }, '', 'logout'))], null, 'hl'));
     v.append(secH(`Jude hue devices (${items.length})`));
     for (const d of items) v.append(card('', '', el('div', { class: 'row' }, el('div', { class: 'avatar' }, icon('phone')), el('div', { class: 'grow' }, el('div', { class: 'ttl' }, d.name), el('div', { class: 'faint mono' }, d.id)),
       d.id === me ? el('span', { class: 'badge acc' }, 'Ye browser') : null, d.revoked ? el('span', { class: 'badge bad' }, 'Hataya gaya') : (d.id === me ? null : btn('Revoke', async () => { if (await confirmDialog('Is device ko hata doon?', d.name)) { await api('/devices/' + d.id, { method: 'DELETE' }); toast('Device hata diya'); openTab('Devices', true); } }, 'bad sm')))));
@@ -944,17 +1295,30 @@ const TABS = {
       el('div', { class: 'field' }, el('label', {}, 'Theme'), choice('kira_theme', 'auto', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], () => { window.kiraApplyTheme(); syncThemeBtn(); })),
       el('div', { class: 'field' }, el('label', {}, 'Font size'), choice('kira_fs', 'm', [['s', 'Chhota'], ['m', 'Normal'], ['l', 'Bada'], ['xl', 'Bahut bada']], () => window.kiraApplyTheme())),
       rowS('Animations', 'Band karne se phone ki battery bachti hai', sw(store.get('kira_motion', 'on') !== 'off', (n) => { store.set('kira_motion', n ? 'on' : 'off'); window.kiraApplyTheme(); }))]));
+    v.append(card('sparkles', 'AI Team', [
+      el('p', { class: 'dim' }, 'Kaun si AI se baat karni hai? Har ek ka style, awaaz aur color alag hai.'),
+      el('div', { class: 'field' }, el('label', {}, 'Active AI'), choice('kira_ai', activeAI, [['friday', 'Friday'], ['jarvis', 'Jarvis'], ['edith', 'Edith']], (val) => { setActiveAI(val); toast(AI_TEAM[val].name + ' active'); })),
+      el('div', { class: 'ai-team' , style: 'margin:8px 0 0' }, ...['friday','jarvis','edith'].map((id) => {
+        const a = AI_TEAM[id];
+        const b = el('button', { class: 'ai-card' + (activeAI===id?' active':''), type:'button', 'data-ai':id, style:'padding:12px 8px' },
+          el('div', { class:'ai-name' }, a.name),
+          el('div', { class:'ai-role' }, a.role));
+        b.addEventListener('click', () => { setActiveAI(id); openTab('Settings', true); toast(a.name + ' selected'); });
+        return b;
+      }))
+    ]));
     v.append(card('volume', 'Awaaz aur bhasha', [
       rowS('KIRA bolkar jawab de', 'Chat ke jawab awaaz mein sunao', sw(speakOn, (n) => { unlockAudio(); speakOn = n; store.set('kira_speak', n ? '1' : '0'); if (!n) { stopSpeaking(); setOrb('idle'); } })),
-      el('div', { class: 'field' }, el('label', {}, 'Bolne ki bhasha (mic)'), choice('kira_lang', 'hi-IN', [['hi-IN', 'हिन्दी'], ['en-IN', 'English']], (x) => { recLang = x; }))]));
+      el('div', { class: 'field' }, el('label', {}, 'Voice engine'), choice('kira_tts_mode', store.get('kira_tts_mode') || 'offline', [['offline', 'Offline (tez)'], ['server', 'Server (neural)']], (val) => { toast(val === 'server' ? 'Server neural voice ON' : 'Offline voice ON — tez'); })),
+      el('div', { class: 'field' }, el('label', {}, 'Bolne ki bhasha (mic)'), choice('kira_lang', 'hi-IN', REC_LANGS.map((x) => [x[0], x[2]]), (x) => { recLang = x; }))]));
     const inst = el('div');
     if (window.__kiraInstall) inst.append(btn('KIRA ko app ki tarah install karo', async () => { const e = window.__kiraInstall; window.__kiraInstall = null; e.prompt(); await e.userChoice; inst.replaceChildren(); }, 'pri', 'download'));
     v.append(card('phone', 'App aur device', [inst, el('p', { class: 'dim' }, 'Browser menu mein "Add to Home screen" / "Install app" se KIRA phone ya laptop par app ki tarah khulti hai.'),
       el('div', { class: 'row' }, btn('Meri location do', async () => { const f = await getFix(); if (!f) return toast('Location ki permission Allow karo', 'bad'); const r = await send('/location', 'POST', f).catch(() => ({})); toast(r.ok ? 'Location mil gayi: ' + (r.place || '') : 'Location save nahi hui', r.ok ? '' : 'bad'); }, '', 'pin'),
-        btn('Logout', async () => { if (await confirmDialog('Logout karna hai?', 'Dobara jodne ke liye naya /pair code lagega.', 'Logout')) { store.del(KEY); show(); } }, 'bad', 'logout'))]));
+        btn('Logout', async () => { if (await confirmDialog('Logout karna hai?', 'Dobara jodne ke liye naya device code lagega.', 'Logout')) { logoutHere(); } }, 'bad', 'logout'))]));
     const KS = [['Ctrl / ⌘ + K', 'Search aur commands'], ['/', 'Chat mein likhna shuru karo'], ['Enter', 'Message bhejo'], ['Shift + Enter', 'Nayi line'], ['Esc', 'Popup band karo']];
     v.append(card('command', 'Keyboard shortcuts', el('div', { class: 'list' }, KS.map(([k, t]) => el('div', { class: 'li' }, el('span', { class: 'kbd' }, k), el('div', { class: 'body dim' }, t))))));
-    v.append(card('info', 'KIRA ke baare mein', el('p', { class: 'dim' }, 'Dashboard v3.1. Aapka private single-user assistant. Aapka data sirf aapke server par rehta hai; ye screen server ka text sirf text ki tarah dikhati hai.'), null));
+    v.append(card('info', 'KIRA ke baare mein', el('p', { class: 'dim' }, 'Dashboard v4.2 · Multi-AI (Friday / Jarvis / Edith) · Offline-first voice · Smart brain. Aapka data sirf aapke server par rehta hai; ye screen server ka text sirf text ki tarah dikhati hai.'), null));
   },
 };
 
@@ -994,6 +1358,7 @@ function buildShell() {
   $('tbActions').append(ibtn('search', 'Search aur commands (Ctrl+K)', openPalette, 'ghost'), el('button', { class: 'btn icon ghost', id: 'themeBtn', type: 'button', onclick: () => { const dark = document.documentElement.getAttribute('data-theme') === 'dark'; store.set('kira_theme', dark ? 'light' : 'dark'); window.kiraApplyTheme(); syncThemeBtn(); } }), el('span', { class: 'pill ok', id: 'who' }, el('i', { class: 'dot' }), 'Online'));
   $('sideFoot').append(el('button', { class: 'btn ghost', type: 'button', onclick: openPalette }, icon('search'), 'Search', el('span', { class: 'grow' }), el('span', { class: 'kbd' }, '⌘K')));
   syncThemeBtn();
+  setActiveAI(activeAI);
   for (const c of ['core', 'core2']) makeOrb($(c));
 }
 
@@ -1003,8 +1368,11 @@ function openPalette() {
   for (const k of Object.keys(META)) items.push({ g: 'Jao', ic: META[k].ic, t: META[k].label, run: () => openTab(k) });
   items.push({ g: 'Karo', ic: 'sun', t: 'Theme badlo (light / dark)', run: () => $('themeBtn').click() },
     { g: 'Karo', ic: speakOn ? 'mute' : 'volume', t: speakOn ? 'Voice jawab band karo' : 'Voice jawab chalu karo', run: () => { speakOn = !speakOn; store.set('kira_speak', speakOn ? '1' : '0'); if (!speakOn) stopSpeaking(); toast(speakOn ? 'Voice jawab ON' : 'Voice jawab OFF'); } },
+    { g: 'AI Team', ic: 'sparkles', t: 'Friday ko active karo', run: () => { setActiveAI('friday'); toast('Friday active'); } },
+    { g: 'AI Team', ic: 'sparkles', t: 'Jarvis ko active karo', run: () => { setActiveAI('jarvis'); toast('Jarvis active'); } },
+    { g: 'AI Team', ic: 'sparkles', t: 'Edith ko active karo', run: () => { setActiveAI('edith'); toast('Edith active'); } },
     { g: 'Karo', ic: 'plus', t: 'Naya chat', run: () => { chatLog = []; saveChat(); openTab('Chat'); } },
-    { g: 'Karo', ic: 'logout', t: 'Logout', run: async () => { if (await confirmDialog('Logout karna hai?', '', 'Logout')) { store.del(KEY); show(); } } });
+    { g: 'Karo', ic: 'logout', t: 'Logout', run: async () => { if (await confirmDialog('Logout karna hai?', '', 'Logout')) { logoutHere(); } } });
   for (const [grp, list] of COMMAND_GROUPS) for (const [label, cmd, tpl] of list) items.push({ g: grp, ic: 'terminal', t: label, hint: cmd || tpl, run: () => { if (cmd) goAsk(cmd); else { pendingAsk = ''; openTab('Chat').then(() => { const ta = document.querySelector('.composer textarea'); if (ta) { ta.value = tpl; ta.dispatchEvent(new Event('input')); ta.focus(); } }); } } });
   let sel = 0, shown = [];
   const input = el('input', { placeholder: 'Kahan jana hai ya KIRA se kya poochna hai?', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search' });
@@ -1060,7 +1428,7 @@ function show() {
 // ---- login ----
 async function pair() {
   const btnEl = $('pairBtn'), msg = $('loginMsg'); const code = $('code').value.trim();
-  if (!code) { msg.className = 'msg err'; msg.textContent = 'Pehle 8 akshar ka code likho.'; return; }
+  if (!code) { msg.className = 'msg err'; msg.textContent = 'Pehle code ya SETUP_KEY likho.'; return; }
   btnEl.disabled = true; msg.className = 'msg'; msg.textContent = 'Jod rahi hoon...';
   try {
     const res = await fetch('/app/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Dashboard' }) });
@@ -1071,7 +1439,8 @@ async function pair() {
 }
 $('pairBtn').addEventListener('click', pair);
 $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') pair(); });
-$('code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+// the server upper-cases 8-letter codes itself; a SETUP_KEY must stay exactly as typed
+$('code').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\s/g, ''); });
 
 // ---- global behaviour ----
 addEventListener('keydown', (e) => {

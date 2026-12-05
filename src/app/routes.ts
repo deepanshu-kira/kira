@@ -1,12 +1,13 @@
+import { addDoc, deleteDoc, listDocs } from '../memory/docs.ts';
 import { syncOffline } from './offline.ts';
 import { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { audit, getSetting, getUsage, isStopped, setSetting } from '../db.ts';
 import { authDevice, createPairCode, listDevices, redeemPairCode, revokeDevice } from './devices.ts';
 import { dashCommand, DASH_HELP } from './cmd.ts';
-import { aiStatus, setEnabled, setOrder, testProvider } from '../ai/provider.ts';
+import { aiStatus, quotaPressure, setEnabled, setOrder, testProvider } from '../ai/provider.ts';
 import { claimOutbox, finishOutbox } from './outbox.ts';
-import { incomingWhatsApp } from './wa.ts';
+import { incomingWhatsApp, waAllow, waList } from './wa.ts';
 import { saveMeeting } from './meeting.ts';
 import { buildBackup, restoreBackup } from './backup.ts';
 import { handleText } from '../brain/agent.ts';
@@ -22,9 +23,11 @@ import { summarizeShared } from '../ai/share.ts';
 import { AIUnavailable } from '../ai/provider.ts';
 import { stockCommand } from '../stockky/commands.ts';
 import { getQuiet, describeQuiet } from '../friday/notify.ts';
-import { isConnected, writeEnabled } from '../google/client.ts';
+import { disconnect as googleDisconnect, isConnected, startConnect, writeEnabled } from '../google/client.ts';
+import { AUTOPILOT_HELP, autopilotOn, setAutopilot } from './autopilot.ts';
+import { flagOn } from './openvoice.ts';
 import { formatIST } from '../lib/time.ts';
-import { lifeSnapshot } from '../life/digest.ts';
+import { lifeSnapshot, todayBrief } from '../life/digest.ts';
 import { addExpense, addExpenseSplit, addTask, completeTask, deleteExpense, deleteJournal, deleteLedger, deletePersonId, deleteTask, logHabit } from '../life/store.ts';
 import { parseAmount, validDay } from '../life/logic.ts';
 import { expensesCsv, addDated, addNote, deleteDated, deleteNote, editDated, editNote, findNotes, pinNote, pomoStart, pomoStop } from '../life/extras.ts';
@@ -37,6 +40,10 @@ import { addCustom, logFood, logWater, logWeight, markTask, nudgeSetting, setNud
 import { fmtSlot } from '../life/logic.ts';
 import { istParts } from '../friday/schedule.ts';
 import { saveLocation, getLocation } from '../lib/location.ts';
+import { parsePersona } from '../brain/persona.ts';
+import { evalHistory, judgeAnswer } from './judge.ts';
+import { turnEventToSse } from './sse.ts';
+import { addFeedback, deleteFeedback, evalExport, feedbackCounts, listFeedback, setFeedbackStatus } from './feedback.ts';
 
 type Vars = { Bindings: Env; Variables: { dev: string } };
 export const appRoutes = new Hono<Vars>();
@@ -44,6 +51,14 @@ export const appRoutes = new Hono<Vars>();
 const LOCKED_MSG = 'Phone lock hai. Unlock karke dobara try karo.';
 const AI_DOWN = 'AI abhi available nahi hai, thodi der baad try karo.';
 const json = async (c: any): Promise<any> => (await c.req.json().catch(() => null)) ?? {};
+/** "KIRA STOP" / "KIRA START" typed or spoken in the app chat (the app does not need Telegram for the kill switch). Null for any other text. */
+async function killSwitchText(env: Env, text: string): Promise<string | null> {
+  const t = text.trim().toUpperCase();
+  if (t !== 'KIRA STOP' && t !== 'KIRA START') return null;
+  const on = t === 'KIRA STOP';
+  await setSetting(env, 'stop', on ? '1' : '0'); await audit(env, 'kill_switch', 'L0', on ? 'stop-chat' : 'start-chat');
+  return on ? 'STOP. Saari automation band. Chalu karne ke liye yahan "KIRA START" likho.' : 'Wapas online, Boss.';
+}
 
 // Pairing is the only route without a device token. It is rate-limited inside redeemPairCode (5 wrong codes lock it for 10 minutes).
 appRoutes.post('/pair', async (c) => {
@@ -63,9 +78,9 @@ appRoutes.get('/state', async (c) => {
   const env = c.env;
   const reminders = await env.DB.prepare('SELECT id,text,due_at FROM reminders WHERE done=0 ORDER BY due_at LIMIT 5').all<{ id: number; text: string; due_at: number }>();
   return c.json({
-    time: formatIST(new Date()), stopped: await isStopped(env), quiet: describeQuiet(await getQuiet(env)),
+    time: formatIST(new Date()), stopped: await isStopped(env), autopilot: await autopilotOn(env), quiet: describeQuiet(await getQuiet(env)),
     google: (await isConnected(env)) ? ((await writeEnabled(env)) ? 'read+write' : 'read') : 'off',
-    ai: { gemini: await getUsage(env, 'gemini'), groq: await getUsage(env, 'groq') }, yt_units: await getUsage(env, 'yt_units'),
+    ai: { gemini: await getUsage(env, 'gemini'), groq: await getUsage(env, 'groq') }, quota: Math.round((await quotaPressure(env)) * 100), yt_units: await getUsage(env, 'yt_units'),
     pending: await listPending(env), reminders: reminders.results.map((r) => ({ id: r.id, text: r.text, due: formatIST(r.due_at) })),
   });
 });
@@ -75,15 +90,103 @@ appRoutes.post('/chat', async (c) => {
   const text = String(b.text ?? '').trim().slice(0, 2000);
   if (!text) return c.json({ error: 'text khali hai' }, 400);
   if (b.lat != null && b.lon != null) await saveLocation(c.env, b.lat, b.lon, b.acc).catch(() => null);
-  if (await isStopped(c.env)) return c.json({ say: 'STOP mode on hai. Telegram par "KIRA START" bhejo.', pending: [] });
+  { const k = await killSwitchText(c.env, text); if (k) return c.json({ say: k, spoken: k, pending: [] }); }
+  if (await isStopped(c.env)) return c.json({ say: 'STOP mode on hai. Yahan "KIRA START" likho ya Settings mein START dabao.', pending: [] });
   try {
-    const r = await handleText(c.env, 'app', text, { locked: !!b.locked });
-    return c.json({ say: r.text, spoken: r.spoken, pending: r.pending });
+    // X-Kira-Persona (friday|jarvis|edith) from the dashboard AI picker: tone + default specialist only. Unknown values are ignored.
+    const persona = parsePersona(c.req.header('x-kira-persona') ?? b.persona);
+    const r = await handleText(c.env, 'app', text, { locked: !!b.locked, persona });
+    return c.json({ say: r.text, spoken: r.spoken, pending: r.pending, meta: r.meta });
   } catch (e) {
     console.error('app chat failed', String(e).slice(0, 200));
     return c.json({ say: 'Boss, andar kuch gadbad ho gayi.', pending: [] }, 500);
   }
 });
+
+// Eval suite (scripts/eval.mjs). A dry run of the real brain: reads only (L0 tools), saves no chat history and no facts, runs no shortcut,
+// and answers with a trace (specialist, tools the model asked for, provider, steps). Safe to point at the live Worker.
+appRoutes.post('/eval', async (c) => {
+  const b = await json(c);
+  const text = String(b.text ?? '').trim().slice(0, 2000);
+  if (!text) return c.json({ error: 'text khali hai' }, 400);
+  try {
+    const r = await handleText(c.env, 'eval', text, { eval: true, readOnly: true, locked: !!b.locked, persona: parsePersona(b.persona), noReflect: b.reflect === false, history: evalHistory(b.history) });
+    return c.json({ say: r.text, spoken: r.spoken, meta: r.meta });
+  } catch (e) {
+    console.error('eval failed', String(e).slice(0, 200));
+    return c.json({ error: 'eval chalane mein dikkat' }, 500);
+  }
+});
+
+// Eval judge (npm run eval -- --judge): one fast-model call that grades one open answer against one criterion. Reads nothing private, saves nothing.
+appRoutes.post('/eval/judge', async (c) => {
+  const b = await json(c);
+  const r = await judgeAnswer(c.env, b.question, b.answer, b.criterion);
+  return c.json(r);
+});
+
+// "Yeh jawab galat tha": 👎 under an answer. The dashboard sends the question, the answer and the turn's meta (tools, provider, specialist).
+appRoutes.post('/feedback', async (c) => {
+  const b = await json(c);
+  try { const id = await addFeedback(c.env, { question: b.question, answer: b.answer, verdict: b.verdict, note: b.note, meta: b.meta }); return c.json({ ok: true, id }); }
+  catch (e) { return c.json({ error: (e as Error).message }, 400); }
+});
+// Past questions and answers are personal, so listing waits for an unlocked phone like /feed.
+appRoutes.get('/feedback', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  return c.json({ items: await listFeedback(c.env, c.req.query('status'), Number(c.req.query('limit') ?? 50)), counts: await feedbackCounts(c.env) });
+});
+// Eval cases from the "bad" rows (add ?mark=1 to move them from new to eval once downloaded).
+appRoutes.get('/feedback/eval', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  return c.json(await evalExport(c.env, c.req.query('mark') === '1'));
+});
+appRoutes.post('/feedback/:id/status', async (c) => {
+  const ok = await setFeedbackStatus(c.env, Number(c.req.param('id')), String((await json(c)).status ?? ''));
+  return ok ? c.json({ ok: true }) : c.json({ error: 'nahi mila ya status galat' }, 404);
+});
+appRoutes.delete('/feedback/:id', async (c) => (await deleteFeedback(c.env, Number(c.req.param('id')))) ? c.json({ ok: true }) : c.json({ error: 'nahi mila' }, 404));
+
+// Same as /chat, but as a server-sent-event stream: `status` events while KIRA thinks / runs a tool / double-checks, then one `final` event with the
+// same JSON /chat returns. v4.9: the final answer text also arrives piece by piece as `delta` events (a `reset` event means "forget the pieces so far"); the `final` event always has the whole answer, so a client that ignores deltas still works.
+appRoutes.post('/chat/stream', async (c) => {
+  const b = await json(c);
+  const text = String(b.text ?? '').trim().slice(0, 2000);
+  if (!text) return c.json({ error: 'text khali hai' }, 400);
+  if (b.lat != null && b.lon != null) await saveLocation(c.env, b.lat, b.lon, b.acc).catch(() => null);
+  const persona = parsePersona(c.req.header('x-kira-persona') ?? b.persona);
+  const enc = new TextEncoder();
+  const { readable, writable } = new TransformStream<Uint8Array>();
+  const w = writable.getWriter();
+  const emit = (event: string, data: unknown) => w.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).catch(() => undefined);
+  const run = (async () => {
+    try {
+      { const k = await killSwitchText(c.env, text); if (k) { await emit('final', { say: k, spoken: k, pending: [] }); return; } }
+      if (await isStopped(c.env)) { await emit('final', { say: 'STOP mode on hai. Yahan "KIRA START" likho ya Settings mein START dabao.', pending: [] }); return; }
+      emit('status', { type: 'think', step: 0 });
+      const r = await handleText(c.env, 'app', text, { locked: !!b.locked, persona, onEvent: (e) => { void emit(...turnEventToSse(e)); } });
+      await emit('final', { say: r.text, spoken: r.spoken, pending: r.pending, meta: r.meta });
+    } catch (e) {
+      console.error('app chat stream failed', String(e).slice(0, 200));
+      await emit('final', { say: 'Boss, andar kuch gadbad ho gayi.', pending: [], error: true });
+    } finally { await w.close().catch(() => undefined); }
+  })();
+  try { c.executionCtx.waitUntil(run); } catch { /* no execution context (tests): the stream still completes */ }
+  return new Response(readable, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+});
+
+// Documents (v4.5): text of a PDF / note is saved, split into chunks and searched by the doc_search tool. Private, so a locked phone gets nothing.
+appRoutes.get('/docs', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  return c.json({ items: await listDocs(c.env) });
+});
+appRoutes.post('/docs', async (c) => {
+  const b = await json(c);
+  if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+  try { return c.json({ ok: true, doc: await addDoc(c.env, b.name, b.text) }); }
+  catch (e) { return c.json({ error: (e as Error).message }, 400); }
+});
+appRoutes.delete('/docs/:id', async (c) => (await deleteDoc(c.env, Number(c.req.param('id')))) ? c.json({ ok: true }) : c.json({ error: 'nahi mila' }, 404));
 
 // Phone/browser location (Boss's own device, stored only in D1 settings, never in backups).
 appRoutes.post('/location', async (c) => {
@@ -237,6 +340,12 @@ appRoutes.get('/life', async (c) => {
   return c.json(await lifeSnapshot(c.env));
 });
 
+// "Aaj" card on the Home tab: today's calendar, reminders, tasks, habits, birthdays, spending. Personal, so a locked phone gets nothing.
+appRoutes.get('/today', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  return c.json(await todayBrief(c.env));
+});
+
 appRoutes.get('/mail', async (c) => {
   if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
   try {
@@ -254,8 +363,47 @@ appRoutes.get('/portfolio', async (c) => {
 // Natural female voice. 204 = use the device's own voice instead (no key, daily cap reached, or error).
 appRoutes.post('/tts', async (c) => {
   const b = await json(c);
-  const r = await synthesize(c.env, String(b.text ?? '').slice(0, 1500));
+  const r = await synthesize(c.env, String(b.text ?? '').slice(0, 1500), c.req.header('x-kira-persona') ?? b.persona);
   return r ? c.json(r) : c.body(null, 204);
+});
+
+// ---- v5.0 Settings inside the app: everything Boss used to need Telegram for.
+appRoutes.get('/settings', async (c) => {
+  const env = c.env;
+  return c.json({
+    autopilot: await autopilotOn(env), autopilot_help: AUTOPILOT_HELP,
+    voice_open: await flagOn(env, 'voice_open'), portfolio_ai: await flagOn(env, 'portfolio_ai'),
+    stopped: await isStopped(env), wa_allowed: await waList(env),
+    google: (await isConnected(env)) ? ((await writeEnabled(env)) ? 'read+write' : 'read') : 'off',
+  });
+});
+// Only Boss's own paired device can change these (a device token is needed for every /app route). The AI has no tool for them.
+appRoutes.post('/settings', async (c) => {
+  const b = await json(c);
+  if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+  if (typeof b.autopilot === 'boolean') await setAutopilot(c.env, b.autopilot);
+  for (const f of ['voice_open', 'portfolio_ai'] as const) if (typeof b[f] === 'boolean') { await setSetting(c.env, f, b[f] ? '1' : '0'); await audit(c.env, 'flag', 'L3', b[f] ? 'on' : 'off', f); }
+  return c.json({ ok: true, autopilot: await autopilotOn(c.env), voice_open: await flagOn(c.env, 'voice_open'), portfolio_ai: await flagOn(c.env, 'portfolio_ai') });
+});
+// Google login from the app: returns the one-time link, the app opens it in the browser. write=true (default) also asks for send/calendar/YouTube permission.
+appRoutes.post('/google/connect', async (c) => {
+  const b = await json(c);
+  if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+  try { return c.json({ url: await startConnect(c.env, b.write !== false) }); }
+  catch (e) { return c.json({ error: `Google setup adhura hai: ${String(e instanceof Error ? e.message : e).slice(0, 150)}` }, 400); }
+});
+appRoutes.post('/google/disconnect', async (c) => {
+  if ((await json(c)).locked) return c.json({ error: LOCKED_MSG }, 403);
+  await googleDisconnect(c.env);
+  return c.json({ ok: true });
+});
+appRoutes.get('/wa/list', async (c) => c.json({ allowed: await waList(c.env) }));
+appRoutes.post('/wa/allow', async (c) => {
+  const b = await json(c);
+  if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+  const name = String(b.name ?? '').slice(0, 40);
+  if (!name.trim()) return c.json({ error: 'naam chahiye' }, 400);
+  return c.json({ allowed: await waAllow(c.env, name, b.on !== false) });
 });
 
 appRoutes.post('/stop', async (c) => {
@@ -337,7 +485,7 @@ appRoutes.post('/restore', async (c) => {
 // ---- Phase 10: Live voice and EDITH (photos, PDFs, shared links). All need an unlocked phone except the Live tool bridge,
 // which applies the lock policy per call.
 appRoutes.post('/live/token', async (c) => {
-  try { return c.json(await mintLiveToken(c.env)); }
+  try { return c.json(await mintLiveToken(c.env, c.req.header('x-kira-persona') ?? (await json(c)).persona)); }
   catch (e) { return c.json({ error: friendlyError(e) ?? 'Live voice abhi nahi chal sakti.' }, 503); }
 });
 appRoutes.post('/live/tool', async (c) => {

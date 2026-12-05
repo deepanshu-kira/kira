@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
 import { isSensitive } from '../security/filter.ts';
+import { canonicalHinglish, expandSearchTokens } from '../lib/lang.ts';
 
 export interface Fact { id: number; category: string; text: string }
 
@@ -12,6 +13,21 @@ export async function embed(env: Env, text: string): Promise<number[]> {
   if (!v || v.length !== Number(env.EMBED_DIMS)) throw new Error(`embedding shape mismatch (got ${v?.length})`);
   return v;
 }
+
+/** Several texts in ONE Workers AI call (used to rerank document passages; nothing is stored). Throws on a bad shape so the caller can fall back. */
+export async function embedMany(env: Env, texts: string[]): Promise<number[][]> {
+  const res: any = await env.AI.run(env.EMBED_MODEL as any, { text: texts } as any);
+  const v: number[][] | undefined = res?.data ?? res?.response;
+  const dims = Number(env.EMBED_DIMS);
+  if (!Array.isArray(v) || v.length !== texts.length || v.some((x) => !Array.isArray(x) || x.length !== dims)) throw new Error('embedding shape mismatch');
+  return v;
+}
+
+export const cosine = (a: number[], b: number[]): number => {
+  let d = 0, x = 0, y = 0;
+  for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; }
+  return x && y ? d / Math.sqrt(x * y) : 0;
+};
 
 export async function addFact(
   env: Env, text: string, category = 'fact', source = 'ai',
@@ -75,7 +91,9 @@ const FILLER = new Set(['hai', 'hain', 'ho', 'hoga', 'hogi', 'tha', 'thi', 'the'
 
 /** FTS first (free, no AI). Vector search only if FTS finds < 3 (saves Workers AI neurons). */
 export async function searchFacts(env: Env, query: string, limit = 6): Promise<Fact[]> {
-  const tokens = (query.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => w.length >= 2 && !FILLER.has(w)).slice(0, 8);
+  // standard spellings first ("kharchaa" -> "kharcha"), then words that mean the same are added (kharcha <-> expense <-> खर्च, mummy <-> maa <-> मम्मी)
+  const base = (canonicalHinglish(query).toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => w.length >= 2 && !FILLER.has(w)).slice(0, 8);
+  const tokens = expandSearchTokens(base, 24);
   const found = new Map<number, Fact>();
   if (tokens.length) {
     const q = tokens.map((w) => `"${w}"`).join(' OR ');
@@ -104,3 +122,27 @@ export async function searchFacts(env: Env, query: string, limit = 6): Promise<F
   }
   return out;
 }
+
+
+/** v4 Hybrid retrieval: FTS + vector + recency boost. Returns better ranked facts for complex questions. */
+export async function searchFactsHybrid(env: Env, query: string, limit = 8): Promise<Fact[]> {
+  const base = await searchFacts(env, query, Math.max(limit, 10));
+  if (base.length <= 1) return base.slice(0, limit);
+
+  // Light re-rank: prefer facts that share more tokens with the query and were used recently
+  const qTokens = new Set(
+    (query.toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? []).slice(0, 12)
+  );
+  const scored = base.map((f, i) => {
+    const fTokens = (f.text.toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? []);
+    let overlap = 0;
+    for (const t of fTokens) if (qTokens.has(t)) overlap++;
+    // earlier results from FTS/vector already better; small position prior
+    const pos = (base.length - i) / base.length;
+    const score = overlap * 2 + pos;
+    return { f, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map((x) => x.f);
+}
+

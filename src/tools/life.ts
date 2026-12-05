@@ -221,7 +221,7 @@ export const lifeTools: Tool[] = [
 
   // ---- Pomodoro
   {
-    name: 'pomodoro_start', level: 'L3', description: 'Start a Pomodoro focus timer: minutes (10-90, default 25), rounds (1-8, default 1), label. A Telegram ping comes when each focus/break ends (cron: up to 5 minutes late).',
+    name: 'pomodoro_start', level: 'L3', description: 'Start a Pomodoro focus timer: minutes (10-90, default 25), rounds (1-8, default 1), label. A ping comes in the app when each focus/break ends (cron: up to 5 minutes late).',
     schema: { minutes: { type: 'number' }, rounds: { type: 'number' }, label: { type: 'string', maxLen: 40 } }, run: (env, a) => X.pomoStart(env, { minutes: a.minutes, rounds: a.rounds, label: a.label }),
   },
   { name: 'pomodoro_status', level: 'L0', description: 'Is a Pomodoro running? Round and minutes left.', schema: {}, run: (env) => X.pomoStatus(env) },

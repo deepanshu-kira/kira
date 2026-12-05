@@ -49,7 +49,10 @@ test('specialists: every tool name exists; scout can only read; mail has no phon
   for (const n of allAgentToolNames()) assert.ok(getTool(n), `unknown tool in router: ${n}`);
   for (const n of agentTools('scout')) assert.equal(getTool(n)!.level === 'L0' || ['set_reminder', 'save_note'].includes(n), true, `scout tool ${n} must not change anything outside KIRA`);
   assert.ok(!agentTools('scout').has('mail_send_reply') && !agentTools('scout').has('phone_sms') && !agentTools('scout').has('youtube_reply'));
-  assert.ok(!agentTools('mail').has('phone_alarm') && !agentTools('phone').has('mail_send_reply'));
+  // v5.0: reaching people is one family (mail, phone, general see all of it); scout, tube, stock and life never do
+  assert.ok(!agentTools('mail').has('phone_alarm'));
+  for (const a of ['mail', 'phone', 'general'] as const) for (const n of ['mail_send', 'mail_send_reply', 'phone_sms_send', 'phone_wa_send', 'phone_call']) assert.ok(agentTools(a).has(n), `${a} should see ${n}`);
+  for (const a of ['scout', 'tube', 'stock', 'life'] as const) for (const n of ['mail_send', 'phone_sms_send', 'phone_wa_send', 'phone_call']) assert.ok(!agentTools(a).has(n), `${a} must not see ${n}`);
   assert.ok(agentTools('general').has('skill_coin_flip') && !agentTools('mail').has('skill_coin_flip'));
   for (const a of AGENTS) assert.ok(agentTools(a).has('get_time'));
   assert.ok(!toolCatalog(agentTools('mail')).includes('phone_alarm') && toolCatalog(agentTools('phone')).includes('phone_alarm'));
@@ -101,7 +104,7 @@ test('automation tool: needs approval, preview says read-only; claim window, wee
   const { env, f } = await setup();
   try {
     const r = await executeTool(env, 'automation_add', { when: 'weekly sunday 09:00', task: 'channel ka haal batao' }, 'ai');
-    assert.ok(r.pending); assert.match(r.pending!.preview, /sirf padhegi/);
+    assert.ok(r.pending); assert.match(r.pending!.preview, /approval maangegi/);
     assert.equal((await listAutomations(env)).length, 0);
     assert.match(await approvePending(env, r.pending!.id), /Automation lag gayi/);
     assert.equal((await executeTool(env, 'automation_add', { when: 'soon', task: 'channel ka haal batao' }, 'ai')).ok, false);
@@ -202,8 +205,12 @@ test('scout: news search formats headlines as untrusted; read_url refuses local 
 test('skills: the gate rejects bad names, powerful levels and duplicates; the example works', async () => {
   const mk = (name: string, level: any) => ({ name, level, description: 'x', schema: {}, run: async () => 'ok' });
   assert.throws(() => checkSkills([mk('coin', 'L0')]), /skill_/);
-  assert.throws(() => checkSkills([mk('skill_x', 'L2')]), /L0 \(read\) or L1/);
-  assert.throws(() => checkSkills([mk('skill_x', 'L3')]), /L0 \(read\) or L1/);
+  assert.throws(() => checkSkills([mk('skill_x', 'L9')]), /level must be/);
+  assert.doesNotThrow(() => checkSkills([mk('skill_x', 'L2')]), 'v5.0: skills may use approval (L2)');
+  assert.doesNotThrow(() => checkSkills([mk('skill_x', 'L3')]));
+  assert.throws(() => checkSkills([mk('skill_upi_send', 'L2')]), /money/);
+  assert.throws(() => checkSkills([mk('skill_bank_x', 'L3')]), /money/);
+  assert.doesNotThrow(() => checkSkills([mk('skill_password', 'L0')]), 'a read-only helper with such a word is fine');
   assert.throws(() => checkSkills([mk('skill_x', 'L0'), mk('skill_x', 'L1')]), /duplicate/);
   assert.ok(skillTools.length >= 50);
   const { env, f } = await setup();

@@ -1,5 +1,6 @@
 // Phase 13 pure logic (no I/O): dates, birthdays, streaks, spaced repetition, repeat rules, small parsers. Fully unit-tested.
 import type { IstParts } from '../friday/schedule.ts';
+import { canonLead, spokenNumbers } from './../lib/lang.ts';
 
 const DAY_MS = 86_400_000;
 export const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -337,7 +338,9 @@ export function asksToSee(rest: string): boolean {
 }
 
 export function parseQuickEntry(input: string): QuickEntry | null {
-  const s = asciiDigits(input).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.!।]+$/, '');
+  // a misspelt first word is standardised ("kharchaa", "खर्चा"); only for an EXPENSE are spoken amounts made digits ("kharcha do sau chai" -> 200). Notes and tasks keep their words.
+  const s0 = canonLead(asciiDigits(input).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.!।]+$/, ''));
+  const s = /^(?:kharcha|kharch|kharche|spent|spend|expense|खर्चा|खर्च|ख़र्च)\s/i.test(s0) ? spokenNumbers(s0) : s0;
   if (s.length < 3) return null;
   let m: RegExpExecArray | null;
 

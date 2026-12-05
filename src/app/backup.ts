@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
 import { audit } from '../db.ts';
+import { redact } from '../security/filter.ts';
 import { restoreFit } from '../fitness/store.ts';
 import { istParts } from '../friday/schedule.ts';
 import { datedDue, parseOffsets, type DatedRule } from '../life/logic.ts';
@@ -36,6 +37,8 @@ export async function buildBackup(env: Env): Promise<Record<string, unknown>> {
     habit_nudge: await q('SELECT h.name AS name, x.slot AS slot FROM habit_nudge x JOIN habits h ON h.id=x.habit_id'),
     notes: await q('SELECT kind,text,tags,ts,EXISTS(SELECT 1 FROM note_pins p WHERE p.note_id=notes.id) pinned FROM notes ORDER BY id'),
     dated: await q('SELECT text,kind,day,dom,bday,offsets,slot FROM dated WHERE active=1'),
+    // v4.9: answers Boss marked wrong/good (question, answer, which tool/AI), so the eval cases survive a restore. Text was already redacted when saved.
+    feedback: await q('SELECT ts,verdict,question,answer,note,tools,provider,agent,persona,path,source,status FROM feedback ORDER BY id'),
     settings: (await q('SELECT key,value FROM settings')).filter((r: any) => SETTING_OK.test(r.key)),
     // Phase 16: the fitness app's own state (plan progress, weights, water, calories). The plan export and pending ops are rebuilt by the app.
     fitness: (await env.DB.prepare('SELECT data AS d, u FROM fit_state WHERE id=1').first()) ?? null,
@@ -102,6 +105,16 @@ export async function restoreBackup(env: Env, data: any): Promise<string> {
     for (const a of datedDue(rule, nowParts)) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO dated_fired(dated_id,day,ahead) SELECT id,?,? FROM dated WHERE text=? AND kind=? AND slot=? AND offsets=? ORDER BY id DESC LIMIT 1').bind(nowParts.day, a, t, d.kind, slot, o));
   }
   for (const c of arr(data.cards).slice(0, 1000)) { const f = txt(c?.front, 200), bk = txt(c?.back, 300); if (f && bk) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO cards(front,back,ease,ivl,reps,due_day,created_at) VALUES(?,?,?,?,?,?,?)').bind(f, bk, Math.max(1.3, fin(c.ease) ?? 2.5), Math.max(0, Math.round(fin(c.ivl) ?? 0)), Math.max(0, Math.round(fin(c.reps) ?? 0)), day(c.due_day) ?? new Date(now + 19_800_000).toISOString().slice(0, 10), now)); }
+  const FB_STATUS = new Set(['new', 'eval', 'fixed', 'ignored']);
+  const fbWord = (x: unknown, n = 24) => String(x ?? '').replace(/[^a-z0-9_:. -]/gi, '').slice(0, n);
+  for (const f of arr(data.feedback).slice(-500)) {
+    const question = redact(txt(f?.question, 1000));
+    if (!question) continue;
+    let tools: string[] = [];
+    try { const t = typeof f.tools === 'string' ? JSON.parse(f.tools) : f.tools; if (Array.isArray(t)) tools = t.slice(0, 12).map((x) => fbWord(x, 40)).filter(Boolean); } catch { /* hand-edited row */ }
+    stmts.push(env.DB.prepare('INSERT INTO feedback(ts,verdict,question,answer,note,tools,provider,agent,persona,path,source,status) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12 WHERE NOT EXISTS (SELECT 1 FROM feedback WHERE ts=?1 AND question=?3)')
+      .bind(fin(f.ts) ?? now, f.verdict === 'good' ? 'good' : 'bad', question, redact(txt(f.answer, 1500)), redact(txt(f.note, 500)), JSON.stringify(tools), fbWord(f.provider, 60), fbWord(f.agent), fbWord(f.persona), fbWord(f.path), fbWord(f.source, 12) || 'app', FB_STATUS.has(String(f.status)) ? String(f.status) : 'new'));
+  }
   for (const s of arr(data.settings).slice(0, 50)) if (SETTING_OK.test(String(s?.key))) stmts.push(env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(s.key, String(s.value).slice(0, 300)));
   for (let i = 0; i < stmts.length; i += 40) await env.DB.batch(stmts.slice(i, i + 40));
   await env.DB.prepare('INSERT INTO facts_fts(text,fact_id) SELECT text,id FROM facts WHERE id NOT IN (SELECT fact_id FROM facts_fts)').run();
@@ -113,7 +126,7 @@ export async function restoreBackup(env: Env, data: any): Promise<string> {
     if (!cur || Number(fb.u) > cur.u) fitBack = await restoreFit(env, fb.d, fb.u, now);
   }
   await audit(env, 'backup_restore', 'L2', 'ok', `facts<=${nf}`);
-  return `${fitBack ? 'Fitness data bhi wapas aaya. ' : ''}Restore ho gaya: ${nf} yaadein tak, reminders, watchlist, rules, holidays, meetings, tasks, habits, diary, kharche, logon, lists, goals, notes/ideas, "din pehle" reminders aur settings (jo missing thi wahi judi).`;
+  return `${fitBack ? 'Fitness data bhi wapas aaya. ' : ''}Restore ho gaya: ${nf} yaadein tak, reminders, watchlist, rules, holidays, meetings, tasks, habits, diary, kharche, logon, lists, goals, notes/ideas, "din pehle" reminders, feedback (galat jawab) aur settings (jo missing thi wahi judi).`;
 }
 
 /** Weekly Sunday backup as a file in Telegram. */

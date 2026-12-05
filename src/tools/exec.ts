@@ -7,16 +7,21 @@ import { FIT_LOCKED_OK } from './fitness.ts';
 import { friendlyError } from './errors.ts';
 import { pushToDevices } from '../app/push.ts';
 import { flagOn } from '../app/openvoice.ts';
+import { AUTO_OK, UNTRUSTED_SOURCES, autopilotOn, markTainted, recentlyTainted } from '../app/autopilot.ts';
 
+/** Progress of one turn, for the streaming chat route (/app/chat/stream). */
+/** delta = next piece of the final answer text (v4.9); reset = forget the pieces sent so far (the stream broke, the AI starts again). The final event always carries the whole answer. */
+export type TurnEvent = { type: 'think'; step: number } | { type: 'tool'; name: string } | { type: 'check' } | { type: 'delta'; text: string } | { type: 'reset' };
 export interface PendingInfo { id: string; preview: string }
 export interface ToolResult { ok: boolean; text: string; pending?: PendingInfo }
 
-const APPROVAL_TTL_MS = 10 * 60_000;
+const APPROVAL_TTL_MS = 60 * 60_000; // an approval card stays valid for 1 hour
 
 /** Lock-screen policy (Phase 6): while the phone says it is locked, only these low-risk tools run. Mail, REAL portfolio and every L2 action wait for unlock. */
 export const LOCKED_OK = new Set(['get_time', 'set_reminder', 'list_reminders', 'stock_global_cues', 'save_note', 'phone_alarm', 'phone_timer', 'phone_torch', 'task_add', 'habit_log', 'expense_add', 'metric_log', 'journal_add', 'notebox_add', 'my_location', 'phone_maps', 'phone_open_app', ...FIT_LOCKED_OK]);
-/** locked: phone is locked. allow: only these tools may run (specialist agent). readOnly: unattended automation, L0 tools only. */
-export interface ToolCtx { locked?: boolean; allow?: ReadonlySet<string>; readOnly?: boolean; team?: boolean; forceAgent?: string }
+/** locked: phone is locked. allow: only these tools may run (specialist agent). readOnly: dry run (eval), L0 tools only. unattended: a scheduled automation: reads, drafts and small organizer adds work, anything that reaches people only becomes an approval card, never Autopilot. tainted: text from other people was read this turn. */
+/** persona: dashboard AI picker (friday|jarvis|edith), tone only. eval: dry run for the eval suite (nothing saved, no shortcuts run). noReflect: skip the reflection pass (eval A/B). */
+export interface ToolCtx { locked?: boolean; allow?: ReadonlySet<string>; readOnly?: boolean; unattended?: boolean; tainted?: boolean; team?: boolean; forceAgent?: string; persona?: string | null; eval?: boolean; noReflect?: boolean; onEvent?: (e: TurnEvent) => void; /** eval multi-turn: earlier turns to use instead of the saved chat history (dry runs only) */ history?: { role: 'user' | 'assistant'; content: string }[] }
 
 /** Names KIRA may never run, whatever the model asks for (money, auth, Stockky trading/admin). */
 const BLOCKED = /^(bank|upi|payment|pay_|otp|password|passwd|stockky_(arm|disarm|emergency|close|manual|order|approv|reject|risk|dhan|auth|notify|call))/i;
@@ -31,7 +36,7 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
     await audit(env, name, '?', 'unknown', `source=${source}`);
     return { ok: false, text: `Mere paas '${name}' naam ka tool nahi hai.` };
   }
-  if (await isStopped(env)) return { ok: false, text: 'KIRA STOP mode on hai. "KIRA START" bhejo.' };
+  if (await isStopped(env)) return { ok: false, text: 'KIRA STOP mode on hai. Yahan "KIRA START" likho ya Settings mein START dabao.' };
 
   if (ctx.allow && !ctx.allow.has(name)) {
     await audit(env, name, tool.level, 'wrong-agent', `source=${source}`);
@@ -39,7 +44,11 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
   }
   if (ctx.readOnly && tool.level !== 'L0') {
     await audit(env, name, tool.level, 'readonly', `source=${source}`);
-    return { ok: false, text: 'Automation sirf padhne wale kaam kar sakti hai.' };
+    return { ok: false, text: 'Ye dry-run hai, sirf padhne wale kaam chalte hain.' };
+  }
+  if (ctx.unattended && tool.level === 'L3' && /^(phone_|wa_)/.test(name)) {
+    await audit(env, name, tool.level, 'unattended', `source=${source}`);
+    return { ok: false, text: 'Automation phone ko seedha nahi chala sakti. Ye kaam approval wale tool se hoga.' };
   }
   if (ctx.locked && !LOCKED_OK.has(name) && !name.startsWith('skill_') && !(await flagOn(env, 'voice_open'))) {
     await audit(env, name, tool.level, 'locked', `source=${source}`);
@@ -65,13 +74,23 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
     await env.DB.prepare('INSERT INTO pending_actions(id,tool,args_json,preview,created_at,expires_at) VALUES(?,?,?,?,?,?)')
       .bind(id, name, JSON.stringify(v.value), preview.slice(0, 1500), now, now + APPROVAL_TTL_MS).run();
     await audit(env, name, 'L2', 'pending', `id=${id}`);
+    // Autopilot (Boss's own switch, default OFF): the listed send actions run at once, only for a live chat turn Boss started himself.
+    const auto = source === 'ai' && AUTO_OK.has(name) && !ctx.unattended && !ctx.readOnly && !ctx.eval && !ctx.team && !ctx.locked && !ctx.tainted
+      && (await autopilotOn(env)) && !(await recentlyTainted(env));
+    if (auto) {
+      const out = await approvePending(env, id);
+      await audit(env, name, 'L2', 'autopilot', `id=${id}`);
+      return { ok: true, text: `Autopilot ON: kaam ho gaya, approval ki zaroorat nahi padi.\n${preview}\nResult: ${out}` };
+    }
     await pushToDevices(env, { title: 'KIRA: approval chahiye', body: preview.slice(0, 150), data: { type: 'approval', id } });
-    return { ok: true, text: `Approval chahiye (10 min). Action id: ${id}`, pending: { id, preview } };
+    return { ok: true, text: `Approval chahiye (1 ghanta). Action id: ${id}`, pending: { id, preview } };
   }
 
   try {
     const text = await tool.run(env, v.value, ctx);
     await audit(env, name, tool.level, 'ok', `source=${source}`);
+    // text from other people is now in play: no Autopilot for the rest of this turn and the next 10 minutes
+    if (UNTRUSTED_SOURCES.has(name)) { ctx.tainted = true; if (!ctx.eval) await markTainted(env); }
     return { ok: true, text };
   } catch (e) {
     await audit(env, name, tool.level, 'error', String(e));

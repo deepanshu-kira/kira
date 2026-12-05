@@ -21,6 +21,7 @@ import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -31,6 +32,7 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** KIRA HUD: glowing core, chat, approvals, and panels. Built in code on purpose (no libraries, nothing to configure). */
@@ -48,6 +50,10 @@ class MainActivity : Activity() {
     private var recognizer: SpeechRecognizer? = null
     private var meeting: MeetingRecorder? = null
     private var lang = "hi-IN"
+    // v3.4: Boss can speak Hindi, English or another Indian language; KIRA's server understands all of them
+    private val langList = listOf("hi-IN" to "\u0939\u093F\u0902", "en-IN" to "EN", "pa-IN" to "PA", "mr-IN" to "MR", "bn-IN" to "BN", "gu-IN" to "GU", "ta-IN" to "TA", "te-IN" to "TE", "kn-IN" to "KN", "ml-IN" to "ML", "ur-IN" to "UR")
+    private fun nextLang() { val i = langList.indexOfFirst { it.first == lang }; lang = langList[(i + 1) % langList.size].first }
+    private fun langLabel(): String = langList.firstOrNull { it.first == lang }?.second ?: "EN"
     private var live: LiveClient? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -57,6 +63,12 @@ class MainActivity : Activity() {
     private var cameraUri: Uri? = null
 
     private fun c(hex: String) = Color.parseColor(hex)
+    /** v5.1: small spring "press" so every tap feels alive (skipped when the phone has animations off). */
+    private fun View.press(onClick: () -> Unit) = setOnClickListener {
+        animate().scaleX(.93f).scaleY(.93f).setDuration(70).withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start() }.start()
+        onClick()
+    }
+    private val medium: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
 
     private fun roundBg(fill: Int, radius: Int = 6, stroke: Int = 0, oval: Boolean = false) = GradientDrawable().apply {
         if (oval) setShape(GradientDrawable.OVAL) else setCornerRadius(dp(radius).toFloat())
@@ -70,18 +82,18 @@ class MainActivity : Activity() {
         minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
         if (kind == 1) { setTextColor(c("#F87171")); background = roundBg(Color.TRANSPARENT, 12, c("#F87171")) }
         else { setTextColor(Color.WHITE); background = roundBg(c("#7B6CFF"), 12) }
-        setPadding(dp(18), dp(8), dp(18), dp(8)); setOnClickListener { onClick() }
+        setPadding(dp(18), dp(8), dp(18), dp(8)); typeface = medium; press(onClick)
     }
 
     private fun chip(label: String, onClick: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 13f; setTextColor(c("#ECEEF4")); gravity = Gravity.CENTER
-        background = roundBg(c("#191E28"), 20, c("#2A3040"))
-        setPadding(dp(14), dp(8), dp(14), dp(8)); isClickable = true; setOnClickListener { onClick() }
+        text = label; textSize = 13f; setTextColor(c("#ECEEF4")); gravity = Gravity.CENTER; typeface = medium
+        background = roundBg(c("#141826"), 20, c("#262C3D"))
+        setPadding(dp(14), dp(9), dp(14), dp(9)); isClickable = true; press(onClick)
     }
 
     private fun roundBtn(label: String, fill: Int, onClick: () -> Unit) = TextView(this).apply {
         text = label; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-        background = roundBg(fill, oval = true); isClickable = true; setOnClickListener { onClick() }
+        background = roundBg(fill, oval = true); isClickable = true; press(onClick)
     }
 
     override fun onCreate(b: Bundle?) {
@@ -92,8 +104,8 @@ class MainActivity : Activity() {
         Notifs.channels(this)
         NetWatch.register(this)
 
-        window.statusBarColor = c("#0A0C11"); window.navigationBarColor = c("#0A0C11")
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c("#0A0C11")); setPadding(dp(14), dp(28), dp(14), dp(12)) }
+        window.statusBarColor = c("#05060A"); window.navigationBarColor = c("#05060A")
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c("#05060A")); setPadding(dp(14), dp(28), dp(14), dp(12)) }
         root.setOnApplyWindowInsetsListener { v, ins ->
             if (Build.VERSION.SDK_INT >= 35) { // Android 15 draws edge-to-edge and does not lift the screen for the keyboard: add the bars and the keyboard height ourselves
                 val bars = ins.getInsets(android.view.WindowInsets.Type.systemBars()); val ime = ins.getInsets(android.view.WindowInsets.Type.ime())
@@ -117,10 +129,15 @@ class MainActivity : Activity() {
 
         val panels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((name, fn) in listOf<Pair<String, () -> Unit>>(
-            "\u2709 Mail" to { panel("Mail", "/mail") }, "\uD83D\uDCC8 Portfolio" to { panel("Portfolio", "/portfolio") }, "\uD83D\uDCF0 Feed" to { panel("Feed", "/feed") },
+            "\u25A6 Dashboard" to { openDash() }, "\u2709 Mail" to { panel("Mail", "/mail") }, "\uD83D\uDCC8 Portfolio" to { panel("Portfolio", "/portfolio") }, "\uD83D\uDCF0 Feed" to { panel("Feed", "/feed") },
             "\uD83C\uDF99 Live" to { toggleLive() }, "\uD83D\uDDBC Photo/PDF" to { pickMedia() }, "\uD83D\uDCF7 Camera" to { takePhoto() }, "\u25B6 YouTube" to { ytFlow() },
             "\uD83D\uDCAC WhatsApp" to { whatsApp() }, "\uD83D\uDCDD Meeting" to { toggleMeeting() }, "\u2699 Settings" to { settings() },
-        )) panels.addView(chip(name, fn), LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+        )) panels.addView(chip(name, fn).apply {
+            if (name.endsWith("Dashboard")) { // v5.1: the full dashboard is the main way to reach every control
+                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(c("#7B6CFF"), c("#38BDF8"))).apply { cornerRadius = dp(20).toFloat() }
+                setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; elevation = dp(4).toFloat()
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
         val panelScroll = HorizontalScrollView(this).apply { addView(panels); isHorizontalScrollBarEnabled = false }
 
         input = EditText(this).apply {
@@ -128,10 +145,10 @@ class MainActivity : Activity() {
             background = null; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; maxLines = 3
         }
         val sendB = roundBtn("\u27A4", c("#7B6CFF")) { val t = input.text.toString().trim(); if (t.isNotEmpty()) { input.setText(""); ask(t) } }
-        val micB = roundBtn("\uD83C\uDFA4", c("#38BDF8")) { listen() }.apply { setOnLongClickListener { lang = if (lang == "hi-IN") "en-IN" else "hi-IN"; toast("Bhasha: $lang"); true } }
+        val micB = roundBtn("\uD83C\uDFA4", c("#38BDF8")) { listen() }.apply { setOnLongClickListener { nextLang(); toast("Bhasha: $lang"); true } }
         val langB = roundBtn("\u0939\u093F\u0902", c("#13171F")) { }.apply {
             textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(c("#7B6CFF")); background = roundBg(c("#13171F"), 20, c("#2A3040"), false)
-            setOnClickListener { lang = if (lang == "hi-IN") "en-IN" else "hi-IN"; text = if (lang == "hi-IN") "\u0939\u093F\u0902" else "EN"; toast(if (lang == "hi-IN") "Bolne ki bhasha: Hindi" else "Bolne ki bhasha: English") }
+            setOnClickListener { nextLang(); text = langLabel(); toast("Bolne ki bhasha: $lang") }
         }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -182,7 +199,20 @@ class MainActivity : Activity() {
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
     private fun append(t: String) {
         val mine = t.startsWith("Boss:")
-        val body = t.removePrefix("Boss:").removePrefix("KIRA:").trim()
+        addBubble(t.removePrefix("Boss:").removePrefix("KIRA:").trim(), mine)
+    }
+
+    /** The answer that is still being written (word by word from /chat/stream). Replaced by the final bubble. */
+    private var liveBubble: TextView? = null
+    private fun showLive(t: String) {
+        if (t.isBlank()) { clearLive(); return }
+        val b = liveBubble ?: addBubble(t, false).also { liveBubble = it }
+        b.text = t
+        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+    private fun clearLive() { liveBubble?.let { log.removeView(it) }; liveBubble = null }
+
+    private fun addBubble(body: String, mine: Boolean): TextView {
         val bubble = TextView(this).apply {
             text = body; textSize = 15f; setTextColor(Color.WHITE)
             maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
@@ -193,6 +223,7 @@ class MainActivity : Activity() {
             gravity = if (mine) Gravity.END else Gravity.START; bottomMargin = dp(8)
         })
         logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        return bubble
     }
 
     private fun refresh() {
@@ -212,28 +243,52 @@ class MainActivity : Activity() {
             val arr = r.json?.optJSONArray("pending")
             if (!r.ok) return@bg // no answer: keep what is on screen
             ui {
-                approvals.removeAllViews()
-                if (arr != null) for (i in 0 until arr.length()) addApproval(arr.getJSONObject(i))
+                val ids = HashSet<String>()
+                if (arr != null) for (i in 0 until arr.length()) ids.add(arr.getJSONObject(i).optString("id"))
+                for (id in cards.keys.filter { it !in ids }) cards.remove(id)?.let { v -> (v.parent as? ViewGroup)?.removeView(v) } // decided or expired elsewhere
+                addApprovals(arr, false)
             }
         }
     }
 
-    private fun addApproval(p: JSONObject) {
+    /** Approval cards by action id: removed as soon as Boss decides, and never shown twice. */
+    private val cards = HashMap<String, View>()
+
+    /** inline = the card sits inside the chat, right under KIRA's answer (Boss sees the exact content and Approve / Reject in the same place). */
+    private fun addApproval(p: JSONObject, inline: Boolean = false) {
+        val id = p.optString("id")
+        if (id.isEmpty() || cards.containsKey(id)) return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = roundBg(c("#191E28"), 16, c("#FBBF24")); setPadding(dp(14), dp(12), dp(14), dp(12)) }
         box.addView(TextView(this).apply { text = "APPROVAL CHAHIYE"; setTextColor(c("#FBBF24")); textSize = 11f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.15f })
-        box.addView(TextView(this).apply { text = p.optString("preview"); setTextColor(c("#ECEEF4")); textSize = 14f; setPadding(0, dp(4), 0, dp(8)) })
+        box.addView(TextView(this).apply { text = p.optString("preview"); setTextColor(c("#ECEEF4")); textSize = 14f; setPadding(0, dp(4), 0, dp(8)); setTextIsSelectable(true) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val id = p.getString("id")
         row.addView(btn("Approve") { decide(id, "approve") }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
         row.addView(btn("Reject", 1) { decide(id, "reject") })
         box.addView(row)
-        approvals.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        cards[id] = box
+        if (inline) {
+            log.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        } else approvals.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+    }
+
+    private fun addApprovals(arr: JSONArray?, inline: Boolean) {
+        if (arr != null) for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { addApproval(it, inline) }
+    }
+
+    private fun setCardEnabled(id: String, on: Boolean) {
+        val box = cards[id] as? LinearLayout ?: return
+        for (i in 0 until box.childCount) (box.getChildAt(i) as? LinearLayout)?.let { r -> for (j in 0 until r.childCount) r.getChildAt(j).isEnabled = on }
     }
 
     private fun decide(id: String, verb: String) {
+        setCardEnabled(id, false) // a double tap cannot send twice
         bg {
             val r = Api.call(this, "POST", "/approvals/$id/$verb", JSONObject().put("locked", locked()))
-            ui { append("KIRA: " + r.say.ifEmpty { "Network nahi mila." }) }
+            ui {
+                if (r.code != 0) cards.remove(id)?.let { v -> (v.parent as? ViewGroup)?.removeView(v) } else setCardEnabled(id, true)
+                append("KIRA: " + r.say.ifEmpty { "Network nahi mila, Boss. Dobara dabao." })
+            }
             OutboxSync.run(this)
             refresh()
         }
@@ -264,15 +319,36 @@ class MainActivity : Activity() {
             if (local != null) { ui { showReply(local) }; return@bg }
             if (store.token.isEmpty() && online) { ui { core.state = CoreView.State.IDLE; pair() }; return@bg }
             if (!online || store.token.isEmpty()) { offlineReply(text); return@bg }
-            val r = Api.call(this, "POST", "/chat", Where.attach(this, JSONObject().put("text", text).put("locked", locked())))
-            // code 0 = the request never got through; 502-504 = Cloudflare could not reach the Worker. Both: use the offline fallback.
-            if (r.code == 0 || r.code in 502..504) { offlineReply(text); return@bg }
-            val say = if (r.ok) r.json?.optString("say").orEmpty() else if (r.code == 401) "Pairing hat gaya hai. Dobara pair karo." else "Network ya server ka masla hai, Boss."
-            val spoken = if (r.ok) r.json?.optString("spoken").orEmpty().ifEmpty { say } else say
+            val body = Where.attach(this, JSONObject().put("text", text).put("locked", locked()))
+            // v5.0: the answer is written word by word (/chat/stream). Approval cards arrive inside the same chat, with the exact content and the buttons.
+            val acc = StringBuilder()
+            var fin: JSONObject? = null
+            var httpCode = Api.stream(this, "/chat/stream", body) { ev, d ->
+                when (ev) {
+                    "delta" -> { acc.append(d.optString("t")); val so = acc.toString(); ui { showLive(so) } }
+                    "reset" -> { acc.setLength(0); ui { clearLive() } }
+                    "status" -> { val kind = d.optString("type"); ui { status.text = if (kind == "tool") "KIRA: kaam kar rahi hoon..." else if (kind == "check") "KIRA: dobara check kar rahi hoon..." else "KIRA: soch rahi hoon..." } }
+                    "final" -> { fin = d }
+                }
+            }
+            var j: JSONObject? = fin
+            if (j == null && httpCode != 401) { // the stream did not work: the plain /chat gives the same answer in one piece
+                ui { clearLive() }
+                val r = Api.call(this, "POST", "/chat", body)
+                // code 0 = the request never got through; 502-504 = Cloudflare could not reach the Worker. Both: use the offline fallback.
+                if (r.code == 0 || r.code in 502..504) { offlineReply(text); return@bg }
+                httpCode = r.code
+                j = if (r.ok) r.json else null
+            }
+            val say = j?.optString("say").orEmpty().ifEmpty { if (httpCode == 401) "Pairing hat gaya hai. Dobara pair karo." else "Network ya server ka masla hai, Boss." }
+            val spoken = j?.optString("spoken").orEmpty().ifEmpty { say }
+            val pend = j?.optJSONArray("pending")
             ui {
+                clearLive()
                 append("KIRA: $say")
+                addApprovals(pend, true)
                 if (say.isNotEmpty()) { core.state = CoreView.State.SPEAKING; speaker.say(spoken) } else core.state = CoreView.State.IDLE
-                if (r.code == 401) pair()
+                if (httpCode == 401) pair()
             }
             OutboxSync.run(this) // a spoken "alarm laga do" is queued on the server; fetch it right away
             refresh()
@@ -314,10 +390,10 @@ class MainActivity : Activity() {
     private fun pair() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val server = Hud.input(this, "Server URL", initial = store.server).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
-        val code = Hud.input(this, "Telegram wala 8 akshar ka code").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
+        val code = Hud.input(this, "Setup key ya 8 akshar ka code").apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS }
         box.addView(server, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         box.addView(code, LinearLayout.LayoutParams(-1, -2))
-        Hud(this).title("KIRA se judo").message("Telegram par /pair bhejo, jo code aaye wo yahan likho.").view(box)
+        Hud(this).title("KIRA se judo").message("Pehla phone: server ka SETUP_KEY likho (wrangler secret put SETUP_KEY). Dusra phone: purane phone ki Settings > \"Naya device jodo\" ka code likho.").view(box)
             .positive("Jodo") {
                 store.server = server.text.toString()
                 bg {
@@ -366,7 +442,7 @@ class MainActivity : Activity() {
         val help = if (!WaStore.enabled(this))
             "\n\nAgar Notification access ka switch grey ya band ho jaata hai (Android 13+): 'App info' kholo, upar teen dot wale menu mein 'Allow restricted settings' dabao, phir wapas switch ON karo."
         else ""
-        val tail = if (list.isEmpty()) "\n\nAbhi koi allowed contact ka message nahi aaya.\nTelegram par /wa allow <naam> bhejo (naam wahi jo WhatsApp mein dikhta hai; emoji ho to bhi chalega)."
+        val tail = if (list.isEmpty()) "\n\nAbhi koi allowed contact ka message nahi aaya.\nSettings > "WhatsApp: allowed contact jodo" mein naam likho (naam wahi jo WhatsApp mein dikhta hai), ya KIRA se bolo "Rahul ko WhatsApp allow karo"."
                    else "\n\nKisko reply karna hai? Tap karo."
         val h = Hud(this).title("WhatsApp").message(WaStore.status(this) + help + tail)
         if (list.isNotEmpty()) h.items(list.map { it.contact + ": " + it.say.take(80) }) { i -> replyDialog(list[i]) }
@@ -539,12 +615,32 @@ class MainActivity : Activity() {
     }
 
     // ---- settings
+    private fun personaLabel(p: String) = when (p) { "friday" -> "Friday"; "jarvis" -> "Jarvis"; "edith" -> "Edith"; else -> "Normal" }
+    /** Normal -> Friday -> Jarvis -> Edith -> Normal. The server changes tone and default specialist only; tools and safety rules stay the same. */
+    private fun cyclePersona() {
+        val all = Store.PERSONAS
+        store.persona = all[(all.indexOf(store.persona) + 1) % all.size]
+        toast("AI: " + personaLabel(store.persona) + if (store.persona == "jarvis") " (ab mard awaaz ke andaaz mein Hindi)" else "")
+    }
+    /** v5.1: the full web dashboard (every tab and control) inside the app, logged in with this phone. */
+    private fun openDash(tab: String = "home") {
+        if (store.token.isEmpty()) { toast("Pehle KIRA se jodo"); pair(); return }
+        startActivity(Intent(this, DashActivity::class.java).putExtra("tab", tab))
+    }
     private fun settings() {
         val items = listOf<Pair<String, () -> Unit>>(
+            "Poora Dashboard kholo (har control)" to { openDash() },
             "Phone jodo / dobara jodo" to { pair() },
+            "AI chuno: ${personaLabel(store.persona)} (Friday / Jarvis / Edith)" to { cyclePersona() },
             "Awaaz badlo (phone ki Hindi voice, backup)" to { toast("Awaaz: " + speaker.cycleVoice()); speaker.say("नमस्ते बॉस, मैं किरा हूँ।") },
             (if (store.sleep) "Sleep mode band karo" else "Sleep mode chalu karo (WhatsApp bolna band)") to { store.sleep = !store.sleep; toast(if (store.sleep) "Sleep mode chalu" else "Sleep mode band") },
             "WhatsApp: jaanch aur setup" to { whatsApp() },
+            "Google jodo (mail bhejna ke saath)" to { googleConnect() },
+            "Autopilot: bina Approve ke bhejna (dekho / badlo)" to { autopilotDialog() },
+            "Naya device jodo (code dikhao)" to { newDeviceCode() },
+            "WhatsApp: allowed contact jodo" to { waAllowDialog() },
+            "WhatsApp seedha bhejna (Accessibility ON karo)" to { try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { toast("Settings nahi khul payi") } },
+            "SMS aur Call seedha karne ki permission" to { requestPermissions(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS), 4) },
             "KIRA STOP / START" to { Hud(this).message("KIRA ko rokna hai ya chalu karna hai?").danger("STOP") { setStop(true) }.positive("START") { setStop(false) }.show() },
             "Wake word sikhao (apni awaaz se: Hey Kira, Hello Kira, Kira, Suno Kira)" to { trainWake() },
             "Wake word chalu karo" to { wakeOn() },
@@ -605,6 +701,55 @@ class MainActivity : Activity() {
         val et = Hud.input(this, "Picovoice AccessKey", initial = store.wakeKey)
         Hud(this).title("Wake word").message("Ye key sirf is phone mein save hoti hai (git ya server mein nahi).").view(et)
             .positive("Save") { store.wakeKey = et.text.toString(); toast("Save ho gayi") }.negative("Raho").show()
+    }
+
+    // ---- v5.0: everything that used to need Telegram or the web dashboard
+    private fun googleConnect() {
+        if (store.token.isEmpty()) { pair(); return }
+        bg {
+            val r = Api.call(this, "POST", "/google/connect", JSONObject().put("write", true).put("locked", locked()))
+            val url = r.json?.optString("url").orEmpty()
+            ui {
+                if (url.isEmpty()) { toast(r.say.ifEmpty { "Nahi hua" }); return@ui }
+                toast("Browser mein Google login khulega: Allow dabao")
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { Hud(this).title("Google jodo").message(url).positive("Theek hai").show() }
+            }
+        }
+    }
+
+    private fun autopilotDialog() {
+        if (store.token.isEmpty()) { pair(); return }
+        bg {
+            val r = Api.call(this, "GET", "/settings")
+            val on = r.json?.optBoolean("autopilot") ?: false
+            val help = r.json?.optString("autopilot_help").orEmpty()
+            ui {
+                if (!r.ok) { toast("Nahi hua"); return@ui }
+                val h = Hud(this).title("Autopilot: " + (if (on) "ON" else "OFF"))
+                    .message((if (on) "Abhi mail / SMS / WhatsApp / call bina Approve ke chalte hain.\n\n" else "Abhi har bhejne wale kaam par Approve card aata hai (chat mein, content ke saath).\n\n") + help)
+                if (on) h.danger("OFF karo") { setAutopilot(false) } else h.positive("ON karo") { setAutopilot(true) }
+                h.negative("Raho").show()
+            }
+        }
+    }
+    private fun setAutopilot(on: Boolean) { bg { val r = Api.call(this, "POST", "/settings", JSONObject().put("autopilot", on).put("locked", locked())); ui { toast(if (r.ok) "Autopilot " + (if (on) "ON" else "OFF") else "Nahi hua") } } }
+
+    private fun newDeviceCode() {
+        if (store.token.isEmpty()) { pair(); return }
+        bg {
+            val r = Api.call(this, "POST", "/pair/new", JSONObject())
+            val code = r.json?.optString("code").orEmpty()
+            ui { if (code.isEmpty()) toast("Nahi hua") else Hud(this).title("Naya device").message("Naye phone / browser mein ye code 10 minute ke andar likho:\n\n$code\n\nServer: ${r.json?.optString("server").orEmpty()}").positive("Theek hai").show() }
+        }
+    }
+
+    private fun waAllowDialog() {
+        if (store.token.isEmpty()) { pair(); return }
+        val et = Hud.input(this, "Contact ka naam (jaise WhatsApp mein dikhta hai)")
+        Hud(this).title("WhatsApp allowed contact").message("Sirf in logon ke messages KIRA padhegi aur inko reply bhej sakti hai.").view(et)
+            .positive("Jodo") { bg { val r = Api.call(this, "POST", "/wa/allow", JSONObject().put("name", et.text.toString()).put("on", true).put("locked", locked())); ui { toast(if (r.ok) "Jod diya" else r.say.ifEmpty { "Nahi hua" }) } } }
+            .neutral("Hatao") { bg { val r = Api.call(this, "POST", "/wa/allow", JSONObject().put("name", et.text.toString()).put("on", false).put("locked", locked())); ui { toast(if (r.ok) "Hata diya" else r.say.ifEmpty { "Nahi hua" }) } } }
+            .negative("Raho").show()
     }
 
     private fun setStop(on: Boolean) { bg { val r = Api.call(this, "POST", "/stop", JSONObject().put("on", on)); ui { toast(if (r.ok) (if (on) "STOP" else "START") else "Nahi hua") } } }

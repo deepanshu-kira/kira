@@ -274,7 +274,7 @@ test('calendar_create and youtube_reply: previews, approval, quota, and a clear 
 
     globalThis.fetch = (async (i: any) => (String(i).includes('calendars') ? new Response('{"error":{"message":"Request had insufficient authentication scopes."}}', { status: 403 }) : real(i))) as typeof fetch;
     const c2 = await executeTool(env, 'calendar_create', { title: 'Late', start: '2026-12-03T10:00:00+05:30' }, 'ai');
-    assert.match(await approvePending(env, c2.pending!.id), /connect_google write/);
+    assert.match(await approvePending(env, c2.pending!.id), /Google jodo/);
   } finally { globalThis.fetch = real; f.restore(); }
 });
 

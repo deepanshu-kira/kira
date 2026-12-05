@@ -1,6 +1,7 @@
 // Direct intents: plain-code shortcuts for the things Boss asks most. No AI call, so they answer in about a second and
 // REAL portfolio numbers are never sent to any AI provider. Anything not matched here goes to the normal AI agent.
 import { parseQuickEntry } from '../life/logic.ts';
+import { aliasStocks, canonLead, canonicalApp, canonicalHinglish, fixTypos, normalizeForMatch, romanizeCommands } from '../lib/lang.ts';
 
 // 'quick' = a plain sentence that writes one organizer entry ("kharcha 200 chai", "task report kal"): run by life/quick.ts, still no AI call.
 export type Intent = { kind: 'cmd'; text: string } | { kind: 'tool'; name: string; args: Record<string, unknown> } | { kind: 'quick'; text: string };
@@ -15,22 +16,27 @@ const SET_WORDS = /\b(set|laga|lagao|add|banao|bana|delete|hata|mita|rule|badlo|
 // Words that are NOT an app name even if they sit in front of "kholo / chalu karo".
 const NOT_APP = /^(torch|flash ?light|alarm|timer|reminder|wifi|wi-fi|bluetooth|location|gps|hotspot|silent|mute|volume|brightness|portfolio|watchlist|plan|tasks?|mail|inbox|calendar|live|mic|wake ?word|kira|dashboard)$/i;
 
-/** "approve kar do" / "reject" said by Boss himself (checked BEFORE any AI call, so the model can never approve its own request). */
+/** "approve kar do" / "reject" said by Boss himself (checked BEFORE any AI call, so the model can never approve its own request).
+ *  Hindi, Hinglish and Devanagari phrasings all count ("हाँ भेज दो", "manzoor hai", "rehne do", "Kira approve kijiye"), but a bare "haan" / "nahi" / "ok" never does. */
 export function approvalWord(raw: string): 'approve' | 'reject' | null {
-  const s = raw.trim().toLowerCase().replace(/[.!?,]+$/g, '').replace(/\s+/g, ' ');
+  let s = cleanUtterance(raw.trim()).toLowerCase().replace(/[.!?,\u0964]+$/g, '').replace(/\s+/g, ' ');
   if (s.length > 40) return null;
-  if (/^(?:(?:haan|ha|ji|yes|ok|okay|theek hai)\s+)?(?:approve|manzoor|confirm|kar do|bhej do|chala do|chalu kar do)(?:\s+(?:kar do|karo|do))?$/.test(s)) return 'approve';
-  if (/^(?:nahi\s+)?(?:reject|cancel|mat bhejo|rehne do|ruk jao)(?:\s+(?:kar do|karo|do))?$/.test(s)) return 'reject';
+  s = canonicalHinglish(romanizeCommands(s)).replace(/\s+/g, ' ').trim();
+  const TAIL = '(?:\\s+(?:kar do|kardo|karo|kijiye|kar dijiye|dijiye|do|hai|hai ji|ji|please|plz))*';
+  if (new RegExp(`^(?:(?:haan|ji|yes|yeah|yep|ok|okay|theek hai|bilkul|zaroor)\\s+)*(?:approve|approved|manzoor|manjoor|confirm|go ahead|do it|send it|kar do|kardo|kar dijiye|kar den|bhej do|bhejdo|bhej dijiye|bhej de|bhej den|chala do|chalu kar do|send kar do)${TAIL}$`).test(s)) return 'approve';
+  if (new RegExp(`^(?:nahi|no)\\s+bhej(?:o|na)?${TAIL}$`).test(s)) return 'reject';
+  if (new RegExp(`^(?:(?:nahi|no|nope)\\s+)*(?:reject|rejected|cancel|mat bhejo|mat bhej|mat karo|rehne do|rahne do|ruk jao|rok do|radd karo|radd kar do|don't send|dont send|do not send|skip)${TAIL}$`).test(s)) return 'reject';
   return null;
 }
 
 /** Voice text comes with wake words and politeness ("Kira, zara mera portfolio dikhao please"). Strip those and Devanagari digits so the strict patterns still match. Nothing else is changed. */
 export function cleanUtterance(raw: string): string {
   let t = raw.replace(/[\u0966-\u096f]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/\s+/g, ' ').trim();
-  t = t.replace(/^(?:(?:hey|hello|hi|ok|okay|oye|arre|suno|sun)[\s,]+)*(?:kira|kiraa|\u0915\u093f\u0930\u093e|\u0915\u0940\u0930\u093e)(?:[\s,.:!-]+|$)/i, '');
-  for (let i = 0; i < 3; i++) t = t.replace(/^(?:please|plz|pls|zara|jara|ek baar|mujhe|jaldi se|jaldi)\s+/i, '');
+  // wake word with the usual voice-typing spellings (Kira / Kyra / Keira / Kiera / किरा / कीरा), after any "hey / hello / ok / हे / सुनो"
+  t = t.replace(/^(?:(?:hey|hello|hallo|helo|hi|ok|okay|oye|arre|are|suno|sun|\u0939\u0947|\u0939\u0947\u0932\u094b|\u0939\u0948\u0932\u094b|\u0913\u0915\u0947|\u0905\u0930\u0947|\u0913\u090f|\u0938\u0941\u0928\u094b|\u0938\u0941\u0928)[\s,]+)*(?:kira|kiraa|kyra|keira|kiera|keera|kiira|kirra|kera|\u0915\u093f\u0930\u093e|\u0915\u0940\u0930\u093e|\u0915\u093f\u0930\u093e\u0902)(?:[\s,.:!-]+|$)/i, '');
+  for (let i = 0; i < 3; i++) t = t.replace(/^(?:please|plz|pls|kindly|kripya|zara|jara|thoda|thodi|agar ho sake to|ho sake to|ek baar|mujhe|jaldi se|jaldi|\u0915\u0943\u092a\u092f\u093e|\u091c\u093c\u0930\u093e|\u091c\u0930\u093e|\u092a\u094d\u0932\u0940\u091c\u093c|\u092a\u094d\u0932\u0940\u091c)\s+/i, '');
   t = t.replace(/[\s.!?,\u0964]+$/u, '');
-  for (let i = 0; i < 3; i++) t = t.replace(/\s+(?:please|plz|pls|na|ji|yaar|boss|bhai|kira|\u0915\u093f\u0930\u093e|zara|jara|jaldi)$/i, '').replace(/[\s.!?,\u0964]+$/u, '');
+  for (let i = 0; i < 3; i++) t = t.replace(/\s+(?:please|plz|pls|kijiye|kijiyega|dijiye|dijiyega|sir|madam|bhaiya|didi|na|ji|yaar|boss|bhai|kira|\u0915\u093f\u0930\u093e|zara|jara|jaldi|\u091c\u0940|\u092f\u093e\u0930|\u0928\u093e|\u092c\u0949\u0938|\u092d\u093e\u0908|\u092a\u094d\u0932\u0940\u091c\u093c|\u092a\u094d\u0932\u0940\u091c)$/i, '').replace(/[\s.!?,\u0964]+$/u, '');
   return t;
 }
 
@@ -53,11 +59,27 @@ function quickWrite(t: string): Intent | null {
 
 const BRIEF_ALIAS: Record<string, string> = { morning: 'morning', subah: 'morning', open: 'open', close: 'close', night: 'night', raat: 'night', weekly: 'weekly', saptahik: 'weekly' };
 
+// Not a stock: price/rate questions about these go to the AI (currency, crypto and web skills), not to /quote.
+const NOT_STOCK = /^(?:dollar|dollars|usd|inr|euro|pound|yen|rupee|rupya|rupaya|sona|sone|chandi|gold|silver|petrol|diesel|cng|gas|crude|oil|bitcoin|btc|eth|ethereum|crypto|doodh|sabzi|aloo|pyaz|tamatar|share|shares|rate|sab|koi|kuch)$/;
+
+/** Boss's sentence -> a plain-code shortcut, or null (then the AI agent answers).
+ *  Pass 1 matches what he said as it is. Pass 2 matches it after Devanagari command words are put in Roman and Hinglish spellings are standardised
+ *  ("मेरे टास्क दिखा दो", "mere tasks dikhaiye", "bhaav"). Pass 3 repairs one-letter slips in long command words ("portfoilo dikhoa").
+ *  Only the READ shortcuts use passes 2 and 3; sentences that WRITE something (kharcha, task, note ...) must start with the clear word, and only that first word is spell-fixed. */
 export function quickIntent(raw: string): Intent | null {
   const t = cleanUtterance(raw);
   if (!t || t.startsWith('/') || raw.trim().startsWith('/')) return null;
-  { const w = t.length <= 300 ? quickWrite(t) : null; if (w) return w; }
+  { const w = t.length <= 300 ? quickWrite(canonLead(t)) : null; if (w) return w; }
   if (t.length > 90) return null;
+  const direct = readShortcut(t);
+  if (direct) return direct;
+  const norm = normalizeForMatch(t);
+  if (norm !== t) { const r = readShortcut(norm); if (r) return r; }
+  const fixed = fixTypos(norm);
+  return fixed !== norm ? readShortcut(fixed) : null;
+}
+
+function readShortcut(t: string): Intent | null {
   const s = t.toLowerCase();
   const demo = /\b(demo|paper)\b/.test(s);
   if (/(\bportfolio\b|\bpositions?\b|पोर्टफोलियो|पोज़ीशन|पोजीशन)/i.test(t) && !SET_WORDS.test(s)) return { kind: 'cmd', text: demo ? '/portfolio demo' : '/portfolio' };
@@ -66,8 +88,9 @@ export function quickIntent(raw: string): Intent | null {
   if (/\bwatch ?list\b|वॉचलिस्ट/i.test(t) && !SET_WORDS.test(s)) return { kind: 'cmd', text: '/watchlist' };
   if (/\b(hot )?picks\b/i.test(s)) return { kind: 'cmd', text: '/picks' };
   if (/\bglobal (cues?|market)\b|ग्लोबल/i.test(t)) return { kind: 'cmd', text: '/global' };
-  const q = s.match(/\b([a-z&-]{2,15})\s+(?:ka|ki)\s+(?:bhav|bhaav|price|quote)\b/) ?? s.match(/\b(?:quote|bhav|bhaav|price)\s+(?:of\s+|ka\s+)?([a-z&-]{2,15})\b/);
-  if (q && !/^(kya|ka|ki|aaj|abhi|mera|stock|shares?|batao|bata|dikhao|dikha|bolo|sunao|show|tell|me|is|the|hai|ho|do|de|kitna|kitni|for|of|now|today|live|current)$/.test(q[1])) return { kind: 'cmd', text: `/quote ${q[1].toUpperCase()}` };
+  const sq = aliasStocks(s);
+  const q = sq.match(/\b([a-z&-]{2,15})\s+(?:ka|ki)\s+(?:bhav|bhaav|price|quote)\b/) ?? sq.match(/\b(?:quote|bhav|bhaav|price)\s+(?:of\s+|ka\s+)?([a-z&-]{2,15})\b/);
+  if (q && !NOT_STOCK.test(q[1]) && !/^(kya|ka|ki|aaj|abhi|mera|stock|shares?|batao|bata|dikhao|dikha|bolo|sunao|show|tell|me|is|the|hai|ho|do|de|kitna|kitni|for|of|now|today|live|current)$/.test(q[1])) return { kind: 'cmd', text: `/quote ${q[1].toUpperCase()}` };
   if (/\b(mere |my )?reminders?\b.*\b(dikhao|batao|list|show|kya)\b|\b(dikhao|batao|show)\b.*\breminders?\b/i.test(s)) return { kind: 'cmd', text: '/reminders' };
   if (/\b(mera |aaj ka |my |today'?s )?(day )?plan\b.*(dikhao|batao|kya|show)|\b(dikhao|batao)\b.*\bplan\b/i.test(s)) return { kind: 'cmd', text: '/plan' };
   if (/\b(mere |my )?tasks?\b.*(dikhao|batao|list|show|kya)|\b(dikhao|batao|show)\b.*\btasks?\b/i.test(s)) return { kind: 'cmd', text: '/tasks' };
@@ -106,6 +129,6 @@ export function quickIntent(raw: string): Intent | null {
   // Open an app: "open whatsapp", "youtube kholo", "व्हाट्सएप खोलो"
   const app = t.match(/^(?:open|launch)\s+([\p{L}\p{M}0-9 .&+-]{2,30})$/iu)
     ?? t.match(/^([\p{L}\p{M}0-9 .&+-]{2,30}?)\s+(?:kholo|khol do|khol de|kholna|chalu karo|chalu kar do|open karo|open kar do|खोलो|खोल दो|चालू करो)$/iu);
-  if (app && !NOT_APP.test(app[1].trim())) return { kind: 'tool', name: 'phone_open_app', args: { name: app[1].trim() } };
+  if (app && !NOT_APP.test(app[1].trim()) && !NOT_APP.test(normalizeForMatch(app[1].trim()))) return { kind: 'tool', name: 'phone_open_app', args: { name: canonicalApp(app[1].trim()) } };
   return null;
 }

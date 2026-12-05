@@ -219,3 +219,31 @@ CREATE TABLE IF NOT EXISTS fit_state (id INTEGER PRIMARY KEY CHECK (id = 1), dat
 -- fit_ops: things KIRA logs (chat, Telegram, voice). The app applies them to its own state and acknowledges them (applied=1); until then KIRA adds them on top when it answers.
 CREATE TABLE IF NOT EXISTS fit_ops (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, day TEXT NOT NULL, val REAL NOT NULL DEFAULT 0, p REAL NOT NULL DEFAULT 0, txt TEXT NOT NULL DEFAULT '', ts INTEGER NOT NULL, applied INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS idx_fit_ops_pending ON fit_ops(applied, id);
+
+-- v4.3: "yeh jawab galat tha" feedback. Each row is one answer Boss marked wrong (or good); the newest 500 are kept.
+-- status: new -> eval (exported as an eval case) -> fixed | ignored. path: ai | approval | fast (shortcut answers are not stored).
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  verdict TEXT NOT NULL DEFAULT 'bad',
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  tools TEXT NOT NULL DEFAULT '[]',
+  provider TEXT NOT NULL DEFAULT '',
+  agent TEXT NOT NULL DEFAULT '',
+  persona TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'app',
+  status TEXT NOT NULL DEFAULT 'new'
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status, id);
+
+-- v4.3: running summary of older chat turns (one row per chat). Refreshed about every 10 new messages instead of on every request. upto = last message id already folded in.
+CREATE TABLE IF NOT EXISTS chat_summary (chat TEXT PRIMARY KEY, summary TEXT NOT NULL DEFAULT '', upto INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL);
+
+-- v4.5 document brain: pasted / uploaded text is split into chunks and searched with FTS (no vectors on purpose: doc chunks must never mix into fact memory or eat the free Vectorize budget).
+CREATE TABLE IF NOT EXISTS docs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, chars INTEGER NOT NULL DEFAULT 0, chunks INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS doc_chunks (id INTEGER PRIMARY KEY AUTOINCREMENT, doc_id INTEGER NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS doc_fts USING fts5(text, chunk_id UNINDEXED, tokenize='unicode61');

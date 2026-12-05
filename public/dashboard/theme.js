@@ -10,7 +10,7 @@
     root.setAttribute('data-fs', get('kira_fs', 'm'));
     root.setAttribute('data-motion', get('kira_motion', 'on'));
     const m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', dark ? '#0a0c11' : '#f4f5f9');
+    if (m) m.setAttribute('content', dark ? '#05060a' : '#f4f5f9');
   }
   window.kiraApplyTheme = apply;
   apply();

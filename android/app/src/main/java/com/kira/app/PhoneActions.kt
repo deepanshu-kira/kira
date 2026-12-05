@@ -7,7 +7,10 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.Manifest
+import android.os.Build
 import android.provider.Settings
+import android.telephony.SmsManager
 import android.view.KeyEvent
 import org.json.JSONArray
 import android.provider.AlarmClock
@@ -15,8 +18,9 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
- * Runs commands the Worker queued. Only official intents/APIs. dial / SMS / WhatsApp only OPEN the app with the text filled in:
- * Boss presses send himself. Android 10+ blocks apps from opening screens from the background, so when the app is not on screen
+ * Runs commands the Worker queued. Only official intents/APIs. sms_send / call / wa_send are queued by the Worker only after Boss pressed Approve in the chat:
+ * SMS goes out through SmsManager, a call through ACTION_CALL, WhatsApp through the accessibility service pressing Send.
+ * Without the matching permission each one falls back to the old draft (the app opens with the text filled in and Boss presses send himself). Android 10+ blocks apps from opening screens from the background, so when the app is not on screen
  * a notification is shown and the action runs when it is tapped.
  */
 object PhoneActions {
@@ -28,6 +32,9 @@ object PhoneActions {
                 "torch" -> torch(ctx, p.optBoolean("on"))
                 "media" -> mediaKey(ctx, p.optString("key"))
                 "wa_reply" -> WaStore.reply(ctx, p.optString("key"), p.optString("text"))
+                "sms_send" -> smsSend(ctx, p)
+                "call" -> callNow(ctx, p)
+                "wa_send" -> waSend(ctx, p)
                 "yt_upload" -> YtUpload.onQueued(ctx, p.optString("session"), p.optString("ref"), p.optString("title"))
                 else -> {
                     val intent = intentFor(ctx, action, p) ?: return Result(false, if (action == "open_app") "app nahi mili: ${p.optString("name")}" else "samajh nahi aaya: $action")
@@ -37,6 +44,69 @@ object PhoneActions {
         } catch (e: Exception) {
             Result(false, e.javaClass.simpleName)
         }
+    }
+
+    private fun granted(ctx: Context, perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+
+    /** A number Boss gave, or the number of the contact he named (looked up on the phone, the address book never leaves it). */
+    private fun target(ctx: Context, p: JSONObject): Pair<String, String>? {
+        val num = p.optString("number")
+        if (num.isNotEmpty()) return Pair(num, num)
+        val name = p.optString("name")
+        if (name.isEmpty() || !ContactLookup.granted(ctx)) return null
+        val hit = ContactLookup.find(ctx, name) ?: return null
+        return Pair(hit.number.replace(Regex("[\\s()-]"), ""), hit.name)
+    }
+
+    private fun needContacts(ctx: Context, p: JSONObject): Result? =
+        if (p.optString("number").isEmpty() && !ContactLookup.granted(ctx)) Result(false, "naam se bhejne ke liye Contacts ki permission chahiye: App > Settings > 'SMS aur Call seedha karne ki permission'")
+        else if (p.optString("number").isEmpty() && ContactLookup.find(ctx, p.optString("name")) == null) Result(false, "'${p.optString("name")}' naam ka contact nahi mila")
+        else null
+
+    @Suppress("DEPRECATION")
+    private fun smsManager(ctx: Context): SmsManager = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(SmsManager::class.java) else SmsManager.getDefault()
+
+    private fun smsSend(ctx: Context, p: JSONObject): Result {
+        needContacts(ctx, p)?.let { return it }
+        val (number, label) = target(ctx, p) ?: return Result(false, "number nahi mila")
+        val text = p.optString("text")
+        if (!granted(ctx, Manifest.permission.SEND_SMS)) { // no permission: the old draft (Boss presses send)
+            val r = launch(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).putExtra("sms_body", text), "sms")
+            return Result(r.ok, "SMS ki permission nahi hai, isliye message app mein bhara hua khola ($label): send aap dabao. Settings se permission de do.")
+        }
+        val sms = smsManager(ctx)
+        val parts = sms.divideMessage(text)
+        if (parts.size > 1) sms.sendMultipartTextMessage(number, null, parts, null, null) else sms.sendTextMessage(number, null, text, null, null)
+        return Result(true, "SMS bhej diya ($label)")
+    }
+
+    private fun callNow(ctx: Context, p: JSONObject): Result {
+        needContacts(ctx, p)?.let { return it }
+        val (number, label) = target(ctx, p) ?: return Result(false, "number nahi mila")
+        if (!granted(ctx, Manifest.permission.CALL_PHONE)) {
+            val r = launch(ctx, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")), "dial")
+            return Result(r.ok, "Call ki permission nahi hai, isliye dialer khola ($label): call aap dabao. Settings se permission de do.")
+        }
+        val r = launch(ctx, Intent(Intent.ACTION_CALL, Uri.parse("tel:$number")), "call")
+        return Result(r.ok, if (r.ok) "call laga raha hoon ($label)" else r.note)
+    }
+
+    /** WhatsApp wants digits with country code. A 10-digit Indian number from Contacts gets 91 in front. */
+    private fun waDigits(n: String): String {
+        val d = n.filter { it.isDigit() }.trimStart('0')
+        return if (d.length == 10) "91$d" else d
+    }
+
+    private fun waSend(ctx: Context, p: JSONObject): Result {
+        needContacts(ctx, p)?.let { return it }
+        val (number, label) = target(ctx, p) ?: return Result(false, "number nahi mila")
+        val text = p.optString("text")
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + waDigits(number) + "?text=" + URLEncoder.encode(text, "UTF-8")))
+        val armed = KiraAccess.enabled(ctx)
+        if (armed) KiraAccess.arm() // the accessibility service presses WhatsApp's Send button for the next 25 seconds, once
+        val r = launch(ctx, i, "wa_new")
+        if (!r.ok) { KiraAccess.disarm(); return r }
+        return Result(true, if (armed) "WhatsApp khola, message bheja ja raha hai ($label)" else "WhatsApp khola ($label): Accessibility ON nahi hai, send aap dabao. Settings > 'WhatsApp seedha bhejna' se ON kar lo.")
     }
 
     private fun intentFor(ctx: Context, action: String, p: JSONObject): Intent? = when (action) {

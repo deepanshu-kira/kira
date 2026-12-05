@@ -1,3 +1,7 @@
+# v5.0 (sabse upar)
+Poori detail `docs/V5.md` me. Bhejna (mail/SMS/call/WhatsApp), chat me approval card, Autopilot (default OFF), Settings app me, SETUP_KEY se pairing, persona Live voice, Android streaming: ho gaya.
+Sirf aap kar sakte ho: deploy, naya Android build, Settings me SMS/Call permission + Accessibility ON, "Google jodo" dobara, `scripts/android-check.sh` (yahan kotlinc nahi tha, to Kotlin compile-check nahi hua).
+
 # Jo bacha hai (seedhi list)
 
 ## Sirf aap kar sakte ho
@@ -67,3 +71,29 @@ Detail README ke "v3.3" mein. Sirf aap kar sakte ho: `npm install && npm test &&
 ## Jaan-bujhkar nahi badla
 - Locked phone par purane shortcuts (`/tasks`, `/plan`, `/reminders`, `/watchlist`, `/fit`, `/workout`, `/meals`) abhi bhi bina unlock chalte hain (sirf REAL portfolio/PnL/scalp rukte hain). Wake word ka kaam isi par tika hai, isliye maine unhe nahi chheda; chaho to `LOCK_PRIVATE` mein `tasks|plan` jod do.
 - Android offline brain (Kotlin) is round mein nahi badla: yahan kotlinc nahi tha, compile-check chala nahi sakta tha.
+
+
+## After v4.3 (eval + persona + feedback + summaries + quota meter)
+- Word-by-word streaming of the final answer text (progress streaming is done; needs partial-JSON parsing of `say`).
+- Richer daily briefing card on the dashboard.
+- PDF document brain (PDF -> chunks -> vectors -> ask).
+- Three-AI (Friday / Jarvis / Edith) selector in the Android app, sending the same `X-Kira-Persona` header.
+- Persona-specific server voice (TTS) - today only the browser voice changes per persona.
+- Smart-home for one brand.
+- Eval: LLM-as-judge for open answers, multi-turn cases, include `feedback` in backup/restore.
+
+
+# v3.11 (v4.9) - kya hua
+- Word-by-word jawab (dashboard Chat; Gemini stream, `delta`/`reset` events, final event hamesha poora jawab). Prompt mein `tool` pehle aata hai.
+- Home card par "Subah ka brief dekho" button (dabane par hi banta hai).
+- Documents: word-beginning search + meaning se re-rank (1 Workers AI call, kuch store nahi hota; vector index jaan-bujhkar nahi). `/docs`, `/docs find|ask|add|del`.
+- Feedback ab backup/restore mein. Eval: `--judge`, multi-turn cases (`evals/cases/multi_turn.json`), `/app/eval/judge`.
+- Android Settings > "AI chuno" (Friday/Jarvis/Edith, `X-Kira-Persona`). Android abhi compile-check nahi hua (kotlinc nahi tha).
+## Sirf aap kar sakte ho
+1. `npm install && npm test && npm run typecheck`, phir `npm run deploy` (naya table nahi). Dashboard ek baar refresh.
+2. Chat mein bolkar dekho: jawab akshar-akshar aata hai? Na aaye to bhi final jawab aana chahiye.
+3. Android Gradle build + Settings > AI chuno. Telegram `/docs`.
+4. `npm run eval -- --limit 10` baseline; phir `--judge` ke saath.
+## Abhi baaki
+- Smart-home: ghar ke device ka brand batao.
+- Android par word-by-word (app abhi /chat use karta hai), Persona-wise server voice, Telegram par streaming.

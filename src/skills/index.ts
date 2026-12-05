@@ -19,7 +19,9 @@ export function checkSkills(list: Tool[]): Tool[] {
   const seen = new Set<string>();
   for (const t of list) {
     if (!/^skill_[a-z0-9_]{1,40}$/.test(t.name)) throw new Error(`skill "${t.name}": name must look like skill_something`);
-    if (t.level !== 'L0' && t.level !== 'L1') throw new Error(`skill "${t.name}": only L0 (read) or L1 (draft) allowed`);
+    // v5.0: skills may also change things (L2 = approval card, L3 = small own-data change). Never money: an L2/L3 skill whose name is about payments, banks, UPI or trading is refused (read-only L0/L1 helpers such as a password generator are fine).
+    if (!['L0', 'L1', 'L2', 'L3'].includes(t.level)) throw new Error(`skill "${t.name}": level must be L0, L1, L2 or L3`);
+    if ((t.level === 'L2' || t.level === 'L3') && /(upi|pay|bank|otp|password|passwd|order|trade|transfer|stockky)/.test(t.name)) throw new Error(`skill "${t.name}": money / security names are not allowed`);
     if (seen.has(t.name)) throw new Error(`skill "${t.name}": duplicate name`);
     seen.add(t.name);
   }

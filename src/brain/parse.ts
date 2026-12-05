@@ -3,6 +3,7 @@ export interface ModelOut {
   spoken: string;
   tool: { name: string; args: Record<string, unknown> } | null;
   remember: string[];
+  plan?: string;
 }
 
 function tryParse(s: string): any | undefined {
@@ -24,9 +25,11 @@ export function parseModelJson(raw: string): ModelOut {
     const sp = /"spoken"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(s);
     let spoken = '';
     if (sp) { try { spoken = JSON.parse(`"${sp[1]}"`); } catch { spoken = sp[1]; } }
-    return { say: say.slice(0, 1500), spoken: spoken.slice(0, 1500), tool: null, remember: [] };
+    return { say: say.slice(0, 1500), spoken: spoken.slice(0, 1500), tool: null, remember: [], plan: '' };
   }
-  if (o === undefined || !o || typeof o !== 'object' || Array.isArray(o)) return { say: raw.trim().slice(0, 1500), spoken: '', tool: null, remember: [] };
+  if (o === undefined || !o || typeof o !== 'object' || Array.isArray(o)) {
+    return { say: raw.trim().slice(0, 1500), spoken: '', tool: null, remember: [], plan: '' };
+  }
   const tool = o.tool && typeof o.tool === 'object' && typeof o.tool.name === 'string'
     ? { name: o.tool.name as string, args: o.tool.args && typeof o.tool.args === 'object' ? (o.tool.args as Record<string, unknown>) : {} }
     : null;
@@ -35,5 +38,6 @@ export function parseModelJson(raw: string): ModelOut {
     spoken: typeof o.spoken === 'string' ? o.spoken.slice(0, 1500) : '',
     tool,
     remember: Array.isArray(o.remember) ? o.remember.filter((x: unknown): x is string => typeof x === 'string').slice(0, 3) : [],
+    plan: typeof o.plan === 'string' ? o.plan.slice(0, 300) : '',
   };
 }

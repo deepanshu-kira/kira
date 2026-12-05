@@ -41,7 +41,8 @@ test('quickIntent: voice phrases become commands/tools with no slash and no AI',
 test('quickIntent: open app and navigation', () => {
   assert.deepEqual(quickIntent('open whatsapp'), { kind: 'tool', name: 'phone_open_app', args: { name: 'whatsapp' } });
   assert.deepEqual(quickIntent('YouTube kholo'), { kind: 'tool', name: 'phone_open_app', args: { name: 'YouTube' } });
-  assert.deepEqual(quickIntent('व्हाट्सएप खोलो'), { kind: 'tool', name: 'phone_open_app', args: { name: 'व्हाट्सएप' } });
+  // v3.4: app names go to the phone in English, so the Devanagari name is converted
+  assert.deepEqual(quickIntent('व्हाट्सएप खोलो'), { kind: 'tool', name: 'phone_open_app', args: { name: 'WhatsApp' } });
   assert.deepEqual(quickIntent('camera khol do'), { kind: 'tool', name: 'phone_open_app', args: { name: 'camera' } });
   assert.deepEqual(quickIntent('navigate to Hazratganj'), { kind: 'tool', name: 'phone_maps', args: { query: 'Hazratganj', navigate: 'yes' } });
   assert.deepEqual(quickIntent('Charbagh ka rasta dikhao'), { kind: 'tool', name: 'phone_maps', args: { query: 'Charbagh', navigate: 'yes' } });

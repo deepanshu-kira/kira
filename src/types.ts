@@ -13,6 +13,8 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   TOKEN_ENC_KEY?: string;
+  /** Optional (v5.0): a long secret (12+ characters) you type in the app to pair a device without Telegram. Set with: npx wrangler secret put SETUP_KEY */
+  SETUP_KEY?: string;
   STOCKKY_BASE_URL?: string;
   KIRA_READ_KEY?: string;
   STOCK_WEBHOOK_SECRET?: string;
@@ -23,6 +25,8 @@ export interface Env {
   CF_CHAT_MODEL?: string; // optional: Workers AI chat model used as the 3rd AI
   CF_DAILY_CAP?: string;
   TTS_VOICE?: string;
+  TTS_VOICE_JARVIS?: string;
+  TTS_VOICE_EDITH?: string;
   // vars (wrangler.jsonc)
   MODEL_REASON: string;
   MODEL_FAST: string;

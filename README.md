@@ -487,3 +487,30 @@ Sab plain code hai, free-tier ka koi naya AI call nahi. Detail ke liye `test/sma
 
 Deploy: `npm install`, `npm test`, `npx wrangler deploy`. Naya table nahi, `db:remote` ki zaroorat nahi.
 Check NAHI hua: asli Cloudflare/Telegram/Gemini, aur Android (is round mein Kotlin ko chhua nahi; yahan kotlinc nahi tha).
+
+## v3.11 (v4.9): word-by-word, /docs, brief button, eval extras
+Deploy: `npm install && npm test && npm run typecheck && npm run deploy` (naya table nahi), dashboard refresh.
+Verify:
+1. Dashboard Chat mein kuch poochho: jawab akshar-akshar aana chahiye, phir formatted ho jaye. Tool wale sawaal (mausam) mein "dekh rahi hoon" status, phir jawab.
+2. Home > "Aaj ka plan" > "Subah ka brief dekho".
+3. Telegram: `/docs add Leave | 24 din chhutti, 10 din carry forward`, `/docs find carry`, `/docs ask carry forward kitni?`, `/docs del <id>`.
+4. `/backup` file mein `feedback` key; restore se galat-jawab list wapas.
+5. `npm run eval -- --limit 10`, phir `npm run eval -- --tags multi --judge`.
+6. Android: Settings > "AI chuno" (Gradle build ke baad).
+
+## v5.1: Premium dashboard + poora dashboard app ke andar
+
+**Kya badla**
+- Dashboard ka naya premium look: saaf typography (Inter + Poppins, tabular numbers), glass cards, smooth spring animations, naye dialog / bottom sheet / command palette (Ctrl+K), chat ka sahi layout (messages upar se neeche, likhne ka box hamesha neeche), light theme bhi polish.
+- Bugs theek: login screen login ke baad bhi dikhti thi, icons bahut bade dikhte the, phone par sab content 240px mein dab jaata tha, "Aaj ka plan" ke checkbox poori line ghere the.
+- Login screen: ab app ka "Naya device jodo" code ya server ka SETUP_KEY dono chalte hain (pehle sirf 8 akshar type hote the).
+- Android app: naya **Dashboard** button (sabse pehla chip, aur Settings > "Poora Dashboard kholo"). Isme web dashboard ka har tab aur har control app ke andar khulta hai, phone ke apne login se (dobara jodna nahi padta). Downloads (backup, CSV) app ka "Save" dialog kholte hain. Buttons dabane par halka animation.
+- Motion band karna ho to dashboard Settings mein Motion OFF, ya phone ki "Remove animations" setting: dono maane jaate hain.
+
+**Verify (aap chalao)**
+1. `npm install` phir `npm test`: sab pass hone chahiye (yahan bina `hono` ke 183/188 chale; baaki 5 sirf hono package ki wajah se ruke).
+2. `npm run typecheck`
+3. `npx wrangler deploy` (ye aap khud chalao), phir browser mein `/dashboard/` kholo: login, Home, Chat, Life, Ctrl+K, light/dark theme dekho.
+4. Android Studio mein `android/` build karo (versionCode 9, 5.1.0). App kholo, upar **▦ Dashboard** dabao: dashboard bina login ke khulna chahiye. Backup download dabao: Save dialog aana chahiye.
+
+**Jo yahan nahi chala**: Android build (Gradle/kotlinc yahan nahi tha), asli Cloudflare server. Dashboard ke screenshots sample data par browser mein liye gaye.

@@ -147,7 +147,7 @@ object YtUpload {
                 lastError = "Network toot gaya"
             } finally { c.disconnect() }
         }
-        return Outcome(false, "$lastError. Dobara try karne ke liye Telegram par upload dubara bhejo.")
+        return Outcome(false, "$lastError. Dobara try karne ke liye KIRA se upload dubara bolo.")
     }
 }
 

@@ -1,6 +1,6 @@
 import type { Env } from '../types.ts';
 import { audit, getSetting, setSetting } from '../db.ts';
-import { randomId } from '../security/auth.ts';
+import { randomId, safeEqual } from '../security/auth.ts';
 
 export async function sha256Hex(s: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
@@ -8,7 +8,7 @@ export async function sha256Hex(s: string): Promise<string> {
 }
 const randomHex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-/** Telegram /pair: an 8-character code, valid 10 minutes, usable once. Only its hash is stored. */
+/** An 8-character pairing code (made in the app's Settings, or by Telegram /pair), valid 10 minutes, usable once. Only its hash is stored. */
 export async function createPairCode(env: Env): Promise<string> {
   const code = randomId(8).toUpperCase();
   await env.DB.prepare('DELETE FROM pair_codes WHERE expires_at < ?').bind(Date.now()).run();
@@ -21,8 +21,10 @@ const MAX_FAILS = 5, LOCK_MS = 10 * 60_000;
 /** Returns a new device token (shown once, only its hash is kept) or null. 5 wrong codes lock pairing for 10 minutes. */
 export async function redeemPairCode(env: Env, code: string, name: string): Promise<string | null> {
   if (Number((await getSetting(env, 'pair_lock')) ?? 0) > Date.now()) return null;
-  const claim = await env.DB.prepare('DELETE FROM pair_codes WHERE code_hash=? AND expires_at>?')
-    .bind(await sha256Hex(code.trim().toUpperCase()), Date.now()).run();
+  // v5.0: an owner-set SETUP_KEY (12+ characters, a Worker secret) also pairs a device, so the first phone does not need Telegram. Same 5-wrong-tries lock.
+  const viaKey = !!env.SETUP_KEY && env.SETUP_KEY.length >= 12 && await safeEqual(code.trim(), env.SETUP_KEY);
+  const claim = viaKey ? { meta: { changes: 1 } }
+    : await env.DB.prepare('DELETE FROM pair_codes WHERE code_hash=? AND expires_at>?').bind(await sha256Hex(code.trim().toUpperCase()), Date.now()).run();
   if ((claim.meta.changes ?? 0) !== 1) {
     const fails = Number((await getSetting(env, 'pair_fails')) ?? 0) + 1;
     if (fails >= MAX_FAILS) { await setSetting(env, 'pair_lock', String(Date.now() + LOCK_MS)); await setSetting(env, 'pair_fails', '0'); await audit(env, 'pair', 'L0', 'locked'); }

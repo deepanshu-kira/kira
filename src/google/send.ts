@@ -31,3 +31,21 @@ export function buildReplyRaw(o: { to: string; subject: string; body: string; in
   ];
   return lines.join('\r\n');
 }
+
+/** Strict single address (no display name, no list). Used for a NEW mail, where Boss (not the original sender) names the recipient. */
+export function cleanAddress(raw: string): string | null {
+  const a = String(raw ?? '').trim().replace(/^mailto:/i, '');
+  return /^[^\s@<>",;()\\]{1,64}@[^\s@<>",;()\\]{1,190}\.[A-Za-z]{2,24}$/.test(a) ? a : null;
+}
+
+/** A brand-new plain-text mail (not a reply). Header values lose line breaks, so nothing can inject extra headers. */
+export function buildMailRaw(o: { to: string; subject: string; body: string; cc?: string }): string {
+  const lines = [
+    `To: ${clean(o.to)}`,
+    ...(o.cc ? [`Cc: ${clean(o.cc)}`] : []),
+    `Subject: ${encHeader(clean(o.subject) || '(no subject)')}`,
+    'MIME-Version: 1.0', 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '',
+    ...(utf8b64(o.body).match(/.{1,76}/g) ?? ['']),
+  ];
+  return lines.join('\r\n');
+}

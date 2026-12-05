@@ -45,12 +45,12 @@ app.get('/oauth/google/callback', async (c) => {
   const page = (msg: string, status = 200) => c.html(`<meta name="viewport" content="width=device-width"><body style="font-family:system-ui;background:#05030a;color:#c9b8ff;display:grid;place-items:center;min-height:100vh"><h2>${msg}</h2>`, status as 200);
   if (!code || !state) return page('Galat request.', 400);
   try {
-    if (!(await finishConnect(c.env, code, state))) return page('Link expire ho gaya ya galat hai. Telegram par /connect_google dobara bhejo.', 400);
-    c.executionCtx.waitUntil(notifyOwner(c.env, 'Google connect ho gaya, Boss. Ab mail, calendar aur YouTube padh sakti hoon (sirf padhna).'));
-    return page('KIRA connected. Telegram par wapas jao.');
+    if (!(await finishConnect(c.env, code, state))) return page('Link expire ho gaya ya galat hai. KIRA app > Settings > Google jodo dobara dabao.', 400);
+    c.executionCtx.waitUntil(notifyOwner(c.env, 'Google connect ho gaya, Boss. Ab mail, calendar aur YouTube padh sakti hoon (likhne ki permission di ho to bhej bhi sakti hoon).'));
+    return page('KIRA connected. Ab KIRA app par wapas jao.');
   } catch (e) {
     console.error('oauth failed', String(e).slice(0, 200));
-    return page('Connect nahi ho paya. Telegram par /connect_google dobara try karo.', 500);
+    return page('Connect nahi ho paya. KIRA app > Settings > Google jodo dobara try karo.', 500);
   }
 });
 

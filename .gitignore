@@ -12,3 +12,6 @@ android/app/google-services.json
 *.jks
 *.keystore
 android/app/src/main/assets/*.ppn
+
+# eval run reports (local)
+evals/results/*.json

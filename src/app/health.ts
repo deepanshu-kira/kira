@@ -15,7 +15,7 @@ export async function healthReport(env: Env, now = Date.now()): Promise<{ lines:
 
   const g = await isConnected(env);
   lines.push(`Google: ${g ? ((await writeEnabled(env)) ? 'connected (padhna + likhna)' : 'connected (sirf padhna)') : 'NAHI jura'}`);
-  if (!g) problems.push('Google connect nahi hai. Telegram: /connect_google');
+  if (!g) problems.push('Google connect nahi hai. KIRA app > Settings > Google jodo');
 
   const [gem, groq, live, yt] = await Promise.all(['gemini', 'groq', 'live_tokens', 'yt_units'].map((p) => getUsage(env, p)));
   const gcap = Number(env.AI_DAILY_CAP) || 800, qcap = Number(env.GROQ_DAILY_CAP) || 1000;
@@ -36,7 +36,7 @@ export async function healthReport(env: Env, now = Date.now()): Promise<{ lines:
 
   const lastBackup = (await one<{ t: number | null }>("SELECT MAX(ts) t FROM audit WHERE tool='backup' AND status='ok'"))?.t ?? 0;
   lines.push(`Aakhri backup: ${lastBackup ? `${Math.floor((now - lastBackup) / 86_400_000)} din pehle` : 'abhi tak nahi'}`);
-  if (nf >= 20 && now - lastBackup > 9 * 86_400_000) problems.push('Backup 9 din se purana hai ya hua hi nahi. Telegram: /backup');
+  if (nf >= 20 && now - lastBackup > 9 * 86_400_000) problems.push('Backup 9 din se purana hai ya hua hi nahi. App Settings se Backup lo');
 
   const dev = (await one<{ n: number }>('SELECT COUNT(*) n FROM devices WHERE revoked=0'))?.n ?? 0;
   const push = (await one<{ n: number }>('SELECT COUNT(*) n FROM device_push p JOIN devices d ON d.token_hash=p.token_hash WHERE d.revoked=0'))?.n ?? 0;

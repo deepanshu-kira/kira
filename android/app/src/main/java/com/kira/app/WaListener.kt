@@ -152,8 +152,8 @@ class WaListener : NotificationListenerService() {
             if (j != null && j.optBoolean("ignore")) {
                 if (j.optString("reason") == "not_allowed") {
                     val name = j.optString("name").ifEmpty { title }
-                    WaStore.note("'$name' allowed list mein nahi hai. Telegram par bhejo: /wa allow $name")
-                    if (WaStore.firstHint(name)) Notifs.show(this, "KIRA: WhatsApp", "'$name' ka message aaya par allowed nahi. Telegram par bhejo: /wa allow $name", Intent(this, MainActivity::class.java), sensitive = true)
+                    WaStore.note("'$name' allowed list mein nahi hai. KIRA Settings > WhatsApp: allowed contact jodo mein '$name' likho")
+                    if (WaStore.firstHint(name)) Notifs.show(this, "KIRA: WhatsApp", "'$name' ka message aaya par allowed nahi. KIRA Settings > WhatsApp: allowed contact jodo mein '$name' likho", Intent(this, MainActivity::class.java), sensitive = true)
                 } else WaStore.note("Khali message chhod diya")
                 return@bg
             }

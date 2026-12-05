@@ -1,6 +1,6 @@
 {
   "name": "kira",
-  "version": "3.3.0",
+  "version": "5.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,8 @@
     "db:remote": "wrangler d1 execute kira-db --remote --file=./schema.sql",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "eval": "node scripts/eval.mjs"
   },
   "dependencies": {
     "hono": "^4.6.0"

@@ -1,1 +1,4 @@
-<resources><string name="app_name">KIRA</string></resources>
+<resources>
+    <string name="app_name">KIRA</string>
+    <string name="access_desc">KIRA WhatsApp ka Send button sirf tab dabati hai jab aapne chat mein approve kiya ho. Aur kuch nahi padhti.</string>
+</resources>

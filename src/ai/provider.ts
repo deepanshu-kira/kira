@@ -9,6 +9,12 @@ export interface GenOpts {
   tier: 'fast' | 'reason';
   json?: boolean;
   maxTokens?: number;
+  /** opt-in: reuse an identical short single-turn reply for 90s (saves free-tier tokens). Off by default. */
+  cache?: boolean;
+  /** v4.9: called with ALL the text received so far while Gemini is still writing (word-by-word answers). Only Gemini streams; others just return at the end. */
+  onText?: (soFar: string) => void;
+  /** called when text already passed to onText must be forgotten (the stream broke and the call starts again, maybe on another AI) */
+  onReset?: () => void;
 }
 export class AIUnavailable extends Error {}
 class HttpError extends Error {
@@ -18,8 +24,37 @@ class HttpError extends Error {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Reads a Gemini server-sent-event stream (alt=sse) and returns the whole text; every chunk is also passed to onText as it arrives. */
+async function readGeminiStream(res: Response, o: GenOpts): Promise<string> {
+  if (!res.body) throw new HttpError(502, 'gemini stream has no body');
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', text = '', emitted = false;
+  try {
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      let at: number;
+      while ((at = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, at); buf = buf.slice(at + 2);
+        const line = block.split('\n').find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        let j: any; try { j = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        const piece = (j?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');
+        if (piece) { text += piece; emitted = true; try { o.onText?.(text); } catch { /* a display problem never breaks the answer */ } }
+      }
+    }
+  } catch (e) {
+    if (emitted) o.onReset?.();
+    throw e instanceof HttpError ? e : new HttpError(502, 'gemini stream broke: ' + String(e).slice(0, 80));
+  }
+  if (!text) throw new HttpError(502, 'empty gemini reply');
+  return text;
+}
+
 async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[]): Promise<string> {
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const stream = !!o.onText;
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! },
     signal: AbortSignal.timeout(25000),
@@ -34,6 +69,7 @@ async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[])
     }),
   });
   if (!res.ok) throw new HttpError(res.status, (await res.text()).slice(0, 200));
+  if (stream) return readGeminiStream(res, o);
   const data = (await res.json()) as any;
   const text = (data?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');
   if (!text) throw new HttpError(502, 'empty gemini reply');
@@ -157,7 +193,34 @@ async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg
  * Failover chain. The whole prompt (system + history + tool results) is handed to the next AI whenever the current one
  * is over its daily cap, rate-limited, down, or in cooldown. Default order: Gemini -> Groq -> Cloudflare Workers AI.
  */
+/** Tiny per-isolate cache for identical short, single-turn prompts, only when the caller passes cache: true. The key covers the FULL system prompt and every message, so a hit is always the same question in the same context. */
+const replyCache = new Map<string, { text: string; provider: string; at: number }>();
+const CACHE_TTL_MS = 90_000, CACHE_MAX = 40;
+function cacheKey(o: GenOpts): string {
+  if (!o.cache) return '';
+  const total = o.messages.reduce((n, m) => n + m.content.length, 0);
+  if (o.messages.length > 1 || total > 180) return '';
+  let h = 5381;
+  const str = `${o.tier}|${o.json ? 1 : 0}|${o.maxTokens ?? ''}|${o.system}|${o.messages[0]?.content ?? ''}`;
+  for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return `${h}:${str.length}`;
+}
+
 export async function generate(env: Env, o: GenOpts): Promise<{ text: string; provider: string }> {
+  const ck = cacheKey(o);
+  if (ck) {
+    const hit = replyCache.get(ck);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return { text: hit.text, provider: `${hit.provider}+cache` };
+  }
+  const r = await generateUncached(env, o);
+  if (ck && r.text) {
+    replyCache.set(ck, { ...r, at: Date.now() });
+    if (replyCache.size > CACHE_MAX) { const first = replyCache.keys().next().value; if (first) replyCache.delete(first); }
+  }
+  return r;
+}
+
+async function generateUncached(env: Env, o: GenOpts): Promise<{ text: string; provider: string }> {
   const turns = mergeTurns(o.messages.map((m) => ({ role: m.role, content: redact(m.content) })));
   const system = redact(o.system);
   const opts = { ...o, system };
@@ -186,6 +249,16 @@ export async function generate(env: Env, o: GenOpts): Promise<{ text: string; pr
   }
   console.error('AI unavailable', errors.join(' | '));
   throw new AIUnavailable(errors.join(' | ') || 'no provider configured or daily cap reached');
+}
+
+/** Share (0..1) of today's free quota already used on the AI that would answer next (first enabled, configured one). 1 when none can answer. Drives the auto-downshift in the agent. */
+export async function quotaPressure(env: Env): Promise<number> {
+  const off = await getOff(env);
+  for (const n of await getOrder(env)) {
+    if (off.has(n) || !hasKey(env, n)) continue;
+    return Math.min(1, (await getUsage(env, n)) / Math.max(1, capOf(env, n)));
+  }
+  return 1;
 }
 
 export interface AIInfo {

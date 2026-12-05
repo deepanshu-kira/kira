@@ -144,3 +144,32 @@ export async function lifeSnapshot(env: Env, now = Date.now()) {
   return { today: td, tasks: tasks.results, habits, spend: { ...spend, budget: Number(budget) || 0, byCategory: cat.results.map((r) => ({ category: r.c, amount: r.s })), last14 }, birthdays: bdays, goals: goals.results, cardsDue: cards, ledger, lists, insights, dated, datedItems: datedList, months: trend, monthsNote: trendLine(trend), pomo, notes: notes.map((n) => ({ id: n.id, kind: n.kind, text: n.text, tags: n.tags.trim(), pinned: !!n.pinned })),
     recentExpenses: recentSpend.results, diary: diary.results.map((j) => ({ id: j.id, day: j.day, mood: j.mood, text: j.text.slice(0, 160) })), ledgerItems: ledgerRows.results, people: folks.results };
 }
+
+/** Structured "Aaj" card for the dashboard Home tab (v4.8): the same facts as dayPlan, as data, so the page can draw them. Read-only, no AI call. */
+export async function todayBrief(env: Env, now = Date.now(), withCalendar = true) {
+  const td = istParts(now).day;
+  const r = istDayRange(0, 1, new Date(now));
+  const [rem, tasks, habits, bdays, cards, spend, budget] = await Promise.all([
+    env.DB.prepare('SELECT id,text,due_at FROM reminders WHERE done=0 AND due_at>=? AND due_at<? ORDER BY due_at LIMIT 8').bind(r.from, r.to).all<{ id: number; text: string; due_at: number }>(),
+    env.DB.prepare('SELECT id,title,due_day,prio,tag FROM tasks WHERE done=0 AND (due_day<=? OR due_day IS NULL) ORDER BY (due_day IS NULL), due_day, prio, id LIMIT 8').bind(td).all<TaskRow>(),
+    habitRows(env, now), upcomingBirthdays(env, now, 3), cardsDue(env, now), spendNow(env, td), getSetting(env, 'pref_monthly_budget'),
+  ]);
+  let calendar: { status: 'ok' | 'off' | 'error' | 'skipped'; events: string[] } = { status: 'skipped', events: [] };
+  if (withCalendar) {
+    try { calendar = { status: 'ok', events: (await eventLines(env, r.from, r.to)).slice(0, 8).map((x) => clean(x, 120)) }; }
+    catch (e) { calendar = { status: e instanceof GoogleNotConnected ? 'off' : 'error', events: [] }; }
+  }
+  const nowMs = now;
+  const next = rem.results.find((x) => x.due_at >= nowMs);
+  return {
+    day: td, label: fmtDay(td), calendar,
+    reminders: rem.results.map((x) => ({ id: x.id, text: clean(x.text, 80), time: formatISTShort(x.due_at), past: x.due_at < nowMs })),
+    next: next ? { text: clean(next.text, 80), time: formatISTShort(next.due_at) } : null,
+    tasks: tasks.results.map((t) => ({ id: t.id, title: clean(t.title, 100), due: t.due_day, overdue: !!t.due_day && t.due_day < td, urgent: t.prio === 1 })),
+    habitsPending: habits.filter((h) => !h.doneToday).map((h) => clean(h.name, 40)).slice(0, 8),
+    habitsTotal: habits.length,
+    birthdays: bdays.map((b) => ({ name: clean(b.name, 40), days: b.days, turns: b.turns })),
+    cardsDue: cards,
+    spend: { today: spend.today, month: spend.month, budget: Number(budget) || 0 },
+  };
+}

@@ -21,4 +21,30 @@ export const focusTool: Tool = {
   },
 };
 
-export const planningTools: Tool[] = [decisionTool, focusTool];
+/** v4: structured multi-step plan helper (no AI call) — forces clearer plans for complex asks. */
+export const stepPlanTool: Tool = {
+  name: 'skill_step_plan', level: 'L0',
+  description: 'Break a goal into a clear ordered checklist. goal: what Boss wants. steps optional count (3-8). Returns a numbered plan Boss can follow or approve.',
+  schema: { goal: { type: 'string', required: true, maxLen: 400 }, steps: { type: 'number' } },
+  run: async (_e, a) => {
+    const goal = String(a.goal || '').trim();
+    if (!goal) return 'Goal khali hai.';
+    const n = Math.max(3, Math.min(8, Number(a.steps) || 5));
+    // Deterministic lightweight template — agent still fills details via tools when needed
+    const lines = [
+      `Goal: ${goal}`,
+      `Plan (${n} steps):`,
+      `1. Clarify success criteria and constraints.`,
+      `2. Gather the key facts / data needed.`,
+      `3. Compare options or draft the approach.`,
+      `4. Execute the highest-leverage action first.`,
+      `5. Review result and adjust.`,
+    ].slice(0, n + 2);
+    while (lines.length < n + 2) {
+      lines.push(`${lines.length - 1}. Next concrete action toward the goal.`);
+    }
+    return lines.join('\n');
+  },
+};
+
+export const planningTools: Tool[] = [decisionTool, focusTool, stepPlanTool];

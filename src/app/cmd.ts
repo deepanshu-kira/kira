@@ -16,7 +16,10 @@ import { startConnect, disconnect, isConnected, writeEnabled } from '../google/c
 import { formatIST } from '../lib/time.ts';
 import { aiStatus } from '../ai/provider.ts';
 import { flagCommand } from './openvoice.ts';
+import { autopilotCommand } from './autopilot.ts';
 import { locationLine } from '../lib/location.ts';
+import { feedbackSummary, galatCommand } from './feedback.ts';
+import { docsCommand } from '../memory/doccmd.ts';
 
 export interface CmdResult { text: string; pending?: PendingInfo[] }
 
@@ -25,9 +28,10 @@ STOCKKY: /stockky /portfolio /portfolio demo /today /scalp /watchlist /picks /al
 FRIDAY: /friday /brief morning|open|close|night|weekly /brief_real on|off /rule fall 3 /rules /rule_del 3 /quiet 23:00 07:00 /holiday /reminders /reminder_del 3
 LIFE: /life (poori list) /plan /task /tasks /habit /spend /udhaar /journal /note ...
 FITNESS: /fit (aaj ka plan) /fit week /fit progress /workout /meals /water 2 /weight 73.5 96 /ate 300 paneer p20 /fdone wa /ftask ... /fitnudge 19:30 (poora app: /fitness/)
-VOICE: /access /voice_open on|off /portfolio_ai on|off /location
-SYSTEM: /status /health /ai /facts /forget 3 /audit /automations /devices /revoke <id> /wa list /backup /connect_google /disconnect_google
-Telegram sirf backup hai: dashboard na khule to wahi commands wahan bhi chalte hain.`;
+VOICE: /access /voice_open on|off /portfolio_ai on|off /autopilot on|off /location
+DOCUMENTS: /docs (list) /docs find <shabd> /docs ask <sawaal> /docs add <naam> | <text> /docs del <id>
+SYSTEM: /galat [kya galat tha] (aakhri jawab galat) /feedback /status /health /ai /facts /forget 3 /audit /automations /devices /revoke <id> /wa list /backup /connect_google /disconnect_google
+Sab kuch app mein hota hai (Settings mein Google, WhatsApp, Autopilot, naya device). Telegram ab sirf optional backup channel hai.`;
 
 /** Returns a reply, or null if `text` is not a command (then it goes to the AI chat). */
 export async function dashCommand(env: Env, raw: string): Promise<CmdResult | null> {
@@ -37,8 +41,12 @@ export async function dashCommand(env: Env, raw: string): Promise<CmdResult | nu
   const cmd = first.toLowerCase().replace(/@\w+$/, '');
 
   if (cmd === '/help' || cmd === '/start') return { text: DASH_HELP };
+  if (cmd === '/galat') return { text: await galatCommand(env, rest.join(' '), 'cmd') };
+  if (cmd === '/feedback') return { text: await feedbackSummary(env) };
+  if (cmd === '/docs' || cmd === '/doc') return { text: (await docsCommand(env, text)) ?? DASH_HELP };
   if (cmd === '/location') return { text: (await locationLine(env, true)) ?? 'Location abhi nahi mili. Phone app kholo ya dashboard mein location button dabao.' };
   { const f = await flagCommand(env, text); if (f !== null) return { text: f }; }
+  { const f = await autopilotCommand(env, text); if (f !== null) return { text: f }; }
 
   if (cmd === '/status') {
     const c = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM facts) AS facts, (SELECT COUNT(*) FROM reminders WHERE done=0) AS rem').first<{ facts: number; rem: number }>();
@@ -83,7 +91,7 @@ export async function dashCommand(env: Env, raw: string): Promise<CmdResult | nu
   }
   if (cmd === '/backup') {
     await sendBackup(env, 'manual');
-    return { text: 'Backup Telegram par bhej diya (backup channel). Seedha download ke liye Backup tab dekho.' };
+    return { text: 'Backup bhej diya (agar Telegram backup channel juda hai). Seedha download ke liye Settings / Backup dekho.' };
   }
   if (cmd === '/connect_google') {
     try {
@@ -93,7 +101,7 @@ export async function dashCommand(env: Env, raw: string): Promise<CmdResult | nu
     } catch (e) { return { text: `Setup adhura hai: ${String(e).slice(0, 150)}` }; }
   }
   if (cmd === '/disconnect_google') { await disconnect(env); return { text: 'Google disconnect kar diya, tokens mita diye.' }; }
-  if (cmd === '/pair') return { text: 'Ye browser pehle se juda hai. Naya device jodne ke liye Telegram par /pair bhejo (ya Devices tab mein "Naya code" dabao).' };
+  if (cmd === '/pair') return { text: 'Ye device pehle se juda hai. Naya device jodne ke liye app Settings mein "Naya device jodo" dabao, wahan code dikhega.' };
 
   for (const fn of [fridayCommand, lifeCommand, fitCommand, stockCommand]) {
     const r = await fn(env, text);

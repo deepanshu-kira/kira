@@ -2,7 +2,7 @@ package com.kira.app
 
 import android.content.Context
 
-/** Small settings store. The device token is revocable from Telegram (/revoke), so plain private prefs are acceptable here. */
+/** Small settings store. The device token is revocable from the app (Settings > Devices) or Telegram (/revoke), so plain private prefs are acceptable here. */
 class Store(ctx: Context) {
     private val p = ctx.applicationContext.getSharedPreferences("kira", Context.MODE_PRIVATE)
     var server: String
@@ -21,6 +21,10 @@ class Store(ctx: Context) {
     var wakeSens: Float
         get() = p.getFloat("wakeSens", 1.0f)
         set(v) { p.edit().putFloat("wakeSens", v).apply() }
+    /** Which AI the server should answer as: "" (default), "friday", "jarvis" or "edith". Sent as X-Kira-Persona; the server ignores anything else. */
+    var persona: String
+        get() = (p.getString("persona", "") ?: "").takeIf { it in PERSONAS } ?: ""
+        set(v) { p.edit().putString("persona", if (v in PERSONAS) v else "").apply() }
     var sleep: Boolean
         get() = p.getBoolean("sleep", false)
         set(v) { p.edit().putBoolean("sleep", v).apply() }
@@ -32,6 +36,7 @@ class Store(ctx: Context) {
 
     companion object {
         // Your own Worker URL. Change it on the pairing screen if it differs.
+        val PERSONAS = listOf("", "friday", "jarvis", "edith")
         const val DEFAULT_SERVER = "https://kira.deepanshu-kira.workers.dev"
     }
 }

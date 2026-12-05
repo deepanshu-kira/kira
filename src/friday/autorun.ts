@@ -12,7 +12,7 @@ export async function runDueAutomation(env: Env, p: { day: string; dow: number; 
   const a = await claimDueAutomation(env, p);
   if (!a) return false;
   try {
-    const r = await handleText(env, 'auto', `Automation (apne-aap chal rahi hai, sirf padhne wale tools): ${a.task}`, { readOnly: true });
+    const r = await handleText(env, 'auto', `Automation (apne-aap chal rahi hai: padh sakti ho, draft bana sakti ho; bhejne wala kaam sirf approval card banega): ${a.task}`, { unattended: true });
     await audit(env, 'automation_run', 'L0', 'ok', `id=${a.id}`);
     await proactive(env, 'automation', `🤖 Automation: ${a.task}\n\n${r.text}`, 'normal');
   } catch (e) {

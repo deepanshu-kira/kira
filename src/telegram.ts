@@ -14,6 +14,8 @@ import { waAllow, waList } from './app/wa.ts';
 import { sendBackup } from './app/backup.ts';
 import { healthReport } from './app/health.ts';
 import { flagCommand } from './app/openvoice.ts';
+import { feedbackSummary, galatCommand } from './app/feedback.ts';
+import { docsCommand } from './memory/doccmd.ts';
 import { saveLocation, locationLine } from './lib/location.ts';
 import { describeAuto, listAutomations } from './friday/automations.ts';
 import { transcribe, toBase64, MAX_VOICE_BYTES, MAX_VOICE_SEC } from './ai/transcribe.ts';
@@ -67,6 +69,9 @@ const HELP = `Main KIRA hoon. Phase 9 tak ka backend chalu hai (phone app alag).
 Seedha likho ya VOICE MESSAGE bhejo (koi / command type karne ki zaroorat nahi): "mera portfolio dikhao", "task jodo doodh lana", "200 chai kharcha", "approve kar do", reminder ("kal 4 baje yaad dilana"). Bill ki photo bhejo to main padh leti hoon ("bill save karo" bolne par save).
 /status - system haal
 /facts - jo yaad hai
+/galat [kya galat tha] - aakhri jawab galat tha (eval suite mein jayega)
+/feedback - galat jawabon ki list
+/docs - saved documents (/docs find <shabd>, /docs ask <sawaal>, /docs add <naam> | <text>, /docs del <id>)
 /forget <id> - yaad mitao (approval ke baad)
 /pending - approvals
 /audit - aakhri tool calls
@@ -200,6 +205,9 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
     await sendMessage(env, chatId, `KIRA online\nGemini calls aaj: ${await getUsage(env, 'gemini')}/${env.AI_DAILY_CAP}\nGroq calls aaj: ${await getUsage(env, 'groq')}/${env.GROQ_DAILY_CAP}\nYaadein: ${c?.facts}\nPending reminders: ${c?.rem}\nGoogle: ${(await isConnected(env)) ? ((await writeEnabled(env)) ? 'connected (likhne ki permission ke saath)' : 'connected (sirf padhna)') : 'not connected'}\nPhone devices: ${(await listDevices(env)).filter((d) => !d.revoked).length}\nTime: ${formatIST(new Date())}`);
     return;
   }
+  if (text === '/galat' || text.startsWith('/galat ')) { await sendMessage(env, chatId, await galatCommand(env, text.slice(6).trim(), 'telegram')); return; }
+  { const d = await docsCommand(env, text); if (d !== null) { await sendMessage(env, chatId, d); return; } }
+  if (text === '/feedback') { await sendMessage(env, chatId, await feedbackSummary(env)); return; }
   if (text === '/facts') {
     const f = await listFacts(env, 20);
     await sendMessage(env, chatId, f.length ? f.map((x) => `#${x.id} [${x.category}] ${x.text}`).join('\n') : 'Abhi kuch yaad nahi.'); return;

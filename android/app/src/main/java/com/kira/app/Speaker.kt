@@ -52,6 +52,7 @@ class Speaker private constructor(private val ctx: Context) {
 
     private fun pick(hindi: Boolean): Voice? {
         val list = voicesFor(if (hindi) "hi" else "en").let { l -> if (hindi) l else l.filter { it.locale.country == "IN" }.ifEmpty { l } }
+        if (store.persona == "jarvis") return list.firstOrNull { !isFemale(it) } ?: list.firstOrNull() // Jarvis is a man: masculine voice on the phone fallback too
         return list.firstOrNull { it.name == store.voice } ?: list.firstOrNull { isFemale(it) } ?: list.firstOrNull()
     }
 
@@ -69,6 +70,7 @@ class Speaker private constructor(private val ctx: Context) {
         val hindi = hasHindi(text)
         tts?.language = if (hindi) Locale("hi", "IN") else Locale("en", "IN")
         pick(hindi)?.let { tts?.voice = it }
+        tts?.setPitch(if (store.persona == "jarvis") 0.8f else 1.12f)
         tts?.speak(text.take(1500), TextToSpeech.QUEUE_FLUSH, null, "kira")
     }
 

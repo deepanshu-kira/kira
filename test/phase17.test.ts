@@ -287,7 +287,7 @@ test('quota: at 80% of the free AI quota hard questions use the fast tier and sk
 // ---------- streaming chat ----------
 test('/app/chat/stream: status events while a tool runs, then one final event with the same payload as /chat', async () => {
   let n = 0;
-  const s = await setup(() => (++n === 1 ? toolCall('get_time') : say('Abhi 11 baje hain, Boss.')));
+  const s = await setup(() => (++n === 1 ? toolCall('skill_capabilities') : say('Abhi 11 baje hain, Boss.')));
   try {
     const tok = await token(s.env);
     const res = await appRoutes.request('/chat/stream', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json', 'x-kira-persona': 'edith' }, body: JSON.stringify({ text: 'ek kaam batao jo abhi karna chahiye' }) }, s.env);
@@ -295,9 +295,9 @@ test('/app/chat/stream: status events while a tool runs, then one final event wi
     const body = await res.text();
     const evs = body.trim().split('\n\n').map((b) => ({ ev: /^event: (\w+)/.exec(b)![1], d: JSON.parse(/^data: (.*)$/m.exec(b)![1]) }));
     assert.equal(evs[0].ev, 'status');
-    assert.ok(evs.some((e) => e.ev === 'status' && e.d.type === 'tool' && e.d.name === 'get_time'));
+    assert.ok(evs.some((e) => e.ev === 'status' && e.d.type === 'tool' && e.d.name === 'skill_capabilities'));
     const fin = evs.filter((e) => e.ev === 'final'); assert.equal(fin.length, 1); assert.equal(evs[evs.length - 1].ev, 'final');
-    assert.equal(fin[0].d.say, 'Abhi 11 baje hain, Boss.'); assert.equal(fin[0].d.meta.persona, 'edith'); assert.deepEqual(fin[0].d.meta.tools, ['get_time']);
+    assert.equal(fin[0].d.say, 'Abhi 11 baje hain, Boss.'); assert.equal(fin[0].d.meta.persona, 'edith'); assert.deepEqual(fin[0].d.meta.tools, ['skill_capabilities']);
     assert.equal((await call(s.env, tok, 'POST', '/chat/stream', { text: '' })).status, 400);
     await setSetting(s.env, 'stop', '1');
     const stopped = await (await appRoutes.request('/chat/stream', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'hi' }) }, s.env)).text();

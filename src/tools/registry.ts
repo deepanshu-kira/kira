@@ -231,9 +231,16 @@ export const getTool = (name: string): Tool | undefined => tools.find((t) => t.n
 
 /** Tool list the model is allowed to see (per-agent filtering arrives in Phase 11). */
 export function toolCatalog(allow?: ReadonlySet<string>): string {
-  return tools
-    .filter((t) => !allow || allow.has(t.name))
-    .map((t) => `- ${t.name}(${Object.entries(t.schema).map(([k, v]) => `${k}:${v.type}${v.required ? '' : '?'}`).join(', ')}) [${t.level}] ${t.description}`)
+  const list = tools.filter((t) => !allow || allow.has(t.name));
+  // v5.7: a long list (general / tube / life agents) gets one-sentence lines: the name and the first sentence are what the model picks a tool by
+  const cap = list.length > 40 ? 120 : 220;
+  const short = (d: string) => {
+    if (d.length <= cap) return d;
+    const first = d.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? '';
+    return first && first.length >= 25 && first.length <= cap ? first : d.slice(0, cap - 3).trimEnd() + '...';
+  };
+  return list
+    .map((t) => `- ${t.name}(${Object.entries(t.schema).map(([k, v]) => `${k}:${v.type}${v.required ? '' : '?'}`).join(', ')}) [${t.level}] ${short(t.description)}`)
     .join('\n');
 }
 

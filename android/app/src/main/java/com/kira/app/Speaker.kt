@@ -12,6 +12,9 @@ import android.speech.tts.Voice
 import android.util.Base64
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 // Built once. These patterns used to be compiled again for every spoken sentence (and for every installed voice), on the screen thread.
 private val RX_URL = Regex("https?://\\S+")
@@ -20,6 +23,9 @@ private val RX_EMOJI = Regex("\\p{So}|\\p{Cs}")
 private val RX_SPACE = Regex("\\s+")
 private val RX_FEMALE = Regex("female|hia|hic|ena|enc|-x-end|-x-ene", RegexOption.IGNORE_CASE)
 private val RX_MALE = Regex("(?<![fe])male|hid|hie|-x-eng", RegexOption.IGNORE_CASE)
+
+/** How long one sentence waits for the server voice before the phone's own voice says it instead. */
+private const val SERVER_VOICE_WAIT_MS = 8_000
 
 /**
  * KIRA's voice. First choice: the natural female neural voice from the server (/app/tts, Gemini).
@@ -60,22 +66,30 @@ class Speaker private constructor(private val ctx: Context) {
 
     /** "s<gen>": a chunk of a streamed answer. A chunk from an older (stopped) stream is ignored. */
     private fun utteranceDone(id: String?) {
+        if (id != null && id.startsWith("f")) { fallbackLatch?.countDown(); return } // phone-voice fallback of one server-voice sentence
         if (id == null || !id.startsWith("s")) { done(); return }
         if (id.removePrefix("s").toIntOrNull() != gen) return
         val finished = synchronized(this) { pending--; if (pending <= 0) { pending = 0; !streamOpen } else false }
         if (finished) done()
     }
 
-    fun streamBegin() {
+    /**
+     * server = true: the natural server voice (/app/tts) speaks sentence by sentence. Each sentence is fetched the moment it is written
+     * (while the one before is still playing), played in order, and any sentence the server cannot voice is spoken by the phone's own voice instead.
+     */
+    fun streamBegin(server: Boolean = false) {
         if (!store.voiceOn) return
         ++gen; stopAudio(); tts?.stop()
         synchronized(this) { pending = 0; streamOpen = true }
+        srvStream = server; srvDown = false
         speaking = true
     }
 
     fun streamAdd(text: String) {
         val clean = speakable(text)
-        if (!store.voiceOn || clean.isBlank() || !ready) return
+        if (!store.voiceOn || clean.isBlank()) return
+        if (srvStream) { serverAdd(clean); return }
+        if (!ready) return
         val g = gen
         synchronized(this) { pending++ }
         main.post {
@@ -83,6 +97,66 @@ class Speaker private constructor(private val ctx: Context) {
             prepare(hasHindi(clean), 1.08f)
             tts?.speak(clean.take(500), TextToSpeech.QUEUE_ADD, null, "s$g")
         }
+    }
+
+    // ---- v5.7: server voice, sentence by sentence
+    private class VoiceJob(val text: String) {
+        @Volatile var pcm: ByteArray? = null
+        @Volatile var rate = 24000
+        val ready = CountDownLatch(1)
+    }
+    private val player = Executors.newSingleThreadExecutor { r -> Thread(r, "kira-voice").apply { isDaemon = true } } // one thread: sentences play in the order they were written
+    @Volatile private var srvStream = false
+    @Volatile private var srvDown = false // the server voice failed once in this answer: the rest of it goes straight to the phone voice
+    @Volatile private var fallbackLatch: CountDownLatch? = null
+
+    private fun serverAdd(clean: String) {
+        val g = gen
+        val job = VoiceJob(clean.take(500))
+        synchronized(this) { pending++ }
+        if (srvDown) job.ready.countDown()
+        else bg { // fetched now, so the next sentence is already here when the current one ends
+            try {
+                val r = Api.call(ctx, "POST", "/tts", JSONObject().put("text", job.text))
+                val p = r.json?.optString("pcm").orEmpty()
+                if (g == gen && r.ok && p.isNotEmpty()) { job.pcm = Base64.decode(p, Base64.DEFAULT); job.rate = r.json?.optInt("rate", 24000) ?: 24000 }
+                else if (g == gen) srvDown = true // no key, daily limit or no network
+            } catch (e: Exception) { srvDown = true }
+            job.ready.countDown()
+        }
+        player.execute { playJob(job, g) }
+    }
+
+    private fun playJob(job: VoiceJob, g: Int) {
+        try {
+            var waited = 0
+            while (g == gen && !job.ready.await(100, TimeUnit.MILLISECONDS) && waited < SERVER_VOICE_WAIT_MS) waited += 100
+            if (g != gen) return
+            val data = job.pcm
+            if (data != null) play(data, job.rate, g, finish = false)
+            else { if (waited >= SERVER_VOICE_WAIT_MS) srvDown = true; speakOnDevice(job.text, g) } // too slow or refused: the phone's voice says this sentence
+        } catch (e: Exception) { /* a failed sentence must not stop the next ones */ }
+        finally { jobFinished(g) }
+    }
+
+    /** Speaks one sentence with the phone's own voice and waits (on the player thread) until it is finished, so the next sentence never overlaps it. */
+    private fun speakOnDevice(text: String, g: Int) {
+        if (!ready) return
+        val latch = CountDownLatch(1)
+        fallbackLatch = latch
+        main.post {
+            if (g != gen) { latch.countDown(); return@post }
+            prepare(hasHindi(text), 1.08f)
+            if (tts?.speak(text.take(500), TextToSpeech.QUEUE_ADD, null, "f$g") != TextToSpeech.SUCCESS) latch.countDown()
+        }
+        var waited = 0
+        while (g == gen && !latch.await(100, TimeUnit.MILLISECONDS) && waited < 30_000) waited += 100
+    }
+
+    private fun jobFinished(g: Int) {
+        if (g != gen) return
+        val finished = synchronized(this) { pending--; if (pending <= 0) { pending = 0; !streamOpen } else false }
+        if (finished) done()
     }
 
     /** No more chunks will come. When the last one has been spoken, onDone fires. */
@@ -172,7 +246,7 @@ class Speaker private constructor(private val ctx: Context) {
     }
 
     /** Plays 16-bit mono PCM and blocks this (background) thread until it has finished or was cancelled. */
-    private fun play(data: ByteArray, rate: Int, g: Int) {
+    private fun play(data: ByteArray, rate: Int, g: Int, finish: Boolean = true) {
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -187,7 +261,7 @@ class Speaker private constructor(private val ctx: Context) {
         while (g == gen && t.playbackHeadPosition < frames && guard++ < 600) Thread.sleep(50)
         try { t.stop() } catch (e: Exception) {}
         t.release(); if (track === t) track = null
-        if (g == gen) done()
+        if (g == gen && finish) done()
     }
 
     private fun stopAudio() { val t = track; track = null; try { t?.pause(); t?.flush(); t?.release() } catch (e: Exception) {} }

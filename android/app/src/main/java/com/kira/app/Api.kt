@@ -55,12 +55,14 @@ object Api {
 
     /**
      * POST that returns a server-sent-event stream (chat/stream). onEvent(name, data) runs for every event as it arrives. Blocking: run inside bg { }.
-     * Returns the HTTP code (0 = could not connect). An error code means no event was read.
+     * Returns the HTTP code (0 = could not connect, or the caller cancelled the call). An error code means no event was read.
      */
-    fun stream(ctx: Context, path: String, body: JSONObject, onEvent: (String, JSONObject) -> Unit): Int {
+    fun stream(ctx: Context, path: String, body: JSONObject, onCall: ((okhttp3.Call) -> Unit)? = null, onEvent: (String, JSONObject) -> Unit): Int {
         val s = Store(ctx)
         return try {
-            streamClient.newCall(build(s, "POST", path, body, true, true)).execute().use { resp ->
+            val call = streamClient.newCall(build(s, "POST", path, body, true, true))
+            onCall?.invoke(call) // v5.7: the caller can cancel() a stream that is too slow
+            call.execute().use { resp ->
                 val code = resp.code
                 if (code !in 200..299) { if (code == 401) s.token = ""; return@use code }
                 var name = ""

@@ -21,7 +21,7 @@ export async function ytWatch(env: Env): Promise<boolean> {
     if (last === null || last === undefined || last === '') { await setSetting(env, 'yt_last_video', id); return true; }
     if (last === id) return true;
     const v = (await videoInfos(env, [id]))[0];
-    await proactive(env, 'youtube', `Nayi video mili, Boss: "${(v?.title ?? id).slice(0, 80)}" (${v?.short ? 'Short' : 'Video'} ${v ? fmtDur(v.durationSec) : ''}, ${v?.privacy ?? '?'}, ${v ? compact(v.views) : '?'} views).\nBolo "is video ka SEO kar do" to main title, description aur tags sudhar dungi (id ${id}). Abhi kuch badla nahi hai.`, 'normal');
+    await proactive(env, 'youtube', `Nayi video mili, Boss: "${(v?.title ?? id).slice(0, 80)}" (${v?.short ? 'Short' : 'Video'} ${v ? fmtDur(v.durationSec) : ''}, ${v?.privacy ?? '?'}, ${v ? compact(v.views) : '?'} views).\nBolo "is video ka SEO kar do" to main title, description aur tags sudhar dungi (id ${id}). Abhi kuch badla nahi hai.`, 'normal', { inline_keyboard: [[{ text: 'SEO sudharo', callback_data: `seo:${id}` }]] });
     await setSetting(env, 'yt_last_video', id); // send first, then remember: a failed send is retried on the next check
     await audit(env, 'yt_watch', 'L0', 'new-video', id);
     return true;

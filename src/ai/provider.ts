@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
-import { bumpUsage, getUsage, getSetting, setSetting } from '../db.ts';
+import { aiCache, getUsage, getSetting, setSetting } from '../db.ts';
+import { istDateKey } from '../lib/time.ts';
 import { redact } from '../security/filter.ts';
 import { mergeTurns, type ChatMsg } from './turns.ts';
 
@@ -52,28 +53,58 @@ async function readGeminiStream(res: Response, o: GenOpts): Promise<string> {
   return text;
 }
 
+/** Models that said "I do not know thinkingConfig" (HTTP 400): never sent it again in this isolate. */
+const noThinking = new Set<string>();
+/** v5.6: Gemini 2.5+/3 "thinks" before it answers, which adds seconds to every chat reply. Fast tier: thinking off. Reason tier: a small budget. GEMINI_THINKING=default leaves it alone. */
+function thinkingConfig(env: Env, model: string, o: GenOpts): Record<string, unknown> {
+  if (String(env.GEMINI_THINKING ?? '').toLowerCase() === 'default' || noThinking.has(model)) return {};
+  return { thinkingConfig: { thinkingBudget: o.tier === 'fast' ? 0 : 384 } };
+}
+
 async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[]): Promise<string> {
   const stream = !!o.onText;
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! },
-    signal: AbortSignal.timeout(25000),
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: o.system }] },
-      contents: turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.content }] })),
-      generationConfig: {
-        temperature: 0.6,
-        maxOutputTokens: o.maxTokens ?? 1024,
-        ...(o.json ? { responseMimeType: 'application/json' } : {}),
-      },
-    }),
-  });
-  if (!res.ok) throw new HttpError(res.status, (await res.text()).slice(0, 200));
-  if (stream) return readGeminiStream(res, o);
-  const data = (await res.json()) as any;
-  const text = (data?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');
-  if (!text) throw new HttpError(502, 'empty gemini reply');
-  return text;
+  const think = thinkingConfig(env, model, o);
+  // Two clocks: the answer must START within a few seconds (a slow start means this AI is busy: move on to the next one), and the whole call has a hard end.
+  const ac = new AbortController();
+  const total = setTimeout(() => ac.abort(), 25000);
+  const first = setTimeout(() => ac.abort(), stream ? 9000 : 22000);
+  try {
+    let res: Response;
+    try {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! },
+        signal: ac.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: o.system }] },
+          contents: turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.content }] })),
+          generationConfig: {
+            temperature: 0.6,
+            maxOutputTokens: o.maxTokens ?? 1024,
+            ...(o.json ? { responseMimeType: 'application/json' } : {}),
+            ...think,
+          },
+        }),
+      });
+    } catch (e) {
+      if (ac.signal.aborted) throw new HttpError(408, 'gemini timeout');
+      throw e;
+    }
+    clearTimeout(first);
+    if (!res.ok) {
+      const body = (await res.text()).slice(0, 200);
+      if (res.status === 400 && 'thinkingConfig' in think && /think/i.test(body)) { noThinking.add(model); clearTimeout(total); return callGemini(env, model, o, turns); }
+      throw new HttpError(res.status, body);
+    }
+    if (stream) {
+      try { return await readGeminiStream(res, o); }
+      catch (e) { if (ac.signal.aborted) throw new HttpError(408, 'gemini timeout'); throw e; }
+    }
+    const data = (await res.json()) as any;
+    const text = (data?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p?.text ?? '').join('');
+    if (!text) throw new HttpError(502, 'empty gemini reply');
+    return text;
+  } finally { clearTimeout(total); clearTimeout(first); }
 }
 
 async function callGroq(env: Env, o: GenOpts, turns: ChatMsg[]): Promise<string> {
@@ -109,13 +140,13 @@ async function callCloudflare(env: Env, o: GenOpts, turns: ChatMsg[]): Promise<s
   return text;
 }
 
-/** Retry 429/5xx once with backoff; other errors surface immediately. */
+/** Retry a 5xx once, quickly. A 429 (limit) or a timeout is NOT retried: waiting does not help, the next AI answers sooner. */
 async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof HttpError && (e.status === 429 || e.status >= 500)) {
-      await sleep(700);
+    if (e instanceof HttpError && e.status >= 500) {
+      await sleep(250);
       return await fn();
     }
     throw e;
@@ -136,22 +167,51 @@ const hasKey = (env: Env, n: ProviderName): boolean =>
 const capOf = (env: Env, n: ProviderName): number =>
   n === 'gemini' ? Number(env.AI_DAILY_CAP || 800) : n === 'groq' ? Number(env.GROQ_DAILY_CAP || 800) : Number(env.CF_DAILY_CAP || 300);
 
-export async function getOrder(env: Env): Promise<ProviderName[]> {
-  const saved = ((await getSetting(env, 'ai_order')) ?? '').split(',').map((x) => x.trim()).filter((x): x is ProviderName => (PROVIDER_NAMES as readonly string[]).includes(x));
+const parseOrder = (raw: string | null): ProviderName[] => {
+  const saved = (raw ?? '').split(',').map((x) => x.trim()).filter((x): x is ProviderName => (PROVIDER_NAMES as readonly string[]).includes(x));
   const uniq = [...new Set(saved)];
   return [...uniq, ...PROVIDER_NAMES.filter((n) => !uniq.includes(n))];
+};
+const parseOff = (raw: string | null): Set<string> => new Set((raw ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+const parseState = (raw: string | null): StateMap => { try { return JSON.parse(raw ?? '{}') as StateMap; } catch { return {}; } };
+
+export async function getOrder(env: Env): Promise<ProviderName[]> { return parseOrder(await getSetting(env, 'ai_order')); }
+async function getOff(env: Env): Promise<Set<string>> { return parseOff(await getSetting(env, 'ai_off')); }
+async function getState(env: Env): Promise<StateMap> { return parseState(await getSetting(env, 'ai_state')); }
+
+/** Everything the failover chain needs to decide, in TWO parallel queries instead of ~10 one after another (v5.6). Cached 6 s per isolate; any AI setting or usage write drops it. */
+interface AiCtx { at: number; day: string; order: ProviderName[]; off: Set<string>; state: StateMap; usage: Record<string, number> }
+const AI_CTX_TTL_MS = 6000;
+async function loadAiCtx(env: Env): Promise<AiCtx> {
+  const day = istDateKey();
+  const hit = aiCache.get(env.DB as object) as AiCtx | undefined;
+  if (hit && hit.day === day && Date.now() - hit.at < AI_CTX_TTL_MS) return hit;
+  const [st, us] = await Promise.all([
+    env.DB.prepare("SELECT key,value FROM settings WHERE key IN ('ai_order','ai_off','ai_state')").all<{ key: string; value: string }>(),
+    env.DB.prepare('SELECT provider,calls FROM ai_usage WHERE day=?').bind(day).all<{ provider: string; calls: number }>(),
+  ]);
+  const kv = new Map(st.results.map((r) => [r.key, r.value]));
+  const usage: Record<string, number> = {};
+  for (const r of us.results) usage[r.provider] = Number(r.calls);
+  const c: AiCtx = { at: Date.now(), day, order: parseOrder(kv.get('ai_order') ?? null), off: parseOff(kv.get('ai_off') ?? null), state: parseState(kv.get('ai_state') ?? null), usage };
+  aiCache.set(env.DB as object, c);
+  return c;
 }
-async function getOff(env: Env): Promise<Set<string>> {
-  return new Set(((await getSetting(env, 'ai_off')) ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+/** Count one call: in the cache at once, in D1 without making the answer wait for it. */
+function countCall(env: Env, c: AiCtx, n: string): Promise<unknown> {
+  c.usage[n] = (c.usage[n] ?? 0) + 1;
+  return env.DB.prepare('INSERT INTO ai_usage(day,provider,calls) VALUES(?,?,1) ON CONFLICT(day,provider) DO UPDATE SET calls=calls+1').bind(c.day, n).run().catch(() => undefined);
 }
-async function getState(env: Env): Promise<StateMap> {
-  try { return JSON.parse((await getSetting(env, 'ai_state')) ?? '{}') as StateMap; } catch { return {}; }
-}
-async function patchState(env: Env, n: ProviderName, p: ProviderState): Promise<void> {
+/** Saves the provider's health. A plain success that changes nothing important is written at most once a minute (it used to cost 2 D1 round trips on EVERY call). */
+async function patchState(env: Env, n: ProviderName, p: ProviderState, c?: AiCtx): Promise<void> {
   try {
-    const all = await getState(env);
-    all[n] = { ...(all[n] ?? {}), ...p };
-    await setSetting(env, 'ai_state', JSON.stringify(all));
+    const all = c ? c.state : await getState(env);
+    const cur = all[n] ?? {};
+    const plainOk = c && p.lastOk && !p.lastErr && (p.fails ?? 0) === 0 && !(cur.fails) && !(cur.cooldownUntil) && cur.lastModel === p.lastModel && p.lastOk - (cur.lastOk ?? 0) < 60_000;
+    all[n] = { ...cur, ...p };
+    if (plainOk) return;
+    if (c) await env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('ai_state', JSON.stringify(all)).run(); // the cache was updated in place above, so it stays valid
+    else await setSetting(env, 'ai_state', JSON.stringify(all));
   } catch { /* status is best effort, never break an AI call */ }
 }
 
@@ -171,22 +231,37 @@ export async function setEnabled(env: Env, name: string, on: boolean): Promise<v
 
 const isTransient = (e: unknown) => e instanceof HttpError && (e.status === 429 || e.status === 408 || e.status >= 500);
 
+/** A Gemini model that just failed (limit, timeout, server error, unknown) is skipped for a while, so the next message does not wait for it again. Per isolate. */
+const modelCool = new Map<string, number>();
+const MODEL_COOL_MS = 3 * 60_000;
+
 /** One provider = a list of attempts (Gemini tries its reason model, then its fast model). Returns text + the model label. */
-async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg[]): Promise<{ text: string; label: string }> {
+async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg[], c?: AiCtx): Promise<{ text: string; label: string }> {
+  const count = () => (c ? countCall(env, c, n) : env.DB.prepare('INSERT INTO ai_usage(day,provider,calls) VALUES(?,?,1) ON CONFLICT(day,provider) DO UPDATE SET calls=calls+1').bind(istDateKey(), n).run().catch(() => undefined));
   if (n === 'gemini') {
-    const models = o.tier === 'reason' ? [env.MODEL_REASON, env.MODEL_FAST] : [env.MODEL_FAST];
+    const all = [...new Set(o.tier === 'reason' ? [env.MODEL_REASON, env.MODEL_FAST] : [env.MODEL_FAST])];
+    const now = Date.now();
+    const ready = all.filter((m) => (modelCool.get(m) ?? 0) <= now);
+    const models = ready.length ? ready : all;
     let last: unknown = new Error('no gemini model');
     for (const model of models) {
+      const counted = count();
       try {
-        await bumpUsage(env, 'gemini');
-        return { text: await withRetry(() => callGemini(env, model, o, turns)), label: `gemini:${model}` };
-      } catch (e) { last = e; }
+        const text = await withRetry(() => callGemini(env, model, o, turns));
+        await counted;
+        modelCool.delete(model);
+        return { text, label: `gemini:${model}` };
+      } catch (e) {
+        last = e;
+        if (e instanceof HttpError && (e.status === 404 || e.status === 429 || e.status === 408 || e.status >= 500)) modelCool.set(model, Date.now() + (e.status === 404 ? 30 * 60_000 : MODEL_COOL_MS));
+      }
     }
     throw last;
   }
-  await bumpUsage(env, n);
-  if (n === 'groq') return { text: await withRetry(() => callGroq(env, o, turns)), label: 'groq' };
-  return { text: await withRetry(() => callCloudflare(env, o, turns)), label: `cloudflare:${env.CF_CHAT_MODEL || CF_DEFAULT_MODEL}` };
+  const counted = count();
+  const text = n === 'groq' ? await withRetry(() => callGroq(env, o, turns)) : await withRetry(() => callCloudflare(env, o, turns));
+  await counted;
+  return { text, label: n === 'groq' ? 'groq' : `cloudflare:${env.CF_CHAT_MODEL || CF_DEFAULT_MODEL}` };
 }
 
 /**
@@ -223,7 +298,8 @@ async function generateUncached(env: Env, o: GenOpts): Promise<{ text: string; p
   const system = redact(o.system);
   const opts = { ...o, system };
   const errors: string[] = [];
-  const order = await getOrder(env), off = await getOff(env), state = await getState(env);
+  const c = await loadAiCtx(env);
+  const { order, off, state } = c;
   const now = Date.now();
 
   // pass 1 skips providers that are cooling down; pass 2 (last resort) tries them anyway
@@ -233,15 +309,15 @@ async function generateUncached(env: Env, o: GenOpts): Promise<{ text: string; p
       const cooling = (state[n]?.cooldownUntil ?? 0) > now;
       if (pass === 1 && cooling) { errors.push(`${n}: cooldown`); continue; }
       if (pass === 2 && !cooling) continue;
-      if ((await getUsage(env, n)) >= capOf(env, n)) { if (pass === 1) errors.push(`${n}: daily cap`); continue; }
+      if ((c.usage[n] ?? 0) >= capOf(env, n)) { if (pass === 1) errors.push(`${n}: daily cap`); continue; }
       try {
-        const r = await runProvider(env, n, opts, turns);
-        await patchState(env, n, { lastOk: Date.now(), lastModel: r.label, fails: 0, cooldownUntil: 0 });
+        const r = await runProvider(env, n, opts, turns, c);
+        await patchState(env, n, { lastOk: Date.now(), lastModel: r.label, fails: 0, cooldownUntil: 0 }, c);
         return { text: r.text, provider: r.label };
       } catch (e) {
         const msg = String(e).slice(0, 160);
         errors.push(`${n}: ${msg}`);
-        await patchState(env, n, { lastErr: msg, lastErrAt: Date.now(), fails: (state[n]?.fails ?? 0) + 1, ...(isTransient(e) ? { cooldownUntil: Date.now() + COOLDOWN_MS } : {}) });
+        await patchState(env, n, { lastErr: msg, lastErrAt: Date.now(), fails: (state[n]?.fails ?? 0) + 1, ...(isTransient(e) ? { cooldownUntil: Date.now() + (e instanceof HttpError && e.status === 408 ? 60_000 : COOLDOWN_MS) } : {}) }, c);
       }
     }
   }
@@ -251,10 +327,10 @@ async function generateUncached(env: Env, o: GenOpts): Promise<{ text: string; p
 
 /** Share (0..1) of today's free quota already used on the AI that would answer next (first enabled, configured one). 1 when none can answer. Drives the auto-downshift in the agent. */
 export async function quotaPressure(env: Env): Promise<number> {
-  const off = await getOff(env);
-  for (const n of await getOrder(env)) {
-    if (off.has(n) || !hasKey(env, n)) continue;
-    return Math.min(1, (await getUsage(env, n)) / Math.max(1, capOf(env, n)));
+  const c = await loadAiCtx(env);
+  for (const n of c.order) {
+    if (c.off.has(n) || !hasKey(env, n)) continue;
+    return Math.min(1, (c.usage[n] ?? 0) / Math.max(1, capOf(env, n)));
   }
   return 1;
 }
@@ -297,4 +373,37 @@ export async function testProvider(env: Env, name: string): Promise<{ ok: boolea
     await patchState(env, n, { lastErr: msg, lastErrAt: Date.now() });
     return { ok: false, text: msg };
   }
+}
+
+// ---- v5.7: clear "which AI is stopped and until when" message ----
+export interface AIProblem { name: ProviderName; label: string; kind: 'capped' | 'cooldown' | 'off'; text: string }
+/** One human sentence for every AI that cannot answer right now. `down` = no AI at all can answer (dashboard banner + a clear chat message). */
+export async function aiProblems(env: Env): Promise<{ down: boolean; problems: AIProblem[] }> {
+  const c = await loadAiCtx(env), now = Date.now();
+  const problems: AIProblem[] = [];
+  let usable = 0;
+  for (const n of c.order) {
+    if (!hasKey(env, n)) continue;
+    const label = LABELS[n], used = c.usage[n] ?? 0, cap = capOf(env, n), st = c.state[n] ?? {};
+    if (c.off.has(n)) { problems.push({ name: n, label, kind: 'off', text: `${label}: aapne band kiya hua hai (AI engines tab se chalu kar sakte ho).` }); continue; }
+    if (used >= cap) { problems.push({ name: n, label, kind: 'capped', text: `${label}: aaj ki limit poori (${used}/${cap}). Kal subah 12 baje (IST) se dobara chalega.` }); continue; }
+    if ((st.cooldownUntil ?? 0) > now) {
+      const mins = Math.max(1, Math.ceil(((st.cooldownUntil ?? 0) - now) / 60_000));
+      const why = /429|quota|rate/i.test(st.lastErr ?? '') ? 'provider ki limit' : /timeout|408/i.test(st.lastErr ?? '') ? 'jawab dene mein der' : 'koi dikkat';
+      problems.push({ name: n, label, kind: 'cooldown', text: `${label}: abhi ruka hua (${why}), lagbhag ${mins} minute mein khud dobara koshish hogi.` });
+      continue;
+    }
+    usable++;
+  }
+  return { down: usable === 0, problems };
+}
+
+/** The sentence shown in chat when no AI could answer: names each AI and when it is back. Falls back to the generic text if the lookup fails. */
+export async function aiDownMessage(env: Env): Promise<string> {
+  const tail = 'Seedhe kaam phir bhi chalenge, jaise: "kharcha 200 chai", "mere tasks dikhao", "mera portfolio dikhao", "kitne baje hain".';
+  try {
+    const { problems } = await aiProblems(env);
+    if (!problems.length) return `Boss, abhi AI se connection nahi ban paya (network ya provider ki dikkat). Thodi der baad dobara bolna. ${tail}`;
+    return `Boss, abhi koi AI jawab nahi de pa raha:\n${problems.map((p) => `• ${p.text}`).join('\n')}\n${tail}`;
+  } catch { return `Boss, abhi AI se connection nahi ban raha ya aaj ki free limit khatam hai. ${tail}`; }
 }

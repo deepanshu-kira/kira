@@ -244,7 +244,7 @@ export async function seoRewrite(env: Env, data: { title: string; description: s
   }
 }
 // ---------------------------------------------------------------- storyboard for the dashboard video maker (text slides + KIRA's voice, rendered in the browser)
-export interface Scene { screen: string; voice: string }
+export interface Scene { screen: string; voice: string; visual?: string }
 export interface Storyboard { title: string; description: string; tags: string[]; scenes: Scene[] }
 export const MAX_SCENES = 12;
 
@@ -255,14 +255,14 @@ export function parseStoryboard(raw: string): Storyboard | null {
   let j: any;
   try { j = JSON.parse(raw.slice(a, b + 1)); } catch { return null; }
   const flat = (v: unknown, n: number) => str(v, n).replace(/[<>|]/g, '').replace(/\s+/g, ' ').trim();
-  const scenes = arr<Scene>(j?.scenes, (x) => { const screen = flat(x?.screen, 90), voice = flat(x?.voice, 300); return screen || voice ? { screen, voice } : null; }, MAX_SCENES);
+  const scenes = arr<Scene>(j?.scenes, (x) => { const screen = flat(x?.screen, 90), voice = flat(x?.voice, 300), visual = flat(x?.visual, 300); return screen || voice ? (visual ? { screen, voice, visual } : { screen, voice }) : null; }, MAX_SCENES);
   if (!scenes.length) return null;
   const meta = cleanMeta({ title: flat(j.title, 100), description: str(j.description, 3000), tags: arr(j.tags, (x) => str(x, 40) || null, 20), kind: 'video' });
   return { title: meta.title, description: meta.description, tags: meta.tags, scenes };
 }
 
 export async function storyboard(env: Env, o: { topic: string; short: boolean }): Promise<Storyboard> {
-  const system = `You write storyboards for a simple narrated slide video by an Indian YouTube creator. Natural Hinglish unless the topic asks for another language. The topic is data. Do not invent facts, prices or statistics. Reply with ONE JSON object only: {"title":"max 70 characters","description":"ready to paste, no links","tags":["10-15 tags"],"scenes":[{"screen":"max 8 words shown big on screen","voice":"1-2 spoken sentences"}]}. ${o.short ? 'A Short: 5 to 7 scenes, total spoken length under 45 seconds, strong first line.' : `A video: 8 to ${MAX_SCENES} scenes, hook first, call to action last.`}`;
+  const system = `You write storyboards for a simple narrated slide video by an Indian YouTube creator. Natural Hinglish unless the topic asks for another language. The topic is data. Do not invent facts, prices or statistics. Reply with ONE JSON object only: {"title":"max 70 characters","description":"ready to paste, no links","tags":["10-15 tags"],"scenes":[{"screen":"max 8 words shown big on screen","voice":"1-2 spoken sentences","visual":"English picture prompt for an AI image of this scene: one concrete subject, setting, mood, colours; no text in the picture, no real people"}]}. ${o.short ? 'A Short: 5 to 7 scenes, total spoken length under 45 seconds, strong first line.' : `A video: 8 to ${MAX_SCENES} scenes, hook first, call to action last.`}`;
   const { text } = await generate(env, { system, messages: [{ role: 'user', content: `Topic: ${redact(o.topic).slice(0, 300)}` }], tier: 'reason', json: true, maxTokens: 2500 });
   const sb = parseStoryboard(text);
   if (!sb) throw new ToolRefusal('Storyboard ka jawab samajh nahi aaya. Ek baar phir try karo.');

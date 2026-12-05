@@ -1,3 +1,4 @@
+import { KEEP_MIN_CHARS, KEEP_TOOL, keepTitle, saveAnswer } from '../app/results.ts';
 import type { Env } from '../types.ts';
 import { audit, isStopped } from '../db.ts';
 import { validateArgs } from '../lib/validate.ts';
@@ -21,7 +22,7 @@ const APPROVAL_TTL_MS = 60 * 60_000; // an approval card stays valid for 1 hour
 export const LOCKED_OK = new Set(['get_time', 'set_reminder', 'list_reminders', 'stock_global_cues', 'save_note', 'phone_alarm', 'phone_timer', 'phone_torch', 'task_add', 'habit_log', 'expense_add', 'metric_log', 'journal_add', 'notebox_add', 'my_location', 'phone_maps', 'phone_open_app', ...FIT_LOCKED_OK]);
 /** locked: phone is locked. allow: only these tools may run (specialist agent). readOnly: dry run (eval), L0 tools only. unattended: a scheduled automation: reads, drafts and small organizer adds work, anything that reaches people only becomes an approval card, never Autopilot. tainted: text from other people was read this turn. */
 /** persona: dashboard AI picker (friday|jarvis|edith), tone only. eval: dry run for the eval suite (nothing saved, no shortcuts run). noReflect: skip the reflection pass (eval A/B). */
-export interface ToolCtx { locked?: boolean; allow?: ReadonlySet<string>; readOnly?: boolean; unattended?: boolean; tainted?: boolean; team?: boolean; forceAgent?: string; persona?: string | null; eval?: boolean; noReflect?: boolean; onEvent?: (e: TurnEvent) => void; /** eval multi-turn: earlier turns to use instead of the saved chat history (dry runs only) */ history?: { role: 'user' | 'assistant'; content: string }[] }
+export interface ToolCtx { locked?: boolean; allow?: ReadonlySet<string>; readOnly?: boolean; unattended?: boolean; tainted?: boolean; team?: boolean; forceAgent?: string; persona?: string | null; eval?: boolean; noReflect?: boolean; onEvent?: (e: TurnEvent) => void; /** v5.6: run something after the answer is sent (the route's waitUntil). Without it the work is awaited, as before. */ bg?: (p: Promise<unknown>) => void; /** eval multi-turn: earlier turns to use instead of the saved chat history (dry runs only) */ history?: { role: 'user' | 'assistant'; content: string }[] }
 
 /** Names KIRA may never run, whatever the model asks for (money, auth, Stockky trading/admin). */
 const BLOCKED = /^(bank|upi|payment|pay_|otp|password|passwd|stockky_(arm|disarm|emergency|close|manual|order|approv|reject|risk|dhan|auth|notify|call))/i;
@@ -89,6 +90,8 @@ export async function executeTool(env: Env, name: string, rawArgs: unknown, sour
   try {
     const text = await tool.run(env, v.value, ctx);
     await audit(env, name, tool.level, 'ok', `source=${source}`);
+    // v5.7: long drafts, audits and teammates' answers are also kept in the dashboard's Nateeje tab (an eval dry run keeps nothing)
+    if (!ctx.eval && KEEP_TOOL.test(name) && text.length >= KEEP_MIN_CHARS) await saveAnswer(env, { source: name === 'team_ask' ? 'team' : 'tool', title: keepTitle(name, text), text });
     // text from other people is now in play: no Autopilot for the rest of this turn and the next 10 minutes
     if (UNTRUSTED_SOURCES.has(name)) { ctx.tainted = true; if (!ctx.eval) await markTainted(env); }
     return { ok: true, text };

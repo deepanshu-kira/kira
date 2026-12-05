@@ -101,6 +101,7 @@ const ICONS = {
   sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
   users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   zap: 'M13 2 3 14h9l-1 8 10-12h-9z',
+  eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
 };
 function icon(name, extra) {
   const s = document.createElementNS(SVGNS, 'svg');
@@ -256,77 +257,126 @@ const LOOKS = { idle: [34, 211, 238, 0.05, 1], listen: [34, 211, 238, 0.12, 2], 
 const orbs = new Set();
 let orbState = 'idle';
 function makeOrb(c) { if (c) { orbs.add({ c, x: c.getContext('2d') }); drawOrbs(performance.now()); } return c; }
+// ---- 3D holographic globe (v5.5): lit glass sphere, tilted lat/long grid, dotted continents, two orbit rings with satellites, atmosphere halo ----
+const GLOBE_TILT = -0.38, GCT = Math.cos(GLOBE_TILT), GST = Math.sin(GLOBE_TILT), TAU = Math.PI * 2;
+const LAND = (() => {
+  const out = [], n = 1500, ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - 2 * (i + 0.5) / n, r = Math.sqrt(1 - y * y), th = ga * i, x = Math.cos(th) * r, z = Math.sin(th) * r;
+    const lon = Math.atan2(x, z), lat = Math.asin(y);
+    const v = Math.sin(lon * 2 + 0.7) * Math.cos(lat * 2.2) + 0.55 * Math.sin(lon * 5 - lat * 3) + 0.35 * Math.cos(lon * 3 + lat * 6 + 1.3);
+    if (v > 0.55) out.push([x, y, z]);
+  }
+  return out;
+})();
+const gp = [0, 0, 0];
+function gproj(x, y, z, spin) { // spin around the vertical axis, then tilt toward the viewer: gp = [right, down, toward-viewer]
+  const cs = Math.cos(spin), sn = Math.sin(spin), x1 = x * cs + z * sn, z1 = -x * sn + z * cs;
+  gp[0] = x1; gp[1] = -(y * GCT - z1 * GST); gp[2] = y * GST + z1 * GCT;
+}
+function globeRing(x, cx, cy, R, rx, flat, roll, rgb, lw, sat, front) {
+  const a = R * rx, b = a * (0.12 + 0.28 * flat), cr = Math.cos(roll), sr = Math.sin(roll), N = 72;
+  x.beginPath(); let pen = false;
+  for (let i = 0; i <= N; i++) {
+    const ang = i / N * TAU;
+    if ((Math.sin(ang) > 0) !== front) { pen = false; continue; }
+    const ex = Math.cos(ang) * a, ey = Math.sin(ang) * b, px = cx + ex * cr - ey * sr, py = cy + ex * sr + ey * cr;
+    if (!pen) { x.moveTo(px, py); pen = true; } else x.lineTo(px, py);
+  }
+  x.strokeStyle = `rgba(${rgb},${front ? 0.62 : 0.2})`; x.lineWidth = front ? lw * 1.2 : lw; x.stroke();
+  const sa = ((sat % TAU) + TAU) % TAU;
+  if ((Math.sin(sa) > 0) === front) {
+    const ex = Math.cos(sa) * a, ey = Math.sin(sa) * b, px = cx + ex * cr - ey * sr, py = cy + ex * sr + ey * cr;
+    x.fillStyle = `rgba(${rgb},0.25)`; x.beginPath(); x.arc(px, py, R * 0.085, 0, TAU); x.fill();
+    x.fillStyle = `rgb(${rgb})`; x.beginPath(); x.arc(px, py, Math.max(1.2, R * 0.034), 0, TAU); x.fill();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(px, py, Math.max(0.7, R * 0.014), 0, TAU); x.fill();
+  }
+}
+function globeGrid(x, cx, cy, R, rgb, lw, spin, back, small) {
+  x.strokeStyle = `rgba(${rgb},${back ? 0.1 : 0.36})`; x.lineWidth = lw * 0.8;
+  const MER = small ? 8 : 12, PAR = small ? 4 : 6, SEG = small ? 24 : 48;
+  for (let m = 0; m < MER; m++) {
+    const lon = m * TAU / MER; x.beginPath(); let pen = false;
+    for (let i = 0; i <= SEG; i++) {
+      const lat = -Math.PI / 2 + i * Math.PI / SEG; gproj(Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon), spin);
+      if ((gp[2] >= 0) === back) { pen = false; continue; }
+      const px = cx + gp[0] * R, py = cy + gp[1] * R; if (!pen) { x.moveTo(px, py); pen = true; } else x.lineTo(px, py);
+    }
+    x.stroke();
+  }
+  for (let p = 1; p <= PAR; p++) {
+    const lat = -Math.PI / 2 + p * Math.PI / (PAR + 1); x.beginPath(); let pen = false;
+    for (let i = 0; i <= SEG; i++) {
+      const lon = i * TAU / SEG; gproj(Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon), spin);
+      if ((gp[2] >= 0) === back) { pen = false; continue; }
+      const px = cx + gp[0] * R, py = cy + gp[1] * R; if (!pen) { x.moveTo(px, py); pen = true; } else x.lineTo(px, py);
+    }
+    x.stroke();
+  }
+}
+const SPINS = { idle: 0.16, listen: 0.3, think: 0.95, speak: 0.45 };
 function drawOrbs(t) {
   const [r, g, b, amp, cyc] = LOOKS[orbState] || LOOKS.idle;
-  const sec = t / 1000;
-  const spinBoost = orbState === 'think' ? 2.8 : orbState === 'speak' ? 1.6 : orbState === 'listen' ? 1.2 : 1;
+  const sec = t / 1000, rgb = `${r},${g},${b}`, rgb2 = `${Math.min(255, r + 30)},${Math.min(255, g + 60)},${Math.min(255, b + 20)}`, amber = '251,191,36';
+  const spin = 0.6 + sec * (SPINS[orbState] || 0.16) * TAU * 0.25, sp = 1 + (SPINS[orbState] || 0.16);
   for (const o of orbs) {
     const { c, x } = o;
     if (!c.isConnected) { orbs.delete(o); continue; }
     if (!c.getClientRects().length) continue;
-    const w = c.width, h = c.height, cx = w / 2, cy = h / 2;
-    const base = Math.min(w, h) * 0.20;
-    x.clearRect(0, 0, w, h);
-    // breathing core size
-    const breath = 1 + amp * Math.sin(sec * cyc * 2.1);
-    const R = base * breath;
+    const w = c.width, h = c.height, cx = w / 2, cy = h / 2, small = w < 120;
+    const R = Math.min(w, h) * 0.28 * (1 + amp * 0.35 * Math.sin(sec * cyc * 2.2)), lw = Math.max(1, R / 70);
+    x.clearRect(0, 0, w, h); x.lineCap = 'round'; x.lineJoin = 'round';
 
-    // outer soft bloom
-    const bloom = x.createRadialGradient(cx, cy, 0, cx, cy, R * 3.1);
-    bloom.addColorStop(0, `rgba(${r},${g},${b},${0.22 + amp * 0.5})`);
-    bloom.addColorStop(0.45, `rgba(${r},${g},${b},0.08)`);
-    bloom.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = bloom; x.beginPath(); x.arc(cx, cy, R * 3.1, 0, Math.PI * 2); x.fill();
+    // atmosphere halo
+    const halo = x.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.75);
+    halo.addColorStop(0, `rgba(${rgb},${0.34 + amp * 0.6})`); halo.addColorStop(0.5, `rgba(${rgb},0.12)`); halo.addColorStop(1, `rgba(${rgb},0)`);
+    x.fillStyle = halo; x.beginPath(); x.arc(cx, cy, R * 1.75, 0, TAU); x.fill();
 
-    // mid glow ring haze
-    const mid = x.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.2);
-    mid.addColorStop(0, `rgba(${r},${g},${b},0.35)`);
-    mid.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = mid; x.beginPath(); x.arc(cx, cy, R * 2.2, 0, Math.PI * 2); x.fill();
+    // far half of the orbit rings
+    globeRing(x, cx, cy, R, 1.42, 1, 0.5, rgb2, lw, sec * 0.8 * sp, false);
+    globeRing(x, cx, cy, R, 1.62, 0.6, -0.9, amber, lw, -sec * 0.55 * sp, false);
 
-    // solid core with specular highlight
-    const core = x.createRadialGradient(cx - R * 0.35, cy - R * 0.4, 0, cx, cy, R);
-    core.addColorStop(0, '#ffffff');
-    core.addColorStop(0.28, `rgb(${Math.min(255, r + 90)},${Math.min(255, g + 80)},${Math.min(255, b + 60)})`);
-    core.addColorStop(0.7, `rgb(${r},${g},${b})`);
-    core.addColorStop(1, `rgb(${Math.max(0,r-40)},${Math.max(0,g-40)},${Math.max(0,b-20)})`);
-    x.fillStyle = core; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.fill();
+    // glass body, lit from the top-left
+    const body = x.createRadialGradient(cx - R * 0.38, cy - R * 0.42, 0, cx - R * 0.38, cy - R * 0.42, R * 1.55);
+    body.addColorStop(0, '#2e5c9e'); body.addColorStop(0.38, '#14315f'); body.addColorStop(0.74, '#081327'); body.addColorStop(1, '#03060f');
+    x.fillStyle = body; x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.fill();
 
-    // inner bright nucleus
-    x.fillStyle = `rgba(255,255,255,${0.55 + 0.2 * Math.sin(sec * 3)})`;
-    x.beginPath(); x.arc(cx - R * 0.15, cy - R * 0.18, R * 0.22, 0, Math.PI * 2); x.fill();
-
-    // orbital arcs (3 rings)
-    x.lineCap = 'round';
-    for (let i = 0; i < 3; i++) {
-      const rr = R * (1.45 + i * 0.42);
-      const speed = (i % 2 ? -1 : 1) * (0.55 + i * 0.22) * spinBoost;
-      const a0 = sec * speed + i * 1.1;
-      const sweep = 0.9 + i * 0.35 + (orbState === 'speak' ? 0.4 : 0);
-      // faint full ring
-      x.lineWidth = Math.max(1, w / 110);
-      x.strokeStyle = `rgba(${r},${g},${b},0.12)`;
-      x.beginPath(); x.arc(cx, cy, rr, 0, Math.PI * 2); x.stroke();
-      // bright arc
-      x.lineWidth = Math.max(1.8, w / 70);
-      x.strokeStyle = `rgba(${r},${g},${b},${0.75 - i * 0.12})`;
-      x.beginPath(); x.arc(cx, cy, rr, a0, a0 + sweep); x.stroke();
-      // trailing soft arc
-      x.lineWidth = Math.max(3, w / 50);
-      x.strokeStyle = `rgba(${r},${g},${b},0.15)`;
-      x.beginPath(); x.arc(cx, cy, rr, a0 - 0.3, a0); x.stroke();
+    x.save(); x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.clip();
+    globeGrid(x, cx, cy, R, rgb, lw, spin, true, small);
+    // dotted continents (near side only; bigger/brighter at the centre)
+    const r0 = Math.max(0.7, R / 95);
+    for (let i = 0; i < LAND.length; i++) {
+      const L = LAND[i]; gproj(L[0], L[1], L[2], spin); const z = gp[2];
+      if (z <= 0.02) continue;
+      const lit = Math.min(1, Math.max(0.25, 0.55 + 0.45 * (-gp[0] * 0.6 - gp[1] * 0.7 + 0.5)));
+      x.fillStyle = `rgba(${rgb2},${(z * lit * 0.95).toFixed(2)})`;
+      x.beginPath(); x.arc(cx + gp[0] * R, cy + gp[1] * R, r0 * (0.55 + 0.6 * z), 0, TAU); x.fill();
     }
+    globeGrid(x, cx, cy, R, rgb, lw, spin, false, small);
+    // night side, rim light, specular
+    const shade = x.createRadialGradient(cx + R * 0.55, cy + R * 0.6, 0, cx + R * 0.55, cy + R * 0.6, R * 1.15);
+    shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(0.55, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,0.55)');
+    x.fillStyle = shade; x.fillRect(cx - R, cy - R, R * 2, R * 2);
+    const rim = x.createRadialGradient(cx, cy, R * 0.72, cx, cy, R);
+    rim.addColorStop(0, `rgba(${rgb},0)`); rim.addColorStop(0.65, `rgba(${rgb},0.14)`); rim.addColorStop(1, `rgba(${rgb},0.6)`);
+    x.fillStyle = rim; x.fillRect(cx - R, cy - R, R * 2, R * 2);
+    const spec = x.createRadialGradient(cx - R * 0.42, cy - R * 0.46, 0, cx - R * 0.42, cy - R * 0.46, R * 0.36);
+    spec.addColorStop(0, 'rgba(255,255,255,0.7)'); spec.addColorStop(0.45, 'rgba(255,255,255,0.2)'); spec.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = spec; x.fillRect(cx - R, cy - R, R * 2, R * 2);
+    x.restore();
+    x.strokeStyle = `rgba(${rgb},0.35)`; x.lineWidth = lw; x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.stroke();
 
-    // floating sparkles / energy dots
-    const sparkN = orbState === 'idle' ? 5 : 8;
-    for (let i = 0; i < sparkN; i++) {
-      const ang = sec * (0.4 + i * 0.07) * spinBoost + i * 2.1;
-      const dist = R * (1.7 + 0.55 * Math.sin(sec * 1.3 + i));
-      const px = cx + Math.cos(ang) * dist;
-      const py = cy + Math.sin(ang) * dist;
-      const pr = Math.max(1.2, w / 90) * (0.6 + 0.4 * Math.sin(sec * 4 + i));
-      x.fillStyle = `rgba(${r},${g},${b},${0.35 + 0.35 * Math.sin(sec * 3 + i)})`;
-      x.beginPath(); x.arc(px, py, pr, 0, Math.PI * 2); x.fill();
+    // near half of the orbit rings + satellites
+    globeRing(x, cx, cy, R, 1.42, 1, 0.5, rgb2, lw, sec * 0.8 * sp, true);
+    globeRing(x, cx, cy, R, 1.62, 0.6, -0.9, amber, lw, -sec * 0.55 * sp, true);
+
+    // speaking / thinking ripples
+    if (orbState === 'speak' || orbState === 'listen') {
+      for (let i = 0; i < 3; i++) {
+        const k = (sec * 0.7 + i / 3) % 1;
+        x.strokeStyle = `rgba(${rgb},${((1 - k) * 0.3).toFixed(2)})`; x.lineWidth = lw;
+        x.beginPath(); x.arc(cx, cy, R * (1.05 + k * 0.7), 0, TAU); x.stroke();
+      }
     }
   }
 }
@@ -456,7 +506,32 @@ function setBadge(n) {
   pendingCount = n;
   for (const b of document.querySelectorAll('[data-badge="approvals"]')) { b.textContent = n > 9 ? '9+' : String(n); b.hidden = !n; }
 }
-async function refreshBadge() { if (!token()) return; try { const r = await getJson('/approvals'); setBadge((r.pending || []).length); } catch { /* offline */ } }
+// v5.7: number of new (not yet opened) results on the "Nateeje" menu item
+function setResultsBadge(n) { for (const b of document.querySelectorAll('[data-badge="results"]')) { b.textContent = n > 9 ? '9+' : String(n); b.hidden = !n; } }
+async function refreshBadge() {
+  if (!token()) return;
+  try { const r = await getJson('/approvals'); setBadge((r.pending || []).length); } catch { /* offline */ }
+  try { const r = await getJson('/results/count'); setResultsBadge(current === 'Results' ? 0 : Number(r.unseen) || 0); } catch { /* offline */ }
+}
+
+// v5.7: keeps a file made in the dashboard (video, thumbnail, picture) in the Nateeje tab, so it is not lost when the tab is closed. Never blocks the work: a failure is only a toast.
+async function keepFile(blob, title, name) {
+  try {
+    const res = await api('/results/file?title=' + encodeURIComponent(String(title || 'File').slice(0, 120)) + '&name=' + encodeURIComponent(name || 'kira-file'), { method: 'POST', headers: { 'content-type': blob.type || 'application/octet-stream' }, body: blob });
+    const j = await res.json().catch(() => ({}));
+    if (j.error) { toast(j.error, 'bad'); return false; }
+    toast('Nateeje tab mein bhi save ho gaya'); refreshBadge(); return true;
+  } catch (e) { toast(String((e && e.message) || e), 'bad'); return false; }
+}
+
+// v5.7: which AI is stopped and until when (from /state.ai_alert). Shown on Home and in the AI tab.
+function aiAlertCard(al) {
+  if (!al || !al.lines || !al.lines.length) return null;
+  return el('section', { class: 'card ' + (al.down ? 'bad' : 'warn') },
+    el('div', { class: 'card-h' }, icon('alert'), el('h3', {}, al.down ? 'Abhi koi AI jawab nahi de raha' : 'Kuch AI ruke hue hain'), el('div', { class: 'more' }, el('span', { class: 'badge ' + (al.down ? 'bad' : 'warn') }, al.down ? 'Sab band' : 'Backup chal raha hai'))),
+    el('div', { class: 'stack' }, al.lines.map((t) => el('div', { class: 'dim' }, '• ' + t))),
+    al.down ? el('p', { class: 'faint' }, 'Tab bhi seedhe kaam chalte hain: kharcha, task, portfolio, reminders, "kitne baje hain".') : null);
+}
 
 function approvalBox(p, onDone) {
   const note = el('div', { class: 'note', role: 'status' });
@@ -485,6 +560,7 @@ const TABS = {
     const stopped = st && st.stopped;
     const ai = AI_TEAM[activeAI] || AI_TEAM.friday;
 
+    const aiNote = st && !st.error ? aiAlertCard(st.ai_alert) : null; // v5.7
     // Hero + status
     v.append(el('section', { class: 'card hl' },
       el('div', { class: 'faint' }, new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })),
@@ -492,6 +568,7 @@ const TABS = {
       el('div', { class: 'row' }, el('span', { class: 'pill ' + (st ? (stopped ? 'bad' : 'ok') : '') }, el('i', { class: 'dot' }), st ? (stopped ? 'STOP mode ON' : 'KIRA team online') : 'Status nahi mila'),
         st && st.google ? el('span', { class: 'pill' }, icon('globe'), 'Google: ' + st.google) : null,
         el('span', { class: 'pill' }, 'Active: ' + ai.name))));
+    if (aiNote) v.append(aiNote);
 
     // ===== AAJ KA PLAN (v4.8): today's calendar, reminders, tasks, habits, birthdays, spending in one card =====
     let planCard = null; // v5.1: built here, shown after the stats so the top of Home stays calm
@@ -668,6 +745,7 @@ const TABS = {
       return el('div', { class: 'msgrow ' + m.who }, el('div', { class: 'av' }, m.who === 'me' ? 'B' : 'K'),
         el('div', { class: 'bwrap' }, body, el('div', { class: 'mfoot' }, hhmm(m.ts || Date.now()),
           el('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Copy', title: 'Copy', onclick: () => copyText(m.text) }, icon('copy')),
+          m.who === 'ai' && !m.raw && m.ts ? el('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Nateeje mein rakho', title: 'Nateeje mein rakho', onclick: async () => { try { const r = await send('/results/answer', 'POST', { text: m.text }); if (r.error) throw new Error(r.error); toast('Nateeje tab mein rakh diya'); refreshBadge(); } catch (e) { toast(String(e.message || e), 'bad'); } } }, icon('archive')) : null,
           m.who === 'ai' && !m.raw && m.ts ? el('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Yeh jawab galat tha', title: m.fb ? 'Note ho gaya' : 'Yeh jawab galat tha', disabled: !!m.fb, onclick: () => feedbackSheet(m, i0(m)) }, icon('alert')) : null,
           m.who === 'ai' && last && lastMe ? el('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Dobara jawab do', title: 'Dobara jawab do', onclick: () => ask(lastMe.text, true) }, icon('refresh')) : null)));
     };
@@ -838,7 +916,8 @@ const TABS = {
 
   AI: async (v) => {
     const BADGE = { ok: ['ok', 'Chal raha hai'], cooldown: ['warn', 'Aaram (5 min)'], off: ['', 'Band'], 'no-key': ['bad', 'Key/setup nahi'], capped: ['warn', 'Aaj ka limit poora'] };
-    const { items } = await getJson('/ai');
+    const [{ items }, stNow] = await Promise.all([getJson('/ai'), getJson('/state').catch(() => null)]);
+    { const n = aiAlertCard(stNow && stNow.ai_alert); if (n) v.append(n); }
     const names = items.map((i) => i.name);
     const save = async (body) => { await send('/ai', 'POST', body); openTab('AI', true); };
     v.append(card('cpu', 'Fallback chain', el('p', { class: 'dim' }, 'KIRA upar se neeche in AI ko try karti hai. Koi AI limit, error ya down ho to wahi poora kaam (baatcheet + tools ka data) agle AI ko turant de diya jata hai. Order badalne ke liye ▲▼ dabao.'), null, 'hl'));
@@ -880,6 +959,51 @@ const TABS = {
     v.append(el('p', { class: 'dim' }, 'KIRA koi bhi risky kaam (mail bhejna, delete karna, likhna) aapki ijazat ke bina nahi karti. Yahan har request aapke haath mein hai.'));
     if (!pending.length) return v.append(card('', '', empty('shield', 'Sab clear, Boss', 'Koi approval pending nahi hai.')));
     for (const p of pending) v.append(card('shield', 'Request #' + p.id, approvalBox(p, () => setTimeout(() => openTab('Approvals', true), 1000))));
+  },
+
+  // v5.7 Nateeje: everything KIRA made on her own (automations, briefs, teammates, YouTube drafts) and every file made here. Server text goes in with textContent only.
+  Results: async (v) => {
+    const { items } = await getJson('/results');
+    send('/results/seen', 'POST', {}).then(() => setResultsBadge(0)).catch(() => undefined);
+    const SRC = { automation: 'Automation', team: 'Teammate', tool: 'KIRA ka kaam', brief: 'Brief', youtube: 'YouTube', chat: 'Chat se rakha', rules: 'Alert', dashboard: 'Dashboard' };
+    const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1000)) + ' KB');
+    v.append(el('p', { class: 'dim' }, 'Yahan har wo jawab aur file milti hai jo KIRA ne khud banayi (automation, brief, teammate, YouTube draft) ya aapne dashboard mein banayi (video, thumbnail). Chat saaf ho jaye ya phone lock ho, ye yahin rehti hain. Files 14 din, jawab 60 din.'));
+    if (!items.length) return v.append(card('', '', empty('archive', 'Abhi kuch nahi hai', 'Automation, brief ya YouTube ka kaam hote hi yahan dikhega. Chat ke kisi jawab ko yahan rakhne ke liye uske neeche wala archive button dabao.')));
+    let cur = 'Sab';
+    const list = el('div', { class: 'stack' });
+    const chips = el('div', { class: 'chips' });
+    const rm = async (it) => { if (!(await confirmDialog('Ye hata dun?', it.title, 'Haan, hatao'))) return; const r = await api('/results/' + it.id, { method: 'DELETE' }); if (r.ok) { toast('Hata diya'); openTab('Results', true); } else toast('Nahi hata paya', 'bad'); };
+    const textCard = (it) => {
+      const long = it.text.length > 600;
+      const body = el('div', { class: 'pre' }, long ? it.text.slice(0, 600) + '...' : it.text);
+      const more = long ? btn('Poora dikhao', () => { const open = more.dataset.open === '1'; more.dataset.open = open ? '' : '1'; body.textContent = open ? it.text.slice(0, 600) + '...' : it.text; more.replaceChildren(open ? 'Poora dikhao' : 'Kam dikhao'); }, 'sm') : null;
+      return el('section', { class: 'card' }, el('div', { class: 'row' }, el('span', { class: 'badge acc' }, SRC[it.source] || it.source), it.seen ? null : el('span', { class: 'badge bad' }, 'Naya'), el('span', { class: 'grow' }), el('span', { class: 'faint', title: when(it.ts) }, ago(it.ts))),
+        el('b', {}, it.title), body,
+        el('div', { class: 'row' }, more, btn('Copy', () => copyText(it.text), 'sm', 'copy'), btn('Hatao', () => rm(it), 'sm bad', 'trash')));
+    };
+    const fileCard = (it) => {
+      const holder = el('div', { class: 'stack' });
+      let blob = null;
+      const load = async () => {
+        const r = await api('/results/' + it.id + '/file');
+        if (!r.ok) throw new Error('File nahi khuli.');
+        blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        holder.replaceChildren(it.mime.startsWith('image/') ? el('img', { src: url, alt: it.title, class: 'res-media' }) : it.mime.startsWith('video/') ? el('video', { src: url, controls: true, class: 'res-media' }) : it.mime.startsWith('audio/') ? el('audio', { src: url, controls: true }) : el('div', { class: 'dim' }, 'Is file ka preview nahi hota, download karo.'));
+      };
+      const show = btn('Dekho', async () => { show.disabled = true; try { await load(); show.hidden = true; } catch (e) { toast(String(e.message || e), 'bad'); show.disabled = false; } }, 'sm pri', 'eye');
+      const dl = APP ? null : btn('Download', async () => { try { if (!blob) await load(); downloadBlob(blob, it.fname); } catch (e) { toast(String(e.message || e), 'bad'); } }, 'sm', 'download');
+      return el('section', { class: 'card' }, el('div', { class: 'row' }, el('span', { class: 'badge acc' }, 'File'), it.seen ? null : el('span', { class: 'badge bad' }, 'Naya'), el('span', { class: 'grow' }), el('span', { class: 'faint', title: when(it.ts) }, ago(it.ts))),
+        el('b', {}, it.title), el('div', { class: 'faint' }, `${it.fname} · ${size(it.bytes)}`), holder,
+        el('div', { class: 'row' }, show, dl, btn('Hatao', () => rm(it), 'sm bad', 'trash')));
+    };
+    const paint = () => {
+      const kinds = ['Sab', 'Jawab', 'Files'];
+      chips.replaceChildren(...kinds.map((k) => el('button', { class: 'chip', type: 'button', 'aria-pressed': String(k === cur), onclick: () => { cur = k; paint(); } }, (k === cur ? '● ' : '') + k)));
+      const shown = items.filter((i) => cur === 'Sab' || (cur === 'Jawab' ? i.kind === 'answer' : i.kind === 'file'));
+      list.replaceChildren(...(shown.length ? shown.map((i) => (i.kind === 'file' ? fileCard(i) : textCard(i))) : [empty('archive', 'Is hisse mein kuch nahi', '')]));
+    };
+    v.append(chips, list); paint();
   },
 
   Feed: async (v) => {
@@ -1245,6 +1369,7 @@ const TABS = {
     v.append(openApp);
   },
   YouTube: (v) => youtubeTab(v), // youtube.js
+  IdeaLab: (v) => ideaLabTab(v), // youtube.js (v5.5)
   Meetings: async (v) => {
     const { items } = await getJson('/meetings');
     if (!items.length) return v.append(card('', '', empty('video', 'Abhi koi meeting summary nahi', 'Phone app ka Meeting mode use karo.')));
@@ -1325,7 +1450,7 @@ const TABS = {
 
 // ================= shell: navigation, palette, router =================
 const NAV = [
-  ['Main', [['Home', 'home', 'Home'], ['Chat', 'chat', 'Chat'], ['Life', 'heart', 'Life'], ['Fitness', 'flame', 'Fitness'], ['YouTube', 'video', 'YouTube'], ['Commands', 'terminal', 'Commands']]],
+  ['Main', [['Home', 'home', 'Home'], ['Chat', 'chat', 'Chat'], ['Results', 'archive', 'Nateeje'], ['Life', 'heart', 'Life'], ['Fitness', 'flame', 'Fitness'], ['YouTube', 'video', 'YouTube'], ['IdeaLab', 'bulb', 'Idea Lab'], ['Commands', 'terminal', 'Commands']]],
   ['Inbox', [['Approvals', 'shield', 'Approvals'], ['Mail', 'mail', 'Mail'], ['Feed', 'inbox', 'Feed'], ['Meetings', 'video', 'Meetings']]],
   ['Money', [['Portfolio', 'trending', 'Portfolio']]],
   ['Brain', [['AI', 'cpu', 'AI engines'], ['Memory', 'database', 'Memory']]],
@@ -1351,7 +1476,7 @@ function buildShell() {
   const nav = $('tabs');
   for (const [group, items] of NAV) {
     nav.append(el('div', { class: 'nav-h' }, group));
-    for (const [k, ic, label] of items) nav.append(el('button', { class: 'nav-i', type: 'button', 'data-tab': k, onclick: () => openTab(k) }, icon(ic), label, k === 'Approvals' ? el('span', { class: 'badge bad', 'data-badge': 'approvals', hidden: true }) : null));
+    for (const [k, ic, label] of items) nav.append(el('button', { class: 'nav-i', type: 'button', 'data-tab': k, onclick: () => openTab(k) }, icon(ic), label, k === 'Approvals' ? el('span', { class: 'badge bad', 'data-badge': 'approvals', hidden: true }) : k === 'Results' ? el('span', { class: 'badge bad', 'data-badge': 'results', hidden: true }) : null));
   }
   const bn = $('bottomnav');
   for (const k of BOTTOM) bn.append(el('button', { type: 'button', 'data-tab': k, 'aria-label': META[k].label, onclick: () => openTab(k) }, icon(META[k].ic), META[k].label, k === 'Approvals' ? el('span', { class: 'badge', 'data-badge': 'approvals', hidden: true }) : null));

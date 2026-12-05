@@ -1,11 +1,12 @@
 import { addDoc, deleteDoc, listDocs } from '../memory/docs.ts';
+import { deleteResult, listResults, loadFile, markSeen, MAX_FILE_BYTES as RESULT_MAX_FILE, ResultRefusal, saveAnswer, saveFile, unseenCount } from './results.ts';
 import { syncOffline } from './offline.ts';
 import { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { audit, getSetting, getUsage, isStopped, setSetting } from '../db.ts';
 import { authDevice, createPairCode, listDevices, redeemPairCode, revokeDevice } from './devices.ts';
 import { dashCommand, DASH_HELP } from './cmd.ts';
-import { aiStatus, quotaPressure, setEnabled, setOrder, testProvider } from '../ai/provider.ts';
+import { aiProblems, aiStatus, quotaPressure, setEnabled, setOrder, testProvider } from '../ai/provider.ts';
 import { claimOutbox, finishOutbox } from './outbox.ts';
 import { incomingWhatsApp, waAllow, waList } from './wa.ts';
 import { saveMeeting } from './meeting.ts';
@@ -77,15 +78,17 @@ appRoutes.use('*', async (c, next) => {
 
 appRoutes.get('/state', async (c) => {
   const env = c.env;
-  const [reminders, stopped, autopilot, quiet, connected, gemini, groq, pressure, ytUnits, pending] = await Promise.all([
+  const [reminders, stopped, autopilot, quiet, connected, gemini, groq, pressure, ytUnits, pending, aiNote] = await Promise.all([
     env.DB.prepare('SELECT id,text,due_at FROM reminders WHERE done=0 ORDER BY due_at LIMIT 5').all<{ id: number; text: string; due_at: number }>(),
     isStopped(env), autopilotOn(env), getQuiet(env), isConnected(env),
     getUsage(env, 'gemini'), getUsage(env, 'groq'), quotaPressure(env), getUsage(env, 'yt_units'), listPending(env),
+    aiProblems(env).catch(() => ({ down: false, problems: [] as { text: string }[] })),
   ]);
   return c.json({
     time: formatIST(new Date()), stopped, autopilot, quiet: describeQuiet(quiet),
     google: connected ? ((await writeEnabled(env)) ? 'read+write' : 'read') : 'off',
     ai: { gemini, groq }, quota: Math.round(pressure * 100), yt_units: ytUnits,
+    ai_alert: { down: aiNote.down, lines: aiNote.problems.map((p) => p.text) },
     pending, reminders: reminders.results.map((r) => ({ id: r.id, text: r.text, due: formatIST(r.due_at) })),
   });
 });
@@ -101,7 +104,7 @@ appRoutes.post('/chat', async (c) => {
   try {
     // X-Kira-Persona (friday|jarvis|edith) from the dashboard AI picker: tone + default specialist only. Unknown values are ignored.
     const persona = parsePersona(c.req.header('x-kira-persona') ?? b.persona);
-    const r = await handleText(c.env, 'app', text, { locked: !!b.locked, persona });
+    const r = await handleText(c.env, 'app', text, { locked: !!b.locked, persona, bg: (p) => { try { c.executionCtx.waitUntil(p); } catch { /* no execution context (tests): the work still runs */ } } });
     return c.json({ say: r.text, spoken: r.spoken, pending: r.pending, meta: r.meta });
   } catch (e) {
     console.error('app chat failed', String(e).slice(0, 200));
@@ -175,7 +178,7 @@ appRoutes.post('/chat/stream', async (c) => {
       if (await isStopped(c.env)) { await emit('final', { say: 'STOP mode on hai. Yahan "KIRA START" likho ya Settings mein START dabao.', pending: [] }); return; }
       emit('status', { type: 'think', step: 0 });
       if (fixP) await fixP; // the answer may use the new position
-      const r = await handleText(c.env, 'app', text, { locked: !!b.locked, persona, onEvent: (e) => { void emit(...turnEventToSse(e)); } });
+      const r = await handleText(c.env, 'app', text, { locked: !!b.locked, persona, bg: (p) => { try { c.executionCtx.waitUntil(p); } catch { /* no execution context (tests): the work still runs */ } }, onEvent: (e) => { void emit(...turnEventToSse(e)); } });
       await emit('final', { say: r.text, spoken: r.spoken, pending: r.pending, meta: r.meta });
     } catch (e) {
       console.error('app chat stream failed', String(e).slice(0, 200));
@@ -232,6 +235,47 @@ appRoutes.get('/feed', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT id,kind,text,ts FROM feed ORDER BY id DESC LIMIT 30').all();
   return c.json({ items: results });
 });
+
+// v5.7 Nateeje (Results): every answer KIRA made on its own (automations, briefs, teammates, YouTube drafts) and every file made in the dashboard.
+// The list and the files hold private text, so they wait for an unlocked phone like /feed. The count alone is just a number.
+appRoutes.get('/results/count', async (c) => c.json({ unseen: await unseenCount(c.env) }));
+appRoutes.get('/results', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  return c.json({ items: await listResults(c.env, c.req.query('kind') ?? '') });
+});
+appRoutes.post('/results/seen', async (c) => { await markSeen(c.env); return c.json({ ok: true }); });
+// Boss pins a chat answer (the "Nateeje mein rakho" button under a KIRA reply)
+appRoutes.post('/results/answer', async (c) => {
+  const b = await json(c);
+  if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+  const text = String(b.text ?? '').trim();
+  if (text.length < 2) return c.json({ error: 'Jawab khali hai.' }, 400);
+  const id = await saveAnswer(c.env, { source: 'chat', title: String(b.title ?? '').trim() || text.split('\n')[0], text });
+  return id ? c.json({ ok: true, id }) : c.json({ error: 'Save nahi ho paya.' }, 500);
+});
+// A file the dashboard just made (thumbnail, video, picture). Raw body, type in content-type, name/title in the query.
+appRoutes.post('/results/file', async (c) => {
+  if (c.req.header('x-kira-locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  const size = Number(c.req.header('content-length'));
+  if (Number.isFinite(size) && size > RESULT_MAX_FILE) return c.json({ error: `File ${RESULT_MAX_FILE / 1e6} MB se badi hai, isliye yahan save nahi hui. Download kar lo.` }, 413);
+  try {
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const id = await saveFile(c.env, { source: 'dashboard', title: c.req.query('title') ?? '', fname: c.req.query('name') ?? '', mime: c.req.header('content-type') ?? '', bytes });
+    return c.json({ ok: true, id });
+  } catch (e) {
+    if (e instanceof ResultRefusal) return c.json({ error: e.message }, 400);
+    console.error('result file failed', String(e).slice(0, 160));
+    return c.json({ error: 'File save nahi ho payi.' }, 500);
+  }
+});
+// A stored file comes back only as a download (attachment + nosniff), never rendered as a page.
+appRoutes.get('/results/:id/file', async (c) => {
+  if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+  const f = await loadFile(c.env, Number(c.req.param('id')));
+  if (!f) return c.json({ error: 'File nahi mili.' }, 404);
+  return new Response(f.bytes.buffer as ArrayBuffer, { headers: { 'content-type': f.mime, 'content-disposition': `attachment; filename="${f.fname}"`, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } });
+});
+appRoutes.delete('/results/:id', async (c) => (await deleteResult(c.env, Number(c.req.param('id')))) ? c.json({ ok: true }) : c.json({ error: 'nahi mila' }, 404));
 
 // Phase 13: read-only picture of tasks, habits, spending, birthdays, goals. Personal data, so never while locked.
 // Dashboard quick-add. Same rules as the chat tools: only plain adds, never deletes. Locked phone: only quick capture (task, habit, expense).

@@ -38,6 +38,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** KIRA HUD: glowing core, chat, approvals, and panels. Built in code on purpose (no libraries, nothing to configure). */
+/** v5.7: no first word from the server after this long, the answer comes from the phone's offline brain instead (longer when the server already said it is running a tool). */
+private const val SLOW_ANSWER_MS = 10_000L
+private const val SLOW_TOOL_MS = 25_000L
+
 class MainActivity : Activity() {
     companion object { @Volatile var visible = false; private const val CAMERA_REQ = 80; private const val REQ_BACKUP_SAVE = 81; private const val REQ_BACKUP_LOAD = 82 }
 
@@ -69,6 +73,8 @@ class MainActivity : Activity() {
     @Volatile private var inflight = 0
     @Volatile private var reqGen = 0 // bumped by Stop: an answer that arrives later is shown but not spoken
     private var emptyStreak = 0
+    @Volatile private var listenGen = 0 // bumped on every new/cancelled listen: callbacks of an old recogniser are ignored
+    private var srvRetry = 0 // consecutive transient recogniser failures (error 11 etc.), reset on a good session
     private var pendingBackup: String? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -227,7 +233,7 @@ class MainActivity : Activity() {
     }
     override fun onPause() { visible = false; if (convo || listening) stopAll(); live?.stop(); if (live != null) MicService.resumeMic(); super.onPause() } // Live mic is only on while the app is on screen
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i }
-    override fun onDestroy() { speaker.onDone = null; Hud.dismissCurrent(); recognizer?.destroy(); meeting?.stop(); Notifs.clearOngoing(this); super.onDestroy() }
+    override fun onDestroy() { listenGen++; speaker.onDone = null; Hud.dismissCurrent(); recognizer?.destroy(); meeting?.stop(); Notifs.clearOngoing(this); super.onDestroy() }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
     private fun append(t: String) {
@@ -386,13 +392,33 @@ class MainActivity : Activity() {
             // v5.0: the answer is written word by word (/chat/stream). Approval cards arrive inside the same chat, with the exact content and the buttons.
             val acc = StringBuilder()
             var fin: JSONObject? = null
-            // Speak while writing (English + fast voice): each finished sentence goes to the voice at once, so KIRA starts talking after the first sentence.
-            val canStream = store.voiceOn && store.fastVoice && lang.startsWith("en")
+            // Speak while writing (fast voice, ANY language): each finished sentence goes to the voice at once, so KIRA starts talking after the first sentence.
+            // v5.6: this used to be English only, so Hindi/Hinglish answers were spoken only after the whole reply (and its spoken copy) was written. Speaker picks the Hindi voice by itself when a sentence has Devanagari.
+            // v5.7: also with the natural server voice (fast voice OFF): sentences are fetched from /tts as they are written and played in order. Longer pieces there (fewer /tts calls, smoother voice).
+            val canStream = store.voiceOn
+            val serverVoice = !store.fastVoice
+            val minChunk = if (serverVoice) 40 else 12
+            // v5.7 watchdog: no first word from the server in 10 s (25 s once it says it runs a tool) -> cancel the stream and answer offline
+            val started = System.currentTimeMillis()
+            val gotAnswer = java.util.concurrent.atomic.AtomicBoolean(false)
+            val toolSeen = java.util.concurrent.atomic.AtomicBoolean(false)
+            val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+            val streamDone = java.util.concurrent.atomic.AtomicBoolean(false)
+            val callRef = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+            fun watch() {
+                core.postDelayed({
+                    if (streamDone.get() || gotAnswer.get() || gen != reqGen) return@postDelayed
+                    val limit = if (toolSeen.get()) SLOW_TOOL_MS else SLOW_ANSWER_MS
+                    if (System.currentTimeMillis() - started >= limit) { timedOut.set(true); callRef.get()?.cancel() } else watch()
+                }, 1000)
+            }
+            watch()
             var streaming = false
             var streamed = 0
-            var httpCode = Api.stream(this, "/chat/stream", body) { ev, d ->
+            var httpCode = Api.stream(this, "/chat/stream", body, { callRef.set(it) }) { ev, d ->
                 when (ev) {
                     "delta" -> {
+                        gotAnswer.set(true)
                         acc.append(d.optString("t")); val so = acc.toString()
                         if (gen == reqGen) ui { showLiveSoon(so) }
                         if (canStream && gen == reqGen) {
@@ -401,17 +427,23 @@ class MainActivity : Activity() {
                                 val ch = so[i]
                                 if (ch == '!' || ch == '?' || ch == '\n' || ch == '\u0964' || (ch == '.' && i + 1 < so.length && so[i + 1].isWhitespace())) { cut = i; break }
                             }
-                            if (cut >= streamed && cut + 1 - streamed >= 12) {
+                            if (cut >= streamed && cut + 1 - streamed >= minChunk) {
                                 val chunk = so.substring(streamed, cut + 1); streamed = cut + 1
                                 val first = !streaming; streaming = true
-                                ui { if (gen == reqGen) { if (first) { speaker.streamBegin(); core.state = CoreView.State.SPEAKING }; speaker.streamAdd(chunk) } }
+                                ui { if (gen == reqGen) { if (first) { speaker.streamBegin(serverVoice); core.state = CoreView.State.SPEAKING }; speaker.streamAdd(chunk) } }
                             }
                         }
                     }
                     "reset" -> { acc.setLength(0); streamed = 0; if (streaming) { streaming = false; ui { speaker.stop() } }; ui { clearLive() } }
-                    "status" -> { val kind = d.optString("type"); ui { status.text = if (kind == "tool") "KIRA: kaam kar rahi hoon..." else if (kind == "check") "KIRA: dobara check kar rahi hoon..." else "KIRA: soch rahi hoon..." } }
-                    "final" -> { fin = d }
+                    "status" -> { val kind = d.optString("type"); if (kind == "tool") toolSeen.set(true); ui { status.text = if (kind == "tool") "KIRA: kaam kar rahi hoon..." else if (kind == "check") "KIRA: dobara check kar rahi hoon..." else "KIRA: soch rahi hoon..." } }
+                    "final" -> { gotAnswer.set(true); fin = d }
                 }
+            }
+            streamDone.set(true)
+            if (timedOut.get() && fin == null) { // the server was too slow: the offline brain answers (unless Boss pressed Stop meanwhile)
+                if (gen != reqGen) return@bg
+                ui { clearLive(); toast("Server jawab dene mein der kar raha hai, offline jawab de rahi hoon") }
+                offlineReply(text); return@bg
             }
             var j: JSONObject? = fin
             if (j == null && httpCode != 401) { // the stream did not work: the plain /chat gives the same answer in one piece
@@ -475,14 +507,14 @@ class MainActivity : Activity() {
         if (live?.active == true) { stopAll(); return }
         if (convo) { stopAll("Continuous mode band"); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
-        convo = true; emptyStreak = 0
+        convo = true; emptyStreak = 0; srvRetry = 0
         toast("Continuous mode ON: bolte raho. Rokne ke liye Stop dabao")
         renderConvo(); listen()
     }
 
     /** Stops everything at once: the mic, whatever KIRA is saying, a Live session, and any answer that is still on its way. */
     private fun stopAll(msg: String? = null) {
-        convo = false; listening = false; reqGen++
+        convo = false; listening = false; reqGen++; listenGen++; srvRetry = 0
         try { recognizer?.cancel() } catch (_: Exception) { }
         speaker.stop()
         live?.let { if (it.active) it.stop() }
@@ -507,58 +539,104 @@ class MainActivity : Activity() {
         if (++emptyStreak >= 3) stopAll("Kuch sunai nahi diya, continuous mode band") else resumeConvo(250)
     }
 
+    /**
+     * Error 11 = ERROR_SERVER_DISCONNECTED: Google's speech service was killed or restarted under us (battery saver, update, or an
+     * on-device/offline recogniser that crashed). 10 = TOO_MANY_REQUESTS, 8 = BUSY, 5 = CLIENT are the same kind of passing fault.
+     * None of them is Boss's fault, so KIRA quietly builds a fresh recogniser (listening online) and tries again, and only tells Boss after 3 failed tries.
+     */
+    private fun isTransientSpeechError(e: Int) = e == 11 || e == 10 || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || e == SpeechRecognizer.ERROR_CLIENT || e == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || e == SpeechRecognizer.ERROR_NETWORK
+
+    private fun retryListenSoon(error: Int): Boolean {
+        if (srvRetry >= 3) return false
+        srvRetry++
+        if (error == 11 || error == 10) forceOnline = true // the offline/on-device recogniser is the usual one that drops: use the online one
+        val gen = ++listenGen
+        try { recognizer?.cancel() } catch (_: Exception) { }
+        try { recognizer?.destroy() } catch (_: Exception) { }
+        recognizer = null
+        listening = true // keeps the Stop button and the orb in "listening" while we reconnect
+        core.state = CoreView.State.LISTENING
+        // Back off a little more each time: a service that was just killed needs a moment to come back.
+        core.postDelayed({
+            if (gen == listenGen && !isFinishing && !isDestroyed) { listening = false; listen() }
+        }, 450L + srvRetry * 450L)
+        return true
+    }
+
+    private fun speechGaveUp(error: Int) {
+        listening = false; core.state = CoreView.State.IDLE; srvRetry = 0
+        val msg = if (error == 11) "Google ki speech service jud nahi pa rahi. Phone mein Settings > Apps > Google (ya Speech Services) > Storage > Cache clear karo, ya Play Store se update karo. Tab tak likhkar bolo."
+                  else "Sunne mein dikkat ($error)"
+        if (convo) stopAll(msg) else { MicService.resumeMic(); renderConvo(); toast(msg) }
+    }
+
     private fun listen() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); convo = false; renderConvo(); return }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("Is phone par speech recognition nahi hai"); convo = false; renderConvo(); return }
         speaker.stop()
         warmUp()
         MicService.pauseMic(if (convo) 20 * 60_000L else 25_000L)
-        recognizer?.destroy()
+        val myGen = ++listenGen
+        try { recognizer?.cancel() } catch (_: Exception) { }
+        try { recognizer?.destroy() } catch (_: Exception) { }
+        recognizer = null
         listening = true
         core.state = CoreView.State.LISTENING
         renderConvo()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { r ->
-            r.setRecognitionListener(object : RecognitionListener {
-                override fun onResults(b: Bundle?) {
-                    listening = false
-                    if (!convo) MicService.resumeMic()
-                    val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    input.setText("")
-                    if (t.isNullOrBlank()) { core.state = CoreView.State.IDLE; onEmpty() } else { emptyStreak = 0; ask(t) }
-                }
-                override fun onError(error: Int) {
+        val rec = try { SpeechRecognizer.createSpeechRecognizer(this) } catch (e: Exception) { null }
+        if (rec == null) { if (!retryListenSoon(11)) speechGaveUp(11); return }
+        recognizer = rec
+        rec.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(b: Bundle?) {
+                if (myGen != listenGen) return
+                listening = false; srvRetry = 0
+                if (!convo) MicService.resumeMic()
+                val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                input.setText("")
+                if (t.isNullOrBlank()) { core.state = CoreView.State.IDLE; onEmpty() } else { emptyStreak = 0; ask(t) }
+            }
+            override fun onError(error: Int) {
+                if (myGen != listenGen) return // a recogniser we already replaced or cancelled
+                if ((error == 12 || error == 13) && store.fastVoice && !forceOnline && Net.online(this@MainActivity)) { // no offline pack: listen online instead of failing
                     listening = false; core.state = CoreView.State.IDLE
-                    if ((error == 12 || error == 13) && store.fastVoice && !forceOnline && Net.online(this@MainActivity)) { // no offline pack: listen online instead of failing
-                        forceOnline = true; toast("Offline pack nahi mila, online sun rahi hoon. Tez ke liye Settings > Offline voice pack"); listen(); return
-                    }
-                    if (!convo) {
-                        MicService.resumeMic(); renderConvo()
-                        if (error == 12 || error == 13) toast("Offline bolne ke liye phone mein Hindi/English offline speech pack chahiye: Settings > Google > Voice > Offline speech recognition")
-                        else if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT && error != SpeechRecognizer.ERROR_CLIENT) toast("Sunne mein dikkat ($error)")
-                        return
-                    }
-                    when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> onEmpty()
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> if (++emptyStreak >= 3) stopAll("Sunne mein dikkat, continuous mode band") else resumeConvo(900)
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopAll("Mic ki permission do")
-                        12, 13 -> stopAll("Offline bolne ke liye phone mein offline speech pack chahiye")
-                        else -> stopAll("Sunne mein dikkat ($error), continuous mode band")
-                    }
+                    forceOnline = true; toast("Offline pack nahi mila, online sun rahi hoon. Tez ke liye Settings > Offline voice pack"); listen(); return
                 }
-                override fun onReadyForSpeech(p: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(v: Float) {}
-                override fun onBufferReceived(b: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onPartialResults(b: Bundle?) { b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { input.setText(it); input.setSelection(it.length) } }
-                override fun onEvent(t: Int, p: Bundle?) {}
-            })
-            r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                if (isTransientSpeechError(error)) {
+                    // A real "nobody spoke" is NO_MATCH / SPEECH_TIMEOUT (handled below). These are service hiccups: reconnect silently.
+                    if (retryListenSoon(error)) return
+                    if (convo && (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT)) { listening = false; core.state = CoreView.State.IDLE; srvRetry = 0; if (++emptyStreak >= 3) stopAll("Sunne mein dikkat, continuous mode band") else resumeConvo(900); return }
+                    speechGaveUp(error); return
+                }
+                listening = false; core.state = CoreView.State.IDLE
+                if (!convo) {
+                    MicService.resumeMic(); renderConvo()
+                    if (error == 12 || error == 13) toast("Offline bolne ke liye phone mein Hindi/English offline speech pack chahiye: Settings > Google > Voice > Offline speech recognition")
+                    else if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) toast("Sunne mein dikkat ($error)")
+                    return
+                }
+                when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> onEmpty()
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopAll("Mic ki permission do")
+                    12, 13 -> stopAll("Offline bolne ke liye phone mein offline speech pack chahiye")
+                    else -> stopAll("Sunne mein dikkat ($error), continuous mode band")
+                }
+            }
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onBeginningOfSpeech() { if (myGen == listenGen) srvRetry = 0 } // Boss is really being heard: the service works, the retry counter starts again
+            override fun onRmsChanged(v: Float) { if (myGen == listenGen) core.level = v }
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(b: Bundle?) { if (myGen == listenGen) b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { input.setText(it); input.setSelection(it.length) } }
+            override fun onEvent(t: Int, p: Bundle?) {}
+        })
+        try {
+            rec.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, (store.fastVoice && !forceOnline) || !Net.online(this)).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L))
-        }
+        } catch (e: Exception) { if (!retryListenSoon(11)) speechGaveUp(11) }
     }
 
     // ---- pairing
@@ -642,7 +720,7 @@ class MainActivity : Activity() {
         if (store.token.isEmpty()) { pair(); return }
         if (!Net.online(this)) { toast("Live voice ke liye internet chahiye. Bina net ke mic button se bolo: alarm, timer, call, kharcha sab chalega."); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { toast("Mic ki permission do"); return }
-        convo = false; listening = false; try { recognizer?.cancel() } catch (_: Exception) { }
+        convo = false; listening = false; listenGen++; try { recognizer?.cancel() } catch (_: Exception) { }
         speaker.stop()
         MicService.pauseMic(6 * 3_600_000L)
         live = LiveClient(this, object : LiveClient.Listener {

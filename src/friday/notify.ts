@@ -1,6 +1,7 @@
 import type { Env } from '../types.ts';
 import { getSetting } from '../db.ts';
 import { sendMessage } from '../telegram.ts';
+import { saveAnswer } from '../app/results.ts';
 import { pushToDevices } from '../app/push.ts';
 import { inQuiet, istParts, parseHHMM, fmtHHMM } from './schedule.ts';
 
@@ -12,6 +13,7 @@ import { inQuiet, istParts, parseHHMM, fmtHHMM } from './schedule.ts';
 export type Urgency = 'normal' | 'urgent' | 'silent';
 export const DEFAULT_QUIET = { start: 23 * 60, end: 7 * 60 };
 const HELD_CAP = 40;
+const KEEP_PROACTIVE = /^(brief:|automation|youtube|rules)/;
 
 export async function getQuiet(env: Env): Promise<{ start: number | null; end: number | null }> {
   const s = await getSetting(env, 'quiet_start'), e = await getSetting(env, 'quiet_end');
@@ -29,8 +31,10 @@ export async function isQuietNow(env: Env, now = Date.now()): Promise<boolean> {
 }
 
 /** Proactive FRIDAY message. Returns 'held' when it was parked for quiet hours. */
-export async function proactive(env: Env, kind: string, text: string, urgency: Urgency = 'normal'): Promise<'sent' | 'held'> {
+export async function proactive(env: Env, kind: string, text: string, urgency: Urgency = 'normal', markup?: { inline_keyboard: { text: string; callback_data: string }[][] }): Promise<'sent' | 'held'> {
   const quiet = await isQuietNow(env);
+  // v5.7: the full text is also kept in the dashboard's Nateeje tab (the quiet-hours copy below is cut to 1800 chars, the Telegram digest to a few lines)
+  if (KEEP_PROACTIVE.test(kind)) await saveAnswer(env, { source: kind.startsWith('brief:') ? 'brief' : kind, title: kind.startsWith('brief:') ? `Brief: ${kind.slice(6)}` : `${kind}: ${text.split('\n')[0]}`, text });
   if (quiet && urgency === 'normal') {
     await env.DB.batch([
       env.DB.prepare('INSERT INTO held(kind,text,ts) VALUES(?,?,?)').bind(kind, text.slice(0, 1800), Date.now()),
@@ -38,7 +42,7 @@ export async function proactive(env: Env, kind: string, text: string, urgency: U
     ]);
     return 'held';
   }
-  await sendMessage(env, String(env.OWNER_CHAT_ID), text, undefined, { silent: quiet && urgency === 'silent' });
+  await sendMessage(env, String(env.OWNER_CHAT_ID), text, markup, { silent: quiet && urgency === 'silent' });
   await toApp(env, kind, text, quiet && urgency === 'silent');
   return 'sent';
 }

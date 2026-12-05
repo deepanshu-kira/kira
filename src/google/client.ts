@@ -52,7 +52,25 @@ async function tokenCall(env: Env, params: Record<string, string>): Promise<any>
   return data;
 }
 
+// v5.6: the decrypted access token is kept in memory for its lifetime (per isolate). Every Google call used to read 2 settings and decrypt again, mail/calendar/YouTube alike.
+const tokMemo = new WeakMap<object, { tok: string; exp: number }>();
+
+/** v5.6: short read cache for Google answers (YouTube numbers, video lists). Any write (post/put/delete/upload) empties it, so Boss never sees his own change as stale. */
+const readMemo = new WeakMap<object, Map<string, { at: number; v: unknown }>>();
+export async function gcached<T>(env: Env, key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+  let m = readMemo.get(env.DB as object);
+  if (!m) { m = new Map(); readMemo.set(env.DB as object, m); }
+  const hit = m.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.v as T;
+  const v = await fn();
+  m.set(key, { at: Date.now(), v });
+  if (m.size > 40) { const first = m.keys().next().value; if (first !== undefined) m.delete(first); }
+  return v;
+}
+export const gcacheClear = (env: Env): void => { readMemo.delete(env.DB as object); };
+
 async function saveAccess(env: Env, data: any): Promise<string> {
+  tokMemo.set(env.DB as object, { tok: data.access_token, exp: Date.now() + (Number(data.expires_in) || 3600) * 1000 });
   await setSetting(env, 'g_access', await encrypt(env.TOKEN_ENC_KEY!, data.access_token));
   await setSetting(env, 'g_access_exp', String(Date.now() + (Number(data.expires_in) || 3600) * 1000));
   return data.access_token as string;
@@ -87,6 +105,7 @@ export async function disconnect(env: Env): Promise<void> {
       });
     } catch { /* best effort */ }
   }
+  tokMemo.delete(env.DB as object); gcacheClear(env);
   for (const k of ['g_refresh', 'g_access', 'g_access_exp', 'g_state', 'g_write']) await setSetting(env, k, '');
   await audit(env, 'google_disconnect', 'L0', 'ok');
 }
@@ -94,16 +113,18 @@ export async function disconnect(env: Env): Promise<void> {
 async function accessToken(env: Env, force = false): Promise<string> {
   need(env);
   if (!force) {
+    const m = tokMemo.get(env.DB as object);
+    if (m && m.exp > Date.now() + 60_000) return m.tok;
     const enc = await getSetting(env, 'g_access');
     const exp = Number((await getSetting(env, 'g_access_exp')) ?? 0);
-    if (enc && exp > Date.now() + 60_000) return decrypt(env.TOKEN_ENC_KEY!, enc);
+    if (enc && exp > Date.now() + 60_000) { const tok = await decrypt(env.TOKEN_ENC_KEY!, enc); tokMemo.set(env.DB as object, { tok, exp }); return tok; }
   }
   const rEnc = await getSetting(env, 'g_refresh');
   if (!rEnc) throw new GoogleNotConnected();
   try {
     return await saveAccess(env, await tokenCall(env, { grant_type: 'refresh_token', refresh_token: await decrypt(env.TOKEN_ENC_KEY!, rEnc) }));
   } catch (e: any) {
-    if (e?.code === 'invalid_grant') { // revoked, or OAuth app still in "Testing" (7-day expiry)
+    if (e?.code === 'invalid_grant') { tokMemo.delete(env.DB as object); // revoked, or OAuth app still in "Testing" (7-day expiry)
       await setSetting(env, 'g_refresh', '');
       throw new GoogleNotConnected();
     }
@@ -139,6 +160,7 @@ export async function gpost(env: Env, url: string, body: unknown): Promise<any> 
       if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
       throw new Error(`google api ${res.status}: ${t}`);
     }
+    gcacheClear(env);
     return res.json();
   }
   throw new GoogleNotConnected();
@@ -157,6 +179,7 @@ export async function gput(env: Env, url: string, body: unknown): Promise<any> {
       if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
       throw new Error(`google api ${res.status}: ${t}`);
     }
+    gcacheClear(env);
     return res.json();
   }
   throw new GoogleNotConnected();
@@ -183,6 +206,7 @@ export async function gresumable(env: Env, url: string, metadata: unknown, size:
       if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
       throw new Error(`google api ${res.status}: ${t}`);
     }
+    gcacheClear(env);
     const loc = res.headers.get('location');
     if (!loc || !loc.startsWith('https://')) throw new Error('google upload: session URL nahi mila');
     return loc;
@@ -200,6 +224,7 @@ export async function gdelete(env: Env, url: string): Promise<void> {
       if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
       throw new Error(`google api ${res.status}: ${t}`);
     }
+    gcacheClear(env);
     return;
   }
   throw new GoogleNotConnected();
@@ -215,6 +240,7 @@ export async function gpostRaw(env: Env, url: string, body: BodyInit, contentTyp
       if (res.status === 403 && /insufficient|scope|permission/i.test(t)) throw new GoogleNeedsWrite();
       throw new Error(`google api ${res.status}: ${t}`);
     }
+    gcacheClear(env);
     return res.json().catch(() => ({}));
   }
   throw new GoogleNotConnected();

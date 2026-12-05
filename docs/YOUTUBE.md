@@ -23,6 +23,8 @@
 - Thumbnail maker aur simple video maker (text slides + photos + KIRA ki awaaz).
 - Nayi upload dikhne par notification (SEO apne aap nahi lagta; bolo "is video ka SEO kar do").
 
+**v5.6 turant jawab (bina AI call ke):** "mere subscribers kitne hain", "meri latest video kaisi chal rahi hai", "mere videos dikhao", "comments dikhao", "mere playlists", "comments ka mood", "content plan dikhao", "channel audit karo". YouTube tab 45 second ka cache use karta hai: "Taaza karo" dabao to naya data aata hai; apna koi badlaav karte hi cache apne aap saaf ho jata hai.
+
 Voice/chat ke example: "mera channel kaisa chal raha hai", "meri last video ka SEO kar do", "is video ke comments ke reply banao".
 
 ## Dashboard se upload (naya ya dobara)

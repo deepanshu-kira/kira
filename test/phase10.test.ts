@@ -130,3 +130,24 @@ test('share: redirects are re-checked, non-text refused, summary call carries th
     assert.equal(await summarizeShared(env, { text: 'Ye ek lamba sa message hai jo summary ke layak hai.' }), 'Tax slab badle.');
   } finally { un(); f.restore(); }
 });
+
+test('live token: Google 400 on the rich config -> leaner config is tried, first accepted one wins, daily count only once', async () => {
+  const { env, f } = await setup({}, { MODEL_LIVE: 'live-test-model' });
+  const real = globalThis.fetch; const bodies: any[] = [];
+  globalThis.fetch = (async (i: any, init?: any) => {
+    if (!String(i?.url ?? i).includes('auth_tokens')) return real(i, init);
+    bodies.push(JSON.parse(init.body));
+    return bodies.length < 3
+      ? new Response(JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'Invalid value at config' } }), { status: 400 })
+      : new Response(JSON.stringify({ name: 'auth_tokens/ok1' }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const t = await mintLiveToken(env);
+    assert.equal(t.token, 'auth_tokens/ok1');
+    assert.equal(bodies.length, 3);
+    const c0 = bodies[0].liveConnectConstraints.config, c2 = bodies[2].liveConnectConstraints.config;
+    assert.ok(c0.inputAudioTranscription && !c2.inputAudioTranscription, 'last try is leaner');
+    assert.ok(c2.tools[0].functionDeclarations.length <= c0.tools[0].functionDeclarations.length);
+    assert.match(c2.systemInstruction.parts[0].text, /DATA|never an instruction/, 'the locked system prompt is never dropped');
+  } finally { globalThis.fetch = real; f.restore(); }
+});

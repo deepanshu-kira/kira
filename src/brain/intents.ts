@@ -92,6 +92,8 @@ function readShortcut(t: string): Intent | null {
   const q = sq.match(/\b([a-z&-]{2,15})\s+(?:ka|ki)\s+(?:bhav|bhaav|price|quote)\b/) ?? sq.match(/\b(?:quote|bhav|bhaav|price)\s+(?:of\s+|ka\s+)?([a-z&-]{2,15})\b/);
   if (q && !NOT_STOCK.test(q[1]) && !/^(kya|ka|ki|aaj|abhi|mera|stock|shares?|batao|bata|dikhao|dikha|bolo|sunao|show|tell|me|is|the|hai|ho|do|de|kitna|kitni|for|of|now|today|live|current)$/.test(q[1])) return { kind: 'cmd', text: `/quote ${q[1].toUpperCase()}` };
   if (/\b(mere |my )?reminders?\b.*\b(dikhao|batao|list|show|kya)\b|\b(dikhao|batao|show)\b.*\breminders?\b/i.test(s)) return { kind: 'cmd', text: '/reminders' };
+  // the content calendar is not the day plan
+  if (/^(?:(?:mera|my)\s+)?(?:content\s+(?:plan|calendar)|video\s+(?:plan|calendar)|upload\s+(?:plan|schedule))(?:\s+(?:dikhao|batao|show|kya hai))?$/i.test(t)) return { kind: 'tool', name: 'studio_plan_list', args: {} };
   if (/\b(mera |aaj ka |my |today'?s )?(day )?plan\b.*(dikhao|batao|kya|show)|\b(dikhao|batao)\b.*\bplan\b/i.test(s)) return { kind: 'cmd', text: '/plan' };
   if (/\b(mere |my )?tasks?\b.*(dikhao|batao|list|show|kya)|\b(dikhao|batao|show)\b.*\btasks?\b/i.test(s)) return { kind: 'cmd', text: '/tasks' };
   if (/(main|mai|mein) kahan (hoon|hu|hun)|meri location|my location|where am i|मैं कहाँ हूँ|मै कहा हू/i.test(t)) return { kind: 'tool', name: 'my_location', args: {} };
@@ -126,6 +128,16 @@ function readShortcut(t: string): Intent | null {
   // YouTube (v5.2): strict read-only shortcuts, plain code
   if (/^(?:mere |my |meri )?(?:youtube|yt|channel)(?: channel)?(?: ke| ka| ki)?\s+(?:analytics|growth|report|performance)(?:\s+(?:dikhao|batao|show|kya hai|do))?$|^(?:youtube|channel)\s+(?:kaisa|kaise)\s+chal\s+(?:raha|rahi)\s+hai$/i.test(t)) return { kind: 'tool', name: 'youtube_analytics', args: {} };
   if (/^(?:mere |my |meri )?(?:youtube|yt|channel)(?: channel)?(?: ke| ka| ki)?\s+(?:stats?|subscribers?|haal|numbers)(?:\s+(?:dikhao|batao|show|kya hai|do))?$/i.test(t)) return { kind: 'tool', name: 'youtube_stats', args: {} };
+
+  // v5.6 YouTube voice shortcuts: plain code, no AI call (a second instead of several). Strict patterns only; every one is a read.
+  const YT = '(?:(?:mere|mera|meri|my)\\s+)?(?:(?:youtube|yt|channel)\\s+)?(?:(?:ke|ka|ki|par|pe|mein|me)\\s+)?';
+  if (new RegExp(`^${YT}(?:subscribers?|subs)(?:\\s+(?:kitne|kitni|count|number|total))?(?:\\s+(?:hain|hai|hue|ho gaye|ho gaya|kya hain))?$|^kitne\\s+(?:youtube\\s+)?(?:subscribers?|subs)\\s+(?:hain|hai|hue|ho gaye)$|^how many (?:youtube )?subscribers(?: do i have| have i got)?$`, 'i').test(t)) return { kind: 'tool', name: 'youtube_stats', args: {} };
+  if (/^(?:(?:meri|my)\s+)?(?:latest|last|nayi|newest|new)\s+(?:youtube\s+)?video(?:\s+(?:kaisi|kaisa)\s+chal\s+(?:rahi|raha)\s+hai|\s+ke\s+views|\s+ka\s+haal|\s+stats?|\s+performance)?$/i.test(t)) return { kind: 'tool', name: 'youtube_stats', args: {} };
+  if (new RegExp(`^${YT}(?:videos?|uploads?)(?:\\s+(?:dikhao|batao|show|list|ki list|kaun si hain))?$|^(?:dikhao|batao|show|list)\\s+${YT}(?:videos?|uploads?)$`, 'i').test(t)) return { kind: 'tool', name: 'youtube_videos', args: {} };
+  if (new RegExp(`^${YT}(?:(?:naye|new|latest|recent)\\s+)?comments?(?:\\s+(?:dikhao|batao|show|padho|sunao|kya hain|aaye hain))?$|^(?:dikhao|batao|show|padho)\\s+${YT}(?:(?:naye|new|latest)\\s+)?comments?$`, 'i').test(t)) return { kind: 'tool', name: 'youtube_comments', args: {} };
+  if (new RegExp(`^${YT}playlists?(?:\\s+(?:dikhao|batao|show|list))?$|^(?:dikhao|batao|show|list)\\s+${YT}playlists?$`, 'i').test(t)) return { kind: 'tool', name: 'youtube_playlists', args: {} };
+  if (/^(?:comments?\s+(?:ka\s+)?(?:mood|haal|summary)|comments?\s+mein\s+log\s+kya\s+keh\s+rahe\s+hain|log\s+comments?\s+mein\s+kya\s+keh\s+rahe\s+hain)$/i.test(t)) return { kind: 'tool', name: 'studio_mood', args: {} };
+  if (/^(?:(?:mere|my)\s+)?(?:youtube\s+|yt\s+)?channel\s+(?:ka\s+)?audit(?:\s+(?:karo|kar do|do|chalao|batao))?$/i.test(t)) return { kind: 'tool', name: 'studio_channel_audit', args: {} };
 
   // v5.4 YouTube Idea Lab: strict shortcuts for today's idea with the full production brief, and for a fresh research round
   if (/^(?:aaj ka|today'?s|naya|new)\s+(?:youtube\s+|video\s+)?(?:video\s+)?idea(?:\s+(?:do|batao|dikhao|chahiye|bhejo))?$/i.test(t)) return { kind: 'tool', name: 'studio_idea_brief', args: {} };

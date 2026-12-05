@@ -117,8 +117,9 @@ export async function searchFacts(env: Env, query: string, limit = 6): Promise<F
   }
   const out = [...found.values()].slice(0, limit);
   if (out.length) {
-    await env.DB.prepare(`UPDATE facts SET last_used=? WHERE id IN (${out.map(() => '?').join(',')})`)
-      .bind(Date.now(), ...out.map((f) => f.id)).run();
+    // bookkeeping only: the answer does not wait for it
+    void env.DB.prepare(`UPDATE facts SET last_used=? WHERE id IN (${out.map(() => '?').join(',')})`)
+      .bind(Date.now(), ...out.map((f) => f.id)).run().catch(() => undefined);
   }
   return out;
 }

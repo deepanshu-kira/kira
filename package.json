@@ -1,6 +1,6 @@
 {
   "name": "kira",
-  "version": "5.4.4",
+  "version": "5.7.0",
   "private": true,
   "type": "module",
   "scripts": {

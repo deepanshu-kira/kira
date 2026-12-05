@@ -250,3 +250,12 @@ CREATE TABLE IF NOT EXISTS docs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT
 CREATE TABLE IF NOT EXISTS doc_chunks (id INTEGER PRIMARY KEY AUTOINCREMENT, doc_id INTEGER NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS doc_fts USING fts5(text, chunk_id UNINDEXED, tokenize='unicode61');
+
+-- v5.7 Nateeje (Results): every answer KIRA made on its own and every file made in the dashboard. File bytes live in result_chunks as base64 pieces (a D1 row may be 2 MB).
+CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', mime TEXT NOT NULL DEFAULT '', fname TEXT NOT NULL DEFAULT '', bytes INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_results_ts ON results(ts);
+CREATE TABLE IF NOT EXISTS result_chunks (result_id INTEGER NOT NULL, idx INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(result_id, idx));
+
+-- v5.7 YouTube thumbnail memory (which thumbnail was put on which video, and the CTR Boss read in YouTube Studio).
+CREATE TABLE IF NOT EXISTS yt_thumbs (id INTEGER PRIMARY KEY AUTOINCREMENT, video_id TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', ctr REAL, impressions INTEGER, set_at INTEGER NOT NULL, measured_at INTEGER);
+CREATE INDEX IF NOT EXISTS idx_yt_thumbs_video ON yt_thumbs(video_id);

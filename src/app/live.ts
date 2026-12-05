@@ -50,7 +50,7 @@ export function toDeclarations(specs: Spec[]) {
     const required = entries.filter(([, v]) => v.required).map(([k]) => k);
     return {
       name: s.name,
-      description: s.description.slice(0, 300),
+      description: (s.description || s.name).slice(0, 300), // Google answers 400 INVALID_ARGUMENT for an empty description
       ...(entries.length
         ? { parameters: { type: 'OBJECT', properties: Object.fromEntries(entries.map(([k, v]) => [k, { type: v.type === 'number' ? 'NUMBER' : 'STRING' }])), ...(required.length ? { required } : {}) } }
         : {}),
@@ -91,41 +91,57 @@ export async function mintLiveToken(env: Env, personaRaw?: unknown): Promise<Liv
   if ((await getUsage(env, 'live_tokens')) >= LIVE_DAILY_CAP) throw new ToolRefusal(`Aaj ki Live voice limit (${LIVE_DAILY_CAP} session) poori ho gayi.`);
   const now = Date.now();
   const expires = new Date(now + 30 * 60_000).toISOString();
-  const config = {
-    sessionResumption: {}, responseModalities: ['AUDIO'],
-    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: persona ? voiceFor(env, persona) : LIVE_VOICE } } },
+  const persona0 = persona ? voiceFor(env, persona) : LIVE_VOICE;
+  const core = new Set(LIVE_CORE);
+  const coreSpecs = toolSpecs().filter((t) => core.has(t.name));
+  const full = liveSpecs(env);
+  const mk = (specs: Spec[], opts: { transcribe: boolean; voice: boolean; resume: boolean }) => ({
+    ...(opts.resume ? { sessionResumption: {} } : {}), responseModalities: ['AUDIO'],
+    ...(opts.voice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: persona0 } } } } : {}),
     systemInstruction: { parts: [{ text: liveSystem(persona) }] },
-    tools: [{ functionDeclarations: toDeclarations(liveSpecs(env)) }],
-    inputAudioTranscription: {}, outputAudioTranscription: {},
-  };
-  let last = { status: 0, why: '' };
-  for (const model of liveModels(env)) {
-    let res: Response;
-    try {
-      res = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-        body: JSON.stringify({ uses: 1, expireTime: expires, newSessionExpireTime: new Date(now + 60_000).toISOString(), liveConnectConstraints: { model: `models/${model}`, config } }),
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch (e) { console.error('live token network error', model, String(e).slice(0, 120)); last = { status: 0, why: 'network' }; break; }
-    const text = await res.text().catch(() => '');
-    let j: any = {}; try { j = JSON.parse(text); } catch { /* not JSON */ }
-    if (res.ok && typeof j?.name === 'string' && j.name) {
-      await bumpUsage(env, 'live_tokens'); // only a session that really started counts against the daily limit
-      await audit(env, 'live_token', 'L0', 'ok', `model=${model}`);
-      return { token: j.name, model, ws: LIVE_WS, ws_alt: LIVE_WS_ALT, expires };
+    tools: [{ functionDeclarations: toDeclarations(specs) }],
+    ...(opts.transcribe ? { inputAudioTranscription: {}, outputAudioTranscription: {} } : {}),
+  });
+  // Google answers 400 INVALID_ARGUMENT when ANY part of the locked config is not accepted (an over-long tool list, a field the token endpoint does not take, ...).
+  // So the Worker tries a ladder from the richest config to the leanest one; the first one Google accepts wins. The phone sets the fields that are left out itself.
+  const ladder: { name: string; config: ReturnType<typeof mk> }[] = [
+    { name: 'full', config: mk(full, { transcribe: true, voice: true, resume: true }) },
+    ...(full.length > coreSpecs.length ? [{ name: 'core-tools', config: mk(coreSpecs, { transcribe: true, voice: true, resume: true }) }] : []),
+    { name: 'lean', config: mk(coreSpecs, { transcribe: false, voice: true, resume: true }) },
+    { name: 'bare', config: mk(coreSpecs, { transcribe: false, voice: false, resume: false }) },
+  ];
+  let last = { status: 0, why: '', msg: '' };
+  outer: for (const model of liveModels(env)) {
+    for (const step of ladder) {
+      let res: Response;
+      try {
+        res = await fetch('https://generativelanguage.googleapis.com/v1beta/auth_tokens', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+          body: JSON.stringify({ uses: 1, expireTime: expires, newSessionExpireTime: new Date(now + 60_000).toISOString(), liveConnectConstraints: { model: `models/${model}`, config: step.config } }),
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch (e) { console.error('live token network error', model, String(e).slice(0, 120)); last = { status: 0, why: 'network', msg: '' }; break outer; }
+      const text = await res.text().catch(() => '');
+      let j: any = {}; try { j = JSON.parse(text); } catch { /* not JSON */ }
+      if (res.ok && typeof j?.name === 'string' && j.name) {
+        await bumpUsage(env, 'live_tokens'); // only a session that really started counts against the daily limit
+        await audit(env, 'live_token', 'L0', 'ok', `model=${model} config=${step.name}`);
+        return { token: j.name, model, ws: LIVE_WS, ws_alt: LIVE_WS_ALT, expires };
+      }
+      // Google's reason goes to the Worker log. The phone only gets the status, Google's short status word and a short, key-stripped hint of WHICH field was refused.
+      console.error('live token failed', model, step.name, res.status, text.slice(0, 400).replace(/AIza[\w-]{20,}/g, '[key]'));
+      const word = typeof j?.error?.status === 'string' && /^[A-Z_]{3,30}$/.test(j.error.status) ? j.error.status : '';
+      const raw = typeof j?.error?.message === 'string' ? j.error.message : '';
+      const msg = /(unknown name|invalid value|invalid JSON|too many|exceeds|not supported|unsupported|not found)/i.test(raw) ? raw.replace(/\s+/g, ' ').replace(/AIza[\w-]{20,}/g, '[key]').replace(env.GEMINI_API_KEY, '[key]').slice(0, 140) : '';
+      last = { status: res.status, why: word, msg };
+      if (res.status !== 400) { if (res.status === 404) continue outer; break outer; } // 400 = try the next, leaner config; 404 = this model is gone, next model
     }
-    // Google's reason goes to the Worker log (never to the phone, it can echo request text). The phone only gets the status and Google's short status word.
-    console.error('live token failed', model, res.status, text.slice(0, 300).replace(/AIza[\w-]{20,}/g, '[key]'));
-    const word = typeof j?.error?.status === 'string' && /^[A-Z_]{3,30}$/.test(j.error.status) ? j.error.status : '';
-    last = { status: res.status, why: word };
-    if (res.status !== 400 && res.status !== 404) break; // only a bad/retired model is worth trying the next model for
   }
-  await audit(env, 'live_token', 'L0', 'error', `status=${last.status} ${last.why}`.trim());
+  await audit(env, 'live_token', 'L0', 'error', `status=${last.status} ${last.why} ${last.msg}`.trim());
   const hint = last.status === 404 || last.why === 'NOT_FOUND' ? ' Model band ho sakta hai: wrangler.jsonc mein MODEL_LIVE ko gemini-3.8-live karo.'
     : last.status === 403 || last.status === 401 ? ' API key ya uski permission check karo.'
     : last.status === 429 ? ' Google ki limit lagi hai, thodi der baad.' : '';
-  throw new ToolRefusal(`Live voice ka token nahi mila (Google ${last.status || 'network'}${last.why ? ' ' + last.why : ''}).${hint}`.trim());
+  throw new ToolRefusal(`Live voice ka token nahi mila (Google ${last.status || 'network'}${last.why ? ' ' + last.why : ''}${last.msg ? ': ' + last.msg : ''}).${hint}`.trim());
 }
 
 export interface LiveToolResult { ok: boolean; text: string; pending?: PendingInfo }

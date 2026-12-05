@@ -58,6 +58,8 @@ export async function housekeeping(env: Env, now = Date.now()): Promise<boolean>
   const old = (d: number) => now - d * DAY;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM seen_hooks WHERE ts < ?').bind(old(1)),
+    env.DB.prepare("DELETE FROM result_chunks WHERE result_id IN (SELECT id FROM results WHERE ts < ? AND kind='file')").bind(old(14)),
+    env.DB.prepare("DELETE FROM results WHERE (kind='file' AND ts < ?) OR ts < ?").bind(old(14), old(60)),
     env.DB.prepare('DELETE FROM offline_seen WHERE ts < ?').bind(old(40)),
     env.DB.prepare('DELETE FROM audit WHERE ts < ?').bind(old(90)),
     env.DB.prepare("DELETE FROM outbox WHERE status IN ('done','failed','expired') AND created_at < ?").bind(old(7)),

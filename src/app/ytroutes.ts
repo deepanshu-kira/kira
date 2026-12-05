@@ -1,12 +1,16 @@
 import type { Hono } from 'hono';
 import type { Env } from '../types.ts';
-import { addUsage, audit, isStopped } from '../db.ts';
+import { addUsage, audit, getUsage, isStopped } from '../db.ts';
 import { AIUnavailable } from '../ai/provider.ts';
+import { saveAnswer } from './results.ts';
+import { classifyComment, recordThumb } from '../google/ytinsight.ts';
 import { friendlyError, ToolRefusal } from '../tools/errors.ts';
 import { cleanMeta, startUpload, uploadQuotaError, videoSnippet } from '../google/youtube.ts';
-import { gget } from '../google/client.ts';
+import { gcacheClear, gcached, gget } from '../google/client.ts';
 import { executeTool } from '../tools/exec.ts';
 import { analyzeFile, analyzeFrames, analyzeYoutube, loadAnalysis, storyboard, MAX_FILE_BYTES } from '../ai/ytvideo.ts';
+import { generateImage, type Aspect } from '../ai/ytimage.ts';
+import { loadBank, loadBossNiche } from '../ai/ytlab.ts';
 import { analyticsReport, channelInfo, myUploads, myPlaylists, setThumbnail, THUMB_MAX_BYTES, videoComments, videoIdFrom } from '../google/ytx.ts';
 
 // v5.2 YouTube tab of the dashboard (the same server also serves the PWA inside the app). Every route needs the device token (set in routes.ts).
@@ -26,26 +30,48 @@ const fail = (c: any, e: unknown, fallback: string) => c.json({ error: e instanc
 
 export function mountYoutube(app: App): void {
   // channel numbers + newest videos + analytics text, for the tab's first screen (about 4 quota units)
+  // v5.6: the answer is kept for 45 seconds (any change Boss makes empties it), so opening the tab again, or changing the days and back, is instant and costs no quota.
+  // "Refresh" in the tab sends fresh=1. An answer that had an error in it is never kept.
   app.get('/yt/overview', async (c) => {
     const days = Math.min(90, Math.max(7, Number(c.req.query('days')) || 28));
-    const [ch, vs, an, pl] = await Promise.allSettled([channelInfo(c.env), myUploads(c.env, 15), analyticsReport(c.env, days), myPlaylists(c.env)]);
-    const err = (r: PromiseSettledResult<unknown>) => (r.status === 'rejected' ? (friendlyError(r.reason) ?? 'nahi mila') : null);
-    return c.json({
-      channel: ch.status === 'fulfilled' ? ch.value : null, channel_error: err(ch),
-      videos: vs.status === 'fulfilled' ? vs.value : [], videos_error: err(vs),
-      analytics: an.status === 'fulfilled' ? an.value : null, analytics_error: err(an),
-      playlists: pl.status === 'fulfilled' ? pl.value : [],
-    });
+    const build = async () => {
+      const [ch, vs, an, pl] = await Promise.allSettled([channelInfo(c.env), myUploads(c.env, 15), analyticsReport(c.env, days), myPlaylists(c.env)]);
+      const err = (r: PromiseSettledResult<unknown>) => (r.status === 'rejected' ? (friendlyError(r.reason) ?? 'nahi mila') : null);
+      return {
+        channel: ch.status === 'fulfilled' ? ch.value : null, channel_error: err(ch),
+        videos: vs.status === 'fulfilled' ? vs.value : [], videos_error: err(vs),
+        analytics: an.status === 'fulfilled' ? an.value : null, analytics_error: err(an),
+        playlists: pl.status === 'fulfilled' ? pl.value : [],
+      };
+    };
+    if (c.req.query('fresh') === '1') gcacheClear(c.env);
+    const key = `overview:${days}`;
+    const out = await gcached(c.env, key, 45_000, async () => ({ ...(await build()), at: Date.now() }));
+    if (out.channel_error || out.videos_error) gcacheClear(c.env);
+    return c.json({ ...out, units: await getUsage(c.env, 'yt_units'), units_cap: 10_000 }); // v5.7: today's quota use is never cached
   });
 
   app.get('/yt/comments', async (c) => {
     const id = videoIdFrom(c.req.query('video_id'));
     if (!id) return c.json({ error: 'video id galat hai' }, 400);
-    try { return c.json({ items: await videoComments(c.env, id, 25, 'time') }); } catch (e) { return fail(c, e, 'Comments nahi mile.'); }
+    try { return c.json({ items: (await videoComments(c.env, id, 40, 'time')).map((x) => ({ ...x, kind: classifyComment(x.text) })) }); } catch (e) { return fail(c, e, 'Comments nahi mile.'); }
   });
 
   // Upload from this browser. Like the thumbnail button this is Boss's own click (he confirms the exact text on screen, no AI in between);
   // youtube_upload asked for by the AI still needs an approval card. The server only opens the session: the video bytes go browser -> YouTube.
+  // v5.7: reply drafts for the newest comments (questions first, spam skipped). Nothing is posted: posting is youtube_reply_batch, which is an approval card.
+  app.post('/yt/reply-drafts', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+    const id = videoIdFrom(b.video_id);
+    if (!id) return c.json({ error: 'video id galat hai' }, 400);
+    try {
+      const r = await executeTool(c.env, 'studio_reply_drafts', { video_id: id, count: 8 }, 'owner', { locked: false });
+      return r.ok ? c.json({ text: r.text }) : c.json({ error: r.text }, 422);
+    } catch (e) { return fail(c, e, 'Reply drafts nahi bane.'); }
+  });
+
   app.post('/yt/upload-start', async (c) => {
     const b = await json(c);
     if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
@@ -101,7 +127,7 @@ export function mountYoutube(app: App): void {
     if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
     const id = videoIdFrom(b.video ?? b.url);
     if (!id) return c.json({ error: 'YouTube link ya video id chahiye.' }, 400);
-    try { const r = await analyzeYoutube(c.env, id, String(b.note ?? '')); return c.json({ id: r.id, draft: r.a, text: r.text }); }
+    try { const r = await analyzeYoutube(c.env, id, String(b.note ?? '')); await saveAnswer(c.env, { source: 'youtube', title: `Video analysis: ${id}`, text: r.text }); return c.json({ id: r.id, draft: r.a, text: r.text }); }
     catch (e) { return fail(c, e, 'Video analyze nahi ho payi.'); }
   });
 
@@ -113,6 +139,7 @@ export function mountYoutube(app: App): void {
     const frames = Array.isArray(b.frames) ? b.frames.map((f: any) => ({ mime: String(f?.mime ?? ''), b64: String(f?.data ?? '') })) : [];
     try {
       const r = await analyzeFrames(c.env, { frames, durationSec: Number(b.duration) || 0, times: Array.isArray(b.times) ? b.times.map(Number).filter(Number.isFinite) : [], name: String(b.name ?? 'video'), note: String(b.note ?? '') });
+      await saveAnswer(c.env, { source: 'youtube', title: `Video analysis: ${String(b.name ?? 'video').slice(0, 60)}`, text: r.text });
       return c.json({ id: r.id, draft: r.a, text: r.text });
     } catch (e) { return fail(c, e, 'Frames analyze nahi ho paye.'); }
   });
@@ -127,7 +154,7 @@ export function mountYoutube(app: App): void {
     if (size > MAX_FILE_BYTES) return c.json({ error: 'Video 90 MB se badi hai. Frames wala tareeka use karo.' }, 413);
     let note = '', name = 'video';
     try { note = decodeURIComponent(c.req.header('x-note') ?? ''); name = decodeURIComponent(c.req.header('x-file-name') ?? 'video'); } catch { /* bad header text: ignore */ }
-    try { const r = await analyzeFile(c.env, body, size, String(c.req.header('x-file-mime') ?? ''), name, note); return c.json({ id: r.id, draft: r.a, text: r.text }); }
+    try { const r = await analyzeFile(c.env, body, size, String(c.req.header('x-file-mime') ?? ''), name, note); await saveAnswer(c.env, { source: 'youtube', title: `Video analysis: ${name.slice(0, 60)}`, text: r.text }); return c.json({ id: r.id, draft: r.a, text: r.text }); }
     catch (e) { return fail(c, e, 'Video analyze nahi ho payi.'); }
   });
 
@@ -138,9 +165,43 @@ export function mountYoutube(app: App): void {
     if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
     const topic = String(b.topic ?? '').trim();
     if (!topic) return c.json({ error: 'Video kis topic par banani hai, likho.' }, 400);
-    try { return c.json(await storyboard(c.env, { topic, short: b.kind !== 'video' })); }
+    try {
+      const board: any = await storyboard(c.env, { topic, short: b.kind !== 'video' });
+      const sc = Array.isArray(board.scenes) ? board.scenes.map((x: any, i: number) => `${i + 1}. ${String(x.screen ?? '')} | ${String(x.voice ?? '')}`).join('\n') : '';
+      await saveAnswer(c.env, { source: 'youtube', title: `Video script: ${String(board.title ?? topic)}`, text: `${board.title ?? topic}\n\n${sc}\n\n${board.description ?? ''}\n${(board.tags ?? []).join(', ')}` });
+      return c.json(board);
+    }
     catch (e) { return fail(c, e, 'Storyboard nahi ban paya.'); }
   });
+
+
+  // v5.5 AI picture (thumbnail background or one scene of the AI video). Boss's own button; the picture only comes back to the browser, nothing is posted.
+  app.post('/yt/ai-image', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+    const aspect: Aspect = b.aspect === '9:16' ? '9:16' : b.aspect === '1:1' ? '1:1' : '16:9';
+    try { const r = await generateImage(c.env, String(b.prompt ?? ''), aspect, b.kind === 'thumb' ? 'thumb' : 'scene'); return c.json({ ok: true, mime: r.mime, data: r.data }); }
+    catch (e) { return fail(c, e, 'AI picture nahi ban payi.'); }
+  });
+
+  // v5.5 Idea Lab in the dashboard. All of these are L1 drafts (ideas and briefs); nothing is posted to the channel.
+  app.get('/yt/lab', async (c) => {
+    try { return c.json({ niche: await loadBossNiche(c.env), bank: await loadBank(c.env) }); } catch (e) { return fail(c, e, 'Idea Lab nahi khuli.'); }
+  });
+  const lab = async (c: any, tool: string, args: (b: any) => Record<string, unknown>) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+    try {
+      const r = await executeTool(c.env, tool, args(b), 'owner', { locked: false });
+      if (!r.ok) return c.json({ error: r.text }, 422);
+      return c.json({ ok: true, text: r.text, niche: await loadBossNiche(c.env), bank: await loadBank(c.env) });
+    } catch (e) { return fail(c, e, 'Idea Lab ka kaam nahi ho paya.'); }
+  };
+  app.post('/yt/lab/research', (c) => lab(c, 'studio_idea_lab', ((b: any) => ({ focus: String(b.focus ?? '').slice(0, 80) }))));
+  app.post('/yt/lab/niche', (c) => lab(c, 'studio_niche_set', ((b: any) => ({ niche: String(b.niche ?? '').slice(0, 100), audience: String(b.audience ?? '').slice(0, 160), language: String(b.language ?? '').slice(0, 30) }))));
+  app.post('/yt/lab/brief', (c) => lab(c, 'studio_idea_brief', ((b: any) => ({ idea: String(b.idea ?? '').slice(0, 200), kind: String(b.kind ?? '').slice(0, 6) }))));
 
   // SEO rewrite of a video that is already on the channel
   app.post('/yt/seo', async (c) => {
@@ -191,6 +252,7 @@ export function mountYoutube(app: App): void {
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       await setThumbnail(c.env, id, String(b.mime ?? ''), bytes);
       await audit(c.env, 'youtube_thumbnail', 'L2', 'ok', `owner-click ${id}`);
+      await recordThumb(c.env, id, String(b.label ?? '')); // v5.7: remembered so the CTR can be compared later
       return c.json({ ok: true, text: 'Thumbnail laga diya.' });
     } catch (e) { return fail(c, e, 'Thumbnail nahi lag paya.'); }
   });

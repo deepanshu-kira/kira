@@ -61,14 +61,14 @@ export async function channelInfo(env: Env): Promise<ChannelInfo | null> {
 }
 
 export interface VideoInfo {
-  id: string; title: string; description: string; tags: string[]; categoryId: string; language: string; published: string; durationSec: number;
+  id: string; title: string; description: string; tags: string[]; categoryId: string; language: string; published: string; publishedAt: string; durationSec: number;
   privacy: string; publishAt: string; views: number; likes: number; comments: number; short: boolean;
 }
 const toInfo = (x: any): VideoInfo => {
   const dur = isoSeconds(x.contentDetails?.duration);
   return {
     id: String(x.id), title: oneLine(x.snippet?.title, 100), description: clean(x.snippet?.description, 4500), tags: (x.snippet?.tags ?? []).map((t: unknown) => oneLine(t, 40)).slice(0, 40),
-    categoryId: String(x.snippet?.categoryId ?? ''), language: String(x.snippet?.defaultLanguage ?? x.snippet?.defaultAudioLanguage ?? ''), published: String(x.snippet?.publishedAt ?? '').slice(0, 10),
+    categoryId: String(x.snippet?.categoryId ?? ''), language: String(x.snippet?.defaultLanguage ?? x.snippet?.defaultAudioLanguage ?? ''), published: String(x.snippet?.publishedAt ?? '').slice(0, 10), publishedAt: String(x.snippet?.publishedAt ?? ''),
     durationSec: dur, privacy: String(x.status?.privacyStatus ?? '?'), publishAt: String(x.status?.publishAt ?? ''),
     views: Number(x.statistics?.viewCount ?? 0), likes: Number(x.statistics?.likeCount ?? 0), comments: Number(x.statistics?.commentCount ?? 0), short: dur > 0 && dur <= 180,
   };

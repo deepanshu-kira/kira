@@ -139,11 +139,11 @@ test('handleText: a short follow-up keeps the same specialist; an old topic does
 
 test('handleText: a model that repeats the same tool call does not run it twice', async () => {
   let n = 0;
-  const { env, db, f, restore } = await setup(() => (++n <= 2 ? toolCall('get_time') : say('Abhi time ho gaya hai Boss')));
+  const { env, db, f, restore } = await setup(() => (++n <= 2 ? toolCall('skill_capabilities') : say('Abhi time ho gaya hai Boss')));
   try {
     const r = await handleText(env, 'app', 'batao zara ye kya chal raha hai aaj');
     assert.match(r.text, /Abhi time ho gaya/);
     assert.equal(aiCalls(f), 3);
-    assert.equal((db.prepare("SELECT COUNT(*) n FROM audit WHERE tool='get_time' AND status='ok'").get() as any).n, 1);
+    assert.equal((db.prepare("SELECT COUNT(*) n FROM audit WHERE tool='skill_capabilities' AND status='ok'").get() as any).n, 1);
   } finally { restore(); f.restore(); }
 });

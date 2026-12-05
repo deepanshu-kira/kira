@@ -21,7 +21,7 @@ import { describeAuto, listAutomations } from './friday/automations.ts';
 import { transcribe, toBase64, MAX_VOICE_BYTES, MAX_VOICE_SEC } from './ai/transcribe.ts';
 import { readBill, holdBill, billSummary } from './ai/bill.ts';
 import { AIUnavailable } from './ai/provider.ts';
-import { ToolRefusal } from './tools/errors.ts';
+import { ToolRefusal, friendlyError } from './tools/errors.ts';
 
 type Markup = { inline_keyboard: { text: string; callback_data: string }[][] };
 
@@ -110,6 +110,15 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id });
     if (kind === 'ap') await sendMessage(env, chatId, await approvePending(env, id));
     else if (kind === 'rj') await sendMessage(env, chatId, await rejectPending(env, id));
+    else if (kind === 'seo') { // v5.7: "SEO sudharo" button under the new-video message: draft now, then an approval card (nothing is changed before Approve)
+      try {
+        const d = await executeTool(env, 'studio_seo_audit', { video_id: id }, 'owner', { locked: false });
+        const draft = /Draft id: (\w+)/.exec(d.text)?.[1];
+        if (!d.ok || !draft) { await sendMessage(env, chatId, d.text.slice(0, 600)); return; }
+        const r = await executeTool(env, 'youtube_apply_seo', { video_id: id, draft_id: draft }, 'owner', { locked: false });
+        if (r.pending) await sendPending(env, chatId, r.pending); else await sendMessage(env, chatId, r.text);
+      } catch (e) { await sendMessage(env, chatId, friendlyError(e) ?? 'SEO draft nahi ban paya, thodi der baad try karo.'); }
+    }
     return;
   }
 
@@ -245,9 +254,11 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
   if (stock !== null) { await sendMessage(env, chatId, stock); return; }
 
   try {
-    const reply = await handleText(env, chatId, text);
+    const later: Promise<unknown>[] = []; // v5.6: the chat summary rebuild runs after the reply is sent
+    const reply = await handleText(env, chatId, text, { bg: (p) => { later.push(p); } });
     await sendMessage(env, chatId, reply.text);
     for (const p of reply.pending) await sendPending(env, chatId, p);
+    await Promise.allSettled(later);
   } catch (e) {
     console.error('handleText failed', String(e).slice(0, 300));
     await sendMessage(env, chatId, 'Boss, andar kuch gadbad ho gayi. `npx wrangler tail` mein error dikhega.');

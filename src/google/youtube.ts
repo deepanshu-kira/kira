@@ -1,33 +1,47 @@
 import type { Env } from '../types.ts';
-import { gget, gput, gresumable } from './client.ts';
+import { gcached, gget, gput, gresumable } from './client.ts';
 import { addUsage, getUsage, getSetting, setSetting } from '../db.ts';
 import { redact } from '../security/filter.ts';
 
 const DAILY_UNIT_CAP = 9000; // Google default is 10,000 units/day
 const B = 'https://www.googleapis.com/youtube/v3';
 
-/** Channel stats + last 5 uploads. Costs about 3 quota units. */
-export async function channelSummary(env: Env): Promise<string> {
-  if ((await getUsage(env, 'yt_units')) > DAILY_UNIT_CAP) return 'Aaj ka YouTube quota lagbhag khatam hai, kal try karte hain.';
-  const ch = await gget(env, `${B}/channels?part=snippet,statistics,contentDetails&mine=true`);
+const MEMO_MS = 60_000;
+
+/** Channel + the newest N uploads (id, snippet, statistics). v5.6: once the uploads playlist id is saved, the channel and the playlist are asked at the same time (one round trip less). */
+async function channelAndLatest(env: Env, n: number): Promise<{ c: any; videos: any[] } | null> {
+  const guess = (await getSetting(env, 'yt_uploads_pl')) ?? '';
+  const chReq = gget(env, `${B}/channels?part=snippet,statistics,contentDetails&mine=true`);
+  const plUrl = (id: string) => `${B}/playlistItems?part=contentDetails&maxResults=${n}&playlistId=${encodeURIComponent(id)}`;
+  const guessReq = guess ? gget(env, plUrl(guess)).catch(() => null) : null;
+  const ch = await chReq;
   await addUsage(env, 'yt_units', 1);
   const c = ch.items?.[0];
-  if (!c) return 'Is Google account par koi YouTube channel nahi mila.';
-  const s = c.statistics ?? {};
-  let out = `Channel: ${c.snippet?.title}\nSubscribers: ${s.hiddenSubscriberCount ? 'hidden' : s.subscriberCount}\nTotal views: ${s.viewCount}\nVideos: ${s.videoCount}`;
-  const uploads = c.contentDetails?.relatedPlaylists?.uploads;
-  if (uploads) {
-    const pl = await gget(env, `${B}/playlistItems?part=contentDetails&maxResults=5&playlistId=${encodeURIComponent(uploads)}`);
-    await addUsage(env, 'yt_units', 1);
-    const ids = (pl.items ?? []).map((i: any) => i.contentDetails?.videoId).filter(Boolean).join(',');
-    if (ids) {
-      const v = await gget(env, `${B}/videos?part=snippet,statistics&id=${ids}`);
-      await addUsage(env, 'yt_units', 1);
-      out += '\nLatest videos:\n' + (v.items ?? []).map((x: any) =>
-        `- ${x.snippet?.title} | views ${x.statistics?.viewCount ?? '?'} | likes ${x.statistics?.likeCount ?? '?'} | comments ${x.statistics?.commentCount ?? '?'}`).join('\n');
-    }
-  }
-  return out;
+  if (!c) { void guessReq; return null; }
+  const real = String(c.contentDetails?.relatedPlaylists?.uploads ?? guess);
+  if (c.id) await setSetting(env, 'yt_channel_id', String(c.id)).catch(() => undefined);
+  if (real && real !== guess) await setSetting(env, 'yt_uploads_pl', real).catch(() => undefined);
+  const plRes = real ? (guessReq && real === guess ? await guessReq : null) ?? await gget(env, plUrl(real)) : null;
+  if (plRes) await addUsage(env, 'yt_units', 1);
+  const ids = (plRes?.items ?? []).map((i: any) => i.contentDetails?.videoId).filter(Boolean).join(',');
+  if (!ids) return { c, videos: [] };
+  const v = await gget(env, `${B}/videos?part=snippet,statistics&id=${ids}`);
+  await addUsage(env, 'yt_units', 1);
+  return { c, videos: v.items ?? [] };
+}
+
+/** Channel stats + last 5 uploads. Costs about 3 quota units (none when the same answer was given in the last minute). */
+export async function channelSummary(env: Env): Promise<string> {
+  if ((await getUsage(env, 'yt_units')) > DAILY_UNIT_CAP) return 'Aaj ka YouTube quota lagbhag khatam hai, kal try karte hain.';
+  return gcached(env, 'summary', MEMO_MS, async () => {
+    const r = await channelAndLatest(env, 5);
+    if (!r) return 'Is Google account par koi YouTube channel nahi mila.';
+    const s = r.c.statistics ?? {};
+    let out = `Channel: ${r.c.snippet?.title}\nSubscribers: ${s.hiddenSubscriberCount ? 'hidden' : s.subscriberCount}\nTotal views: ${s.viewCount}\nVideos: ${s.videoCount}`;
+    if (r.videos.length) out += '\nLatest videos:\n' + r.videos.map((x: any) =>
+      `- ${x.snippet?.title} | views ${x.statistics?.viewCount ?? '?'} | likes ${x.statistics?.likeCount ?? '?'} | comments ${x.statistics?.commentCount ?? '?'}`).join('\n');
+    return out;
+  });
 }
 
 const oneLine = (t: unknown, n: number) => redact(String(t ?? '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, n);
@@ -136,6 +150,9 @@ export interface MyVideo { id: string; title: string; views: string; privacy: st
 /** Newest uploads (about 3 quota units): id, title, views, privacy. */
 export async function myVideos(env: Env, max = 10): Promise<MyVideo[]> {
   if (await overCap(env)) return [];
+  return gcached(env, `videos:${max}`, MEMO_MS, () => myVideosFresh(env, max));
+}
+async function myVideosFresh(env: Env, max: number): Promise<MyVideo[]> {
   const ch = await gget(env, `${B}/channels?part=contentDetails&mine=true`);
   await addUsage(env, 'yt_units', 1);
   const uploads = ch.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;

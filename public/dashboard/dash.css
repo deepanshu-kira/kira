@@ -895,3 +895,6 @@ body.kb .chatwrap{height:calc(100dvh - var(--top-h) - 30px)}
 [data-theme="light"] .ai-card .ai-talk{color:color-mix(in srgb,var(--c) 60%,#000);background:color-mix(in srgb,var(--c) 22%,transparent)}
 [data-theme="light"] .ai-card:hover .ai-talk,[data-theme="light"] .ai-card.active .ai-talk{color:#0a0c11;background:var(--c)}
 [data-theme="light"] .ap .ph,[data-theme="light"] .badge.warn{color:#b45309}
+
+/* v5.7 Nateeje: pictures and videos shown from a blob */
+.res-media{max-width:100%;max-height:420px;border-radius:12px;display:block}

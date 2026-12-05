@@ -20,10 +20,13 @@ export interface Env {
   STOCK_WEBHOOK_SECRET?: string;
   FCM_SERVICE_ACCOUNT?: string;
   MODEL_LIVE?: string;
+  MODEL_IMAGE?: string; // Gemini image model for the YouTube tab's AI pictures (default gemini-3.1-flash-image, falls back to gemini-2.5-flash-image)
   LIVE_TOOLSET?: string; // "all" (default) or "core": fewer tools declared to Live voice
   MODEL_TTS?: string;
   CF_CHAT_MODEL?: string; // optional: Workers AI chat model used as the 3rd AI
   CF_DAILY_CAP?: string;
+  /** v5.6: 'default' = leave Gemini thinking as the model likes it. Anything else (or unset) = thinking off for the fast tier and a small budget for the reason tier, which makes answers start much sooner. */
+  GEMINI_THINKING?: string;
   TTS_VOICE?: string;
   TTS_VOICE_JARVIS?: string;
   TTS_VOICE_EDITH?: string;

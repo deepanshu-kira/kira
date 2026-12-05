@@ -85,7 +85,7 @@ test('generate with onText: a stream that breaks after some text calls onReset, 
 test('handleText streams the final answer as delta events that add up to the answer; a tool step streams nothing; eval runs never stream', async () => {
   const final = { tool: null, say: 'Boss, abhi shaam ke paanch baje hain.', spoken: 'x', remember: [] };
   const s = await setup((u, n) => {
-    const step = n === 0 ? { tool: { name: 'get_time', args: {} }, say: 'samay dekh rahi hoon', spoken: '', remember: [] } : final;
+    const step = n === 0 ? { tool: { name: 'skill_capabilities', args: {} }, say: 'samay dekh rahi hoon', spoken: '', remember: [] } : final;
     return u.includes('streamGenerateContent') ? sseBody(step, 5) : plain(step);
   });
   try {
@@ -94,7 +94,7 @@ test('handleText streams the final answer as delta events that add up to the ans
     const deltas = events.filter((e) => e.type === 'delta').map((e) => e.text).join('');
     assert.equal(r.text, final.say); assert.equal(deltas, final.say, 'pieces add up to the final answer');
     assert.ok(!deltas.includes('samay dekh'), 'the answer that came with a tool call was never shown');
-    assert.ok(events.some((e) => e.type === 'tool' && e.name === 'get_time'));
+    assert.ok(events.some((e) => e.type === 'tool' && e.name === 'skill_capabilities'));
     // dry run (eval): no streaming endpoint, no deltas
     const s2 = await setup((u) => plain(final)); s.f.restore();
     try {

@@ -1,0 +1,45 @@
+name: Voice setup (engine 1.x)
+
+# Run this once from your phone: GitHub > Actions > "Voice setup (engine 1.x)" > Run workflow.
+# It downloads the Hindi voice + the sherpa-onnx 1.x engine (2.x cannot speak Piper voices) and commits them to the repo.
+# After it finishes, run "Build KIRA APK" and install the new APK.
+on:
+  workflow_dispatch:
+    inputs:
+      engine_tag:
+        description: "Engine tag (leave empty = newest 1.x, e.g. v1.13.8)"
+        required: false
+        default: ""
+      voice_model:
+        description: "Voice (leave empty = Priyamvada, female Hindi)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Download voice and engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KIRA_ENGINE_TAG: ${{ inputs.engine_tag }}
+          KIRA_VOICE_MODEL: ${{ inputs.voice_model }}
+        run: node scripts/setup-voice.mjs
+      - name: Show what was added
+        run: |
+          ls -la android/app/src/main/assets/voice | head -20
+          ls -la android/app/src/main/jniLibs/arm64-v8a
+          head -c 600 android/app/src/sherpa/kotlin/com/k2fsa/sherpa/onnx/Tts.kt
+      - name: Commit
+        run: |
+          git config user.name "kira-voice-setup"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f android/app/src/main/assets/voice android/app/src/main/jniLibs android/app/src/sherpa
+          git commit -m "Own voice: Piper Hindi voice + sherpa-onnx 1.x engine" || echo "nothing changed"
+          git push

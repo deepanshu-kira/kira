@@ -20,6 +20,9 @@ object OwnVoice {
     class Pack(val model: File, val tokens: File, val lexicon: File?, val espeak: File?)
 
     private val lock = Any()
+    /** Why the last attempt to make a voice failed (shown in the status and in the test). */
+    @Volatile var lastError: String = ""
+    fun err(): String = listOf(lastError, SherpaBridge.lastError).filter { it.isNotEmpty() }.joinToString(" | ")
     @Volatile private var loadedKey: String? = null
     @Volatile private var memoAt = 0L
     @Volatile private var memo = false
@@ -36,6 +39,8 @@ object OwnVoice {
             val tokens = File(d, "tokens.txt").takeIf { it.isFile } ?: continue
             val lex = File(d, "lexicon.txt").takeIf { it.isFile }
             val esp = File(d, "espeak-ng-data").takeIf { it.isDirectory }
+                ?: File(root, "espeak-ng-data").takeIf { it.isDirectory }
+                ?: dirs.map { File(it, "espeak-ng-data") }.firstOrNull { it.isDirectory }
             return Pack(model, tokens, lex, esp)
         }
         return null
@@ -55,7 +60,9 @@ object OwnVoice {
         val p = find(ctx)
         return "Engine (app mein): " + (if (SherpaBridge.available) "haan" else "NAHI (docs/OWN_VOICE.md ke mutabiq jodna hoga, phir naya APK)") +
             "\nVoice pack: " + (if (p != null) "installed (${p.model.name}, ${p.model.length() / 1_000_000} MB)" else "nahi hai") +
-            "\nFolder: " + dir(ctx).path
+            "\nFolder: " + dir(ctx).path +
+            (if (p != null) "\nespeak-ng-data: " + (if (p.espeak != null) "haan" else "NAHI MILA") else "") +
+            (if (err().isNotEmpty()) "\nAakhri error: " + err() else "")
     }
 
     fun delete(ctx: Context) {
@@ -161,12 +168,13 @@ object OwnVoice {
 
     /** One sentence -> 16-bit mono PCM and the sample rate to play it at. Null = not possible (no engine, no pack, or a text this model cannot say), the caller then uses another voice. */
     fun synth(ctx: Context, text: String): Pair<ByteArray, Int>? {
-        if (!SherpaBridge.available) return null
-        val pack = find(ctx) ?: return null
+        if (!SherpaBridge.available) { lastError = "engine app mein nahi hai"; return null }
+        val pack = find(ctx) ?: run { lastError = "voice pack nahi mila"; return null }
         val t = text.replace("…", "...").trim()
         if (t.isEmpty()) return null
         // A Devanagari-only model (no espeak data) stays silent on English words: let another voice say an English-only sentence.
-        if (pack.espeak == null && !hasDevanagari(t)) return null
+        if (pack.espeak == null && !hasDevanagari(t)) { lastError = "English text, par model ke saath espeak-ng-data nahi hai"; return null }
+        lastError = ""
         val (tempo, pitch) = mood(t)
         // Pitch trick: play slightly faster/slower than generated and ask the model for the opposite tempo, so pitch changes and pace stays as wanted.
         val speed = (tempo / pitch).coerceIn(0.6f, 1.5f)
@@ -188,5 +196,17 @@ object OwnVoice {
             }
             return Pair(out, (rate * pitch).toInt())
         }
+    }
+
+    /** One real try: load the model and make a sentence. Returns "OK: ..." or "FAIL: <reason>" plus what is in the folder. Used by "Chalu + test". */
+    fun selfTest(ctx: Context): String {
+        val p = find(ctx) ?: return "FAIL: pack nahi mila\nFolder: " + dir(ctx).path
+        val esp = p.espeak?.let { "haan (" + (it.listFiles()?.size ?: 0) + " cheezein)" } ?: "NAHI MILA"
+        val info = "Model: " + p.model.name + ", " + p.model.length() / 1_000_000 + " MB\ntokens.txt: " + p.tokens.length() + " bytes\nespeak-ng-data: " + esp
+        if (!SherpaBridge.available) return "FAIL: engine app mein nahi hai\n" + info
+        lastError = ""
+        val o = try { synth(ctx, "नमस्ते बॉस, मैं किरा हूँ।") } catch (e: Throwable) { lastError = "synth: " + e.javaClass.simpleName + ": " + (e.message ?: "").take(120); null }
+        return if (o != null) "OK: awaaz ban gayi (" + o.first.size / 1000 + " KB, " + o.second + " Hz)\n" + info
+        else "FAIL: " + err().ifEmpty { "karan nahi mila" } + "\n" + info
     }
 }

@@ -312,7 +312,7 @@ class Speaker private constructor(private val ctx: Context) {
             "own" -> bg {
                 val o = try { OwnVoice.synth(ctx, sample) } catch (e: Exception) { null }
                 if (g != gen) return@bg
-                if (o == null) { done(); main.post { result("KIRA ki apni awaaz taiyaar nahi (engine/pack)" + if (!hindi) ", ya ye model sirf Hindi bolta hai" else "") }; return@bg }
+                if (o == null) { done(); main.post { result("KIRA ki apni awaaz taiyaar nahi (engine/pack)" + (if (OwnVoice.err().isNotEmpty()) " | " + OwnVoice.err() else "") + if (!hindi) ", ya ye model sirf Hindi bolta hai" else "") }; return@bg }
                 main.post { result(null) }
                 try { play(o.first, o.second, g) } catch (e: Exception) { done() }
             }

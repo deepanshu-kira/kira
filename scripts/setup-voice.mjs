@@ -6,6 +6,8 @@
 //   android/app/src/sherpa/kotlin/com/k2fsa/sherpa/onnx/Tts.kt  engine Kotlin API (same release as the libraries)
 // Needs: Node 18+, internet, and `tar` on PATH (Windows 10/11, macOS and Linux have it).
 // Optional: KIRA_VOICE_MODEL=<asset name from the sherpa-onnx "tts-models" release>, GITHUB_TOKEN=<token> (only if GitHub rate-limits you).
+// ENGINE VERSION: sherpa-onnx 2.x removed espeak-ng, so Piper voices (like Hindi Priyamvada) no longer speak with it ("phoneme_codepoints is empty, no lexicon, and no frontend available").
+// This script therefore uses the newest 1.x engine (last one: v1.13.8). Override with KIRA_ENGINE_TAG=<tag>.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,6 +30,8 @@ export function pickModel(names, want = process.env.KIRA_VOICE_MODEL) {
   for (const re of prefs) { const hit = names.find((n) => re.test(n)); if (hit) return hit; }
   return null;
 }
+/** Engine release to use: a 1.x tag (espeak-ng still inside), or exactly KIRA_ENGINE_TAG when given. */
+export function engineTagOk(tag, want = process.env.KIRA_ENGINE_TAG) { return want ? tag === want : /^v1\./.test(tag); }
 export function pickAndroid(names) { return names.find((n) => /^sherpa-onnx-v[\d.]+-android\.tar\.bz2$/.test(n)) ?? null; }
 
 const headers = () => ({ 'User-Agent': 'kira-voice-setup', Accept: 'application/vnd.github+json', ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) });
@@ -94,8 +98,10 @@ async function main() {
 
     console.log('2/3  Engine (sherpa-onnx, Android arm64)');
     let rel = null, asset = null;
-    for (const r of await gh(`repos/${REPO}/releases?per_page=15`)) { const all = await assetsOf(r); const n = pickAndroid(all.map((a) => a.name)); if (n) { rel = r; asset = all.find((a) => a.name === n); break; } }
-    if (!rel) throw new Error('No Android engine file found in recent sherpa-onnx releases. See https://github.com/k2-fsa/sherpa-onnx/releases');
+    const releases = [];
+    for (let page = 1; page <= 8; page++) { const p = await gh(`repos/${REPO}/releases?per_page=50&page=${page}`); releases.push(...p); if (p.length < 50) break; }
+    for (const r of releases) { if (r.draft || r.prerelease || !engineTagOk(r.tag_name)) continue; const all = await assetsOf(r); const n = pickAndroid(all.map((a) => a.name)); if (n) { rel = r; asset = all.find((a) => a.name === n); break; } }
+    if (!rel) throw new Error('No 1.x Android engine file found in sherpa-onnx releases (2.x cannot run Piper voices). Try KIRA_ENGINE_TAG=v1.13.8. See https://github.com/k2-fsa/sherpa-onnx/releases');
     console.log('   using', asset.name, `(${rel.tag_name})`);
     const ef = path.join(tmp, 'engine.tar.bz2');
     await download(asset.browser_download_url, ef);

@@ -5,7 +5,7 @@
 # Names/versions below come from https://github.com/k2-fsa/sherpa-onnx/releases : open the page once and change MODEL / SHERPA_VER if a name is gone.
 set -euo pipefail
 MODEL="${1:-vits-mms-hin}"            # Hindi voice. Others: a vits-piper-hi_IN-* pack if the releases page lists one (it also needs espeak-ng-data, included in such packs)
-SHERPA_VER="${SHERPA_VER:-1.12.20}"   # engine version, check the releases page
+SHERPA_VER="${SHERPA_VER:-1.13.8}"   # engine version: keep it 1.x (2.x removed espeak-ng, Piper voices stay silent there)
 BASE="https://github.com/k2-fsa/sherpa-onnx/releases/download"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 W="$(mktemp -d)"; cd "$W"

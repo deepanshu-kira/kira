@@ -1089,7 +1089,13 @@ class MainActivity : Activity() {
             }
             .neutral("Chalu + test") {
                 store.ownVoice = true
-                if (OwnVoice.ready(this)) speaker.say("नमस्ते बॉस, मैं किरा हूँ। यही मेरी अपनी आवाज़ है।", true) else toast(OwnVoice.status(this).lines().take(2).joinToString(" | "))
+                bg {
+                    val r = OwnVoice.selfTest(this)
+                    ui {
+                        if (r.startsWith("OK")) { toast("Apni awaaz theek hai"); speaker.say("नमस्ते बॉस, मैं किरा हूँ। यही मेरी अपनी आवाज़ है।", true) }
+                        else Hud(this).title("Awaaz test fail hua").message(r).negative("Theek hai").show()
+                    }
+                }
             }
             .negative("Raho").show()
     }

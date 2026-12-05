@@ -1,0 +1,4 @@
+/android/app/src/main/assets/voice export-ignore
+/android/app/src/main/jniLibs export-ignore
+/android/app/src/sherpa export-ignore
+/docs/fitness/pdfs export-ignore

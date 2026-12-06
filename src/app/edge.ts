@@ -36,16 +36,6 @@ export function isEdgeVoice(v: string): boolean { return EDGE_VOICES.some((x) =>
 
 export function edgeVersion(env: Env): string { return String(env.EDGE_CHROMIUM_VERSION ?? '').trim() || EDGE_CHROMIUM_VERSION; }
 
-/** Sec-MS-GEC: SHA-256 (upper-case hex) of the Windows-file-time ticks, rounded down to 5 minutes, followed by the token. */
-export async function secMsGec(nowMs = Date.now()): Promise<string> {
-  let s = Math.floor(nowMs / 1000) + WIN_EPOCH;
-  s -= s % 300;
-  const data = new TextEncoder().encode(`${s}0000000${EDGE_TOKEN}`); // seconds * 10^7 = ticks (100 ns)
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
-  return [...h].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-}
-
-
 /** Prefix Microsoft puts in front of the input of the v2 SHA-256 half (57 bytes). Checked against the published vectors in test/v5_14_4.test.ts. */
 export const GEC_V2_PREFIX = 'Copyright (C) Microsoft Corporation. All rights reserved.';
 /** Windows file-time ticks (5-minute window) as text, the same input v1 used. */
@@ -54,10 +44,74 @@ export function gecTicks(nowMs = Date.now()): string {
   s -= s % 300;
   return `${s}0000000`;
 }
-/** The 64-hex half of the v2 token: plain SHA-256 of prefix + ticks + token (upper-case hex). The 16-hex CS64 half in front of it is NOT done yet. */
-export async function secMsGecV2Sha(nowMs = Date.now()): Promise<string> {
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(GEC_V2_PREFIX + gecTicks(nowMs) + EDGE_TOKEN)));
-  return [...h].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+/** The 64-hex half of the v2 token: plain SHA-256 of prefix + ticks + token (upper-case hex). Same value rany2/edge-tts computes with its unrolled SHA-256. */
+async function sha256V2(input: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(GEC_V2_PREFIX + input)));
+}
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+export async function secMsGecV2Sha(nowMs = Date.now()): Promise<string> { return hex(await sha256V2(gecTicks(nowMs) + EDGE_TOKEN)); }
+
+// ---- CS64: the 16-hex half. Port of _cs64_digest in rany2/edge-tts 7.3.1 src/edge_tts/drm.py (all arithmetic is mod 2^32). ----
+const CS64_COEFFS: ReadonlyArray<readonly [number, number]> = [
+  [0xE82E91B1, 0xB32700D0], [0x44DE24C6, 0x88DFF51D], [0x3BEB65BC, 0x29514038], [0xC89C5933, 0xB328CBDF],
+  [0x8D1EC211, 0xD405B4D5], [0x314EF5D5, 0x26E55F3C], [0xE92491B1, 0x607801C6], [0xF0A5B9D5, 0x82B2C1FB],
+  [0x06064CF3, 0xFA51A3DA], [0xDA79FA60, 0x207CC464], [0xBED20560, 0x3C3C74F3], [0x89F9C9F8, 0xD2D14B61],
+  [0x35FA38C6, 0xBB04A2C1], [0xCB49E3C6, 0xC5626167],
+];
+const CS64_FACTOR = 0x82893933, CS64_ADJ0 = 0xF2F90B1A, CS64_ADJ1 = 0x0B1A0000;
+const mul = (a: number, b: number) => Math.imul(a, b) >>> 0;
+const rol16 = (v: number) => ((v << 16) | (v >>> 16)) >>> 0;
+/** Little-endian 32-bit words of 0x00 + data, zero-padded to an even count. */
+function wordsLe4Even(data: Uint8Array): number[] {
+  const n = 1 + data.length, padded = new Uint8Array(Math.ceil(n / 4) * 4); padded.set(data, 1);
+  const w: number[] = [];
+  for (let i = 0; i < padded.length; i += 4) w.push((padded[i] | (padded[i + 1] << 8) | (padded[i + 2] << 16) | (padded[i + 3] << 24)) >>> 0);
+  if (w.length % 2) w.push(0);
+  return w;
+}
+export function cs64Digest(data: Uint8Array, digest: Uint8Array): [number, number] {
+  const le = (o: number) => (digest[o] | (digest[o + 1] << 8) | (digest[o + 2] << 16) | (digest[o + 3] << 24)) >>> 0;
+  const keyA = (le(0) | 1) >>> 0, keyB = (le(4) | 1) >>> 0;
+  const factors = [mul(keyA, CS64_FACTOR), mul(keyB, CS64_FACTOR)];
+  const terms = CS64_COEFFS.map(([c], i) => mul(c, factors[i % 2]));
+  const offsets = CS64_COEFFS.map(([, o]) => o);
+  wordsLe4Even(data).forEach((word, i) => {
+    let term = mul(word, i % 2 === 0 ? keyA : keyB);
+    let offset = mul(rol16(word), i % 2 === 0 ? 0xEF0569FB : 0xC31713DB);
+    if (i === 0) { term = (term + mul(CS64_ADJ0, factors[0])) >>> 0; offset = (offset + CS64_ADJ1) >>> 0; }
+    terms.push(term); offsets.push(offset);
+  });
+  let swapAcc = 0, swapLast = 0, state = 0, acc = 0;
+  for (let i = 0; i < terms.length; i += 2) {
+    const x = terms[i], y = terms[i + 1];
+    let q = mul(rol16((offsets[i] + x) >>> 0), 0x76F50F34);
+    swapAcc += (mul(rol16(q), 0xC3EFEA97) + q) >>> 0;
+    q = mul(rol16((offsets[i + 1] + y) >>> 0), 0x1881CE3C);
+    swapLast = (mul(rol16(q), 0x35BD1EC9) + q) >>> 0;
+    swapAcc = (swapAcc + swapLast) >>> 0;
+
+    state = (mul(state, keyA) + x) >>> 0;
+    state = mul(rol16(state), 0xCF98B111);
+    state = mul(rol16(state), 0x87085B9F);
+    state = mul(rol16(state), 0x12CEB96D);
+    state = mul(rol16(state), 0x257E1D83);
+    acc += state;
+    let t = (mul(state, keyB) + y) >>> 0;
+    t = mul(rol16(t), 0xA27416F5);
+    t = mul(rol16(t), 0xD38396FF);
+    state = mul(rol16(mul(rol16(t), 0x7C932B89)), 0xBFA49F69);
+    acc = (acc + state) >>> 0;
+  }
+  return [(swapLast ^ state) >>> 0, (swapAcc ^ acc) >>> 0];
+}
+const leHex = (w: number) => [w & 255, (w >>> 8) & 255, (w >>> 16) & 255, (w >>> 24) & 255].map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+
+/** Sec-MS-GEC v2 (Sec-MS-GEC-Version "2-<chromium>"): "<16 hex CS64>-<64 hex SHA-256>" over the 5-minute Windows file-time ticks + public token. */
+export async function secMsGec(nowMs = Date.now()): Promise<string> {
+  const input = gecTicks(nowMs) + EDGE_TOKEN;
+  const digest = await sha256V2(input);
+  const [w0, w1] = cs64Digest(new TextEncoder().encode(input), digest);
+  return `${leHex(w0)}${leHex(w1)}-${hex(digest)}`;
 }
 
 /** Both Microsoft hosts said 403 with a good clock: the v1 token is refused (needs v2). Do not hammer them: skip Edge for a while so the app falls back to the phone voice at once. */
@@ -126,7 +180,7 @@ export async function synthEdge(env: Env, text: string, voice: string, persona =
   const ver = edgeVersion(env), major = ver.split('.')[0];
   const id = crypto.randomUUID().replace(/-/g, '');
   const open = async (host: EdgeHost, skew: number): Promise<{ ws?: WebSocket; status: number; date: string | null }> => {
-    const url = `${EDGE_HOSTS[host]}?TrustedClientToken=${EDGE_TOKEN}&ConnectionId=${id}&Sec-MS-GEC=${await secMsGec(Date.now() + skew)}&Sec-MS-GEC-Version=1-${ver}`;
+    const url = `${EDGE_HOSTS[host]}?TrustedClientToken=${EDGE_TOKEN}&ConnectionId=${id}&Sec-MS-GEC=${await secMsGec(Date.now() + skew)}&Sec-MS-GEC-Version=2-${ver}`;
     try {
       const res = await fetch(url, {
         signal: AbortSignal.timeout(15_000),
@@ -156,7 +210,7 @@ export async function synthEdge(env: Env, text: string, voice: string, persona =
     }
     if (!ws) {
       if (status === 403) blockedUntil = Date.now() + EDGE_BLOCK_MS;
-      return fail(`Microsoft ne socket nahi diya (HTTP ${status}${status === 403 ? ': dono host ne mana kiya. Microsoft ab Sec-MS-GEC v2 token maangta hai (rany2/edge-tts#490), version badalne se theek nahi hoga' : ''})`);
+      return fail(`Microsoft ne socket nahi diya (HTTP ${status}${status === 403 ? ': dono host ne mana kiya. token ya Edge version purana ho sakta hai; EDGE_CHROMIUM_VERSION wrangler vars mein badal kar dekho' : ''})`);
     }
     ws.accept();
     const pr = edgeProsody(persona);

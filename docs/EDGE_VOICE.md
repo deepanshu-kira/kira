@@ -21,8 +21,8 @@ KIRA ki apni offline awaaz (Kokoro / sherpa) hata di gayi hai. Backup = phone ki
 5. App: Settings > KIRA ki awaaz > Chirp 3 HD awaazein.
 
 
-## v5.14.4: Sec-MS-GEC v2 (status)
-- Microsoft now wants `Sec-MS-GEC-Version=2-<chromium>` and a token shaped `<16 hex CS64>-<64 hex SHA-256>`. The v1 token (plain SHA-256) gets 403 on both hosts, so changing EDGE_CHROMIUM_VERSION does not help.
-- Done: the SHA-256 half = SHA-256 of `"Copyright (C) Microsoft Corporation. All rights reserved." + ticks + token` (`secMsGecV2Sha` in src/app/edge.ts, pinned to the published vectors in test/v5_14_4.test.ts).
-- Not done: the 16-hex CS64 half. Needs `src/edge_tts/drm.py` (`_cs64_digest`) from rany2/edge-tts 7.3.1. Reference vectors: 1791888000 -> 492D7694A183A45E, 1729900000 -> 8350A5B1232C2B03.
-- Until then a 403 blocks Edge for 10 minutes (`edgeBlocked`), so the app uses the phone voice immediately instead of waiting on two refused handshakes per sentence.
+## v5.14.5: Sec-MS-GEC v2 (done)
+- Microsoft wants `Sec-MS-GEC-Version=2-<chromium>` and a token `<16 hex CS64>-<64 hex SHA-256>`; the old plain SHA-256 token gets 403 on both hosts.
+- SHA half = SHA-256 of `"Copyright (C) Microsoft Corporation. All rights reserved." + ticks + token`. CS64 half = port of `_cs64_digest` (rany2/edge-tts 7.3.1 `drm.py`), keyed by the first 8 digest bytes. Both in `src/app/edge.ts` (`secMsGec`).
+- `test/v5_14_4.test.ts` holds 8 golden vectors produced by running the Python reference. If Microsoft changes the scheme again, regenerate them from the new `drm.py`.
+- A 403 from both hosts blocks Edge for 10 minutes (`edgeBlocked`) so the app uses the phone voice at once. If 403 returns: check the Edge version (`EDGE_CHROMIUM_VERSION` var) and whether edge-tts has a newer `drm.py`.

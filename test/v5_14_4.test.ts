@@ -48,7 +48,7 @@ test('searchWeb: ddg + bing down, Wikipedia answers', async () => {
   finally { globalThis.fetch = real; console.error = err; }
 });
 
-import { secMsGecV2Sha, synthEdge, edgeBlocked, resetEdgeBlock, GEC_V2_PREFIX } from '../src/app/edge.ts';
+import { secMsGec, secMsGecV2Sha, synthEdge, edgeBlocked, resetEdgeBlock, GEC_V2_PREFIX } from '../src/app/edge.ts';
 
 test('v2 token SHA half: 57-byte prefix + ticks + token matches the published reference vectors', async () => {
   assert.equal(new TextEncoder().encode(GEC_V2_PREFIX).length, 57);
@@ -66,4 +66,19 @@ test('Edge 403 from both hosts: next calls fail fast (no new request) until the 
     assert.equal(await synthEdge({} as any, 'namaste', 'hi-IN-SwaraNeural'), null);
     assert.equal(n, first); // no further request while blocked
   } finally { globalThis.fetch = real; console.error = err; resetEdgeBlock(); }
+});
+
+// Golden vectors: produced by running rany2/edge-tts 7.3.1 drm.py generate_sec_ms_gec_v2(unix_seconds). The first two are the ones published in edge-tts#492 and read-aloud#1.
+const GOLDEN: Record<string, string> = {
+  "1791888000": "492D7694A183A45E-56E821F95D4579C5B7C7E33DC7303FF379EC36D510213555BBBB9EB17EF15876",
+  "1729900000": "8350A5B1232C2B03-103B2FE3AC01F6E41589E122B054FEAA29908FF87A67426A52501CBAD60BCE89",
+  "1700000000": "2CD23A2CA0B2595A-F3C846C370E05F9CC83ACC5F995C5F5D87A4D0F14CE8936A0F902E64099E38A2",
+  "2000000000": "2D62557F1142BC5D-FD9C30C68FF194A5EE6B45FEFC5E2BA1D1239F88A90569AB55CFFFAA7799F40E",
+  "1785931200": "891F4E4DDDDE86DA-396C2CA49A1E3841030B49ACAFE1DA862A7F1A13504334AE8BC41CAEB5D249EF",
+  "1796560000": "C1D5627CE3269CBA-A4DAFF81B352DB70D0E9AB44790983C0F57576E2FC127F8EE041DCC59B28DBE2",
+  "1796560299": "76B7D481CA5DB613-7D06C921251931A5F7D1127DBB3985ABA155D3819117D75F9CDC3428BF3EFF2C",
+  "1796560300": "76B7D481CA5DB613-7D06C921251931A5F7D1127DBB3985ABA155D3819117D75F9CDC3428BF3EFF2C"
+};
+test('Sec-MS-GEC v2 (CS64 + SHA-256) equals the Python reference byte for byte', async () => {
+  for (const [t, tok] of Object.entries(GOLDEN)) assert.equal(await secMsGec(Number(t) * 1000), tok, t);
 });

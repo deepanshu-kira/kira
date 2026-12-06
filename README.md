@@ -1,4 +1,4 @@
-> **v5.14.4 (web search + Edge fail-fast):** (1) Web search ab DuckDuckGo aur Bing ek saath chalata hai, phir Wikipedia / news (Google News 503 par retry + Bing News). Ek engine ke timeout se jawab nahi rukta. (2) Edge TTS: Microsoft ne Sec-MS-GEC **v2** token zaroori kar diya hai (rany2/edge-tts#490), isliye dono host 403 dete hain. 403 aane par Edge 10 minute ke liye band ho jata hai aur app seedha phone ki awaaz par aati hai. v2 token ka SHA-256 hissa bana diya aur published vectors se match hai; 16-hex CS64 hissa baaki hai (`drm.py` chahiye). Detail: docs/EDGE_VOICE.md.
+> **v5.14.5 (Edge TTS v2 token):** Microsoft ne Sec-MS-GEC v2 zaroori kiya tha, isliye Edge dono host par 403 deta tha. Ab token `<16 hex CS64>-<64 hex SHA-256>` banta hai (rany2/edge-tts 7.3.1 `drm.py` ka port) aur `Sec-MS-GEC-Version=2-...` jaata hai. 8 vectors Python reference se byte-for-byte match. 403 par Edge 10 minute ke liye band ho jata hai (phone ki awaaz). Web search: DuckDuckGo + Bing saath, Wikipedia / news fallback, 503 retry (v5.14.4).
 
 # KIRA v2 — Phase 0 to 4 (Worker + AI + Memory + Telegram + Google read-only + Stockky read-only + FRIDAY)
 

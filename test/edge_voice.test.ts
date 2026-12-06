@@ -22,9 +22,9 @@ test('parsePick: edge takes only Edge voice names; Gemini/Chirp rules unchanged'
   assert.deepEqual(parsePick('chirp', 'Kore', 'hi', 'x'), { engine: 'chirp', voice: 'Kore', lang: 'hi' });
 });
 
-test('Sec-MS-GEC: 64 upper-case hex, same inside one 5-minute window, different in the next', async () => {
+test('Sec-MS-GEC v2: <16 hex>-<64 hex>, same inside one 5-minute window, different in the next', async () => {
   const a = await secMsGec(1_800_000_000_000);
-  assert.match(a, /^[0-9A-F]{64}$/);
+  assert.match(a, /^[0-9A-F]{16}-[0-9A-F]{64}$/);
   const start = 1_800_000_000_000 - ((1_800_000_000 + 11644473600) % 300) * 1000; // start of a window
   assert.equal(await secMsGec(start + 1000), await secMsGec(start + 299_000));
   assert.notEqual(await secMsGec(start + 1000), await secMsGec(start + 301_000));

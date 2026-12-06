@@ -106,10 +106,11 @@ function thinkingConfig(env: Env, model: string, o: GenOpts): Record<string, unk
 async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[]): Promise<string> {
   const stream = !!o.onText;
   const think = thinkingConfig(env, model, o);
+  // v5.14.7: streamed chat gets 5 s (was 9): the phone gives up after 10 s without a first word, so a 9 s wait left the next AI only 1 s and Boss got the offline "server busy" message.
   // Two clocks: the answer must START within a few seconds (a slow start means this AI is busy: move on to the next one), and the whole call has a hard end.
   const ac = new AbortController();
   const total = setTimeout(() => ac.abort(), 25000);
-  const first = setTimeout(() => ac.abort(), stream ? 9000 : 22000);
+  const first = setTimeout(() => ac.abort(), stream ? 5000 : 22000);
   try {
     let res: Response;
     try {

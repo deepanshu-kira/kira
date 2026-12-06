@@ -82,3 +82,21 @@ const GOLDEN: Record<string, string> = {
 test('Sec-MS-GEC v2 (CS64 + SHA-256) equals the Python reference byte for byte', async () => {
   for (const [t, tok] of Object.entries(GOLDEN)) assert.equal(await secMsGec(Number(t) * 1000), tok, t);
 });
+
+// v5.14.6: an event the AI wrote with LAST year's date ("Sunday, 07 Dec 2025" when it is Dec 2026) must not be created in the past.
+import { fixStaleYear } from '../src/lib/time.ts';
+import { calTimes } from '../src/tools/write.ts';
+test('fixStaleYear: last year moves to the coming date; this year / past this year / junk are left alone', () => {
+  const now = new Date('2026-12-06T08:00:00Z'); // Sun 6 Dec 2026, IST afternoon
+  assert.equal(fixStaleYear('2025-12-07T08:00:00+05:30', now), '2026-12-07T08:00:00+05:30');
+  assert.equal(fixStaleYear('2025-03-01T08:00:00+05:30', now), '2027-03-01T08:00:00+05:30'); // already gone this year: next year
+  assert.equal(fixStaleYear('2026-12-07T08:00:00+05:30', now), null);
+  assert.equal(fixStaleYear('kal subah', now), null);
+});
+test('calTimes: stale start moves, end keeps its distance; a good time is untouched', () => {
+  const y = new Date().getFullYear();
+  const r = calTimes({ start: `${y - 1}-12-31T20:00:00+05:30`, end: `${y - 1}-12-31T21:00:00+05:30` });
+  assert.equal(r.moved, true); assert.equal(r.e - r.s, 3_600_000);
+  const f = calTimes({ start: `${y + 1}-01-05T10:00:00+05:30` });
+  assert.equal(f.moved, false); assert.equal(f.e - f.s, 3_600_000);
+});

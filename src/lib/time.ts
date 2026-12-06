@@ -81,3 +81,21 @@ export function parseClock(input: string): number | null {
 export function clock12(ms: number | Date = new Date()): string {
   return new Intl.DateTimeFormat('en-IN', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: true }).format(ms instanceof Date ? ms : new Date(ms)).toUpperCase();
 }
+
+/**
+ * v5.14.6: the AI sometimes writes an event time with last year (e.g. 2025-12-07 when it is Dec 2026) and the event was created in the past.
+ * If the year in an ISO time is older than the current IST year and the same date this year (or next) is still ahead, move it there.
+ * Returns the corrected string, or null when nothing needs fixing (or no sensible fix exists).
+ */
+export function fixStaleYear(iso: string, now: Date = new Date()): string | null {
+  const m = /^(\d{4})-(\d{2}-\d{2}T.*)$/.exec(iso.trim());
+  if (!m) return null;
+  const year = Number(m[1]), cur = Number(istDateKey(now).slice(0, 4));
+  if (!(year < cur)) return null;
+  for (const y of [cur, cur + 1]) {
+    const cand = `${y}-${m[2]}`;
+    const t = Date.parse(cand);
+    if (Number.isFinite(t) && t >= now.getTime() - 3_600_000) return cand;
+  }
+  return null;
+}

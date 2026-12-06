@@ -5,7 +5,7 @@ import { headerMap } from '../google/util.ts';
 import { b64url, buildMailRaw, buildReplyRaw, cleanAddress, emailOf } from '../google/send.ts';
 import { isBlockedMail, isSensitive } from '../security/filter.ts';
 import { ytAddUnits, ytResetText, ytUnitsUsed, UNITS_STOP } from '../google/ytquota.ts';
-import { formatIST } from '../lib/time.ts';
+import { formatIST, fixStaleYear } from '../lib/time.ts';
 import { recentComments, cleanMeta, myVideos, startUpload, uploadQuotaError, updateVideo, videoSnippet } from '../google/youtube.ts';
 import { enqueue } from '../app/outbox.ts';
 
@@ -32,21 +32,35 @@ export function synthOf(a: Record<string, unknown>): boolean | undefined {
   return undefined;
 }
 
+/** start/end of a calendar event with a stale year (AI wrote last year) moved to the next time that date comes. */
+export function calTimes(a: Record<string, unknown>): { s: number; e: number; moved: boolean } {
+  let start = String(a.start), end = a.end ? String(a.end) : '';
+  let moved = false;
+  const fs = fixStaleYear(start);
+  if (fs) {
+    const dy = Number(fs.slice(0, 4)) - Number(start.slice(0, 4));
+    start = fs; moved = true;
+    if (end && /^\d{4}-/.test(end)) end = `${Number(end.slice(0, 4)) + dy}${end.slice(4)}`;
+  }
+  const s = Date.parse(start);
+  const e = end ? Date.parse(end) : s + 3_600_000;
+  return { s, e, moved };
+}
+
 export const writeTools: Tool[] = [
   {
     name: 'calendar_create', level: 'L2',
     description: 'Create a calendar event (no invitations are sent). start/end are ISO-8601 with +05:30. If end is missing it lasts 1 hour.',
     schema: { title: { type: 'string', required: true, maxLen: 120 }, start: { type: 'string', required: true, maxLen: 40 }, end: { type: 'string', maxLen: 40 }, location: { type: 'string', maxLen: 120 } },
     preview: async (_e, a) => {
-      const s = Date.parse(String(a.start));
+      const { s, e, moved } = calTimes(a);
       if (!Number.isFinite(s)) throw new ToolRefusal('Shuru ka samay samajh nahi aaya.');
-      const e = a.end ? Date.parse(String(a.end)) : s + 3_600_000;
       if (!Number.isFinite(e) || e <= s) throw new ToolRefusal('Khatam hone ka samay shuru ke baad hona chahiye.');
-      return `Calendar event\n${a.title}\n${formatIST(s)} se ${formatIST(e)}${a.location ? `\nJagah: ${a.location}` : ''}\n(kisi ko invitation nahi jaayega)`;
+      if (s < Date.now() - 6 * 3_600_000) throw new ToolRefusal(`Ye samay beet chuka hai (${formatIST(s)}). Abhi ${formatIST(Date.now())} hai, sahi tareekh aur saal ke saath dobara banao.`);
+      return `Calendar event\n${a.title}\n${formatIST(s)} se ${formatIST(e)}${moved ? '\n(saal purana likha tha, is saal ki tareekh par kiya)' : ''}${a.location ? `\nJagah: ${a.location}` : ''}\n(kisi ko invitation nahi jaayega)`;
     },
     run: async (env, a) => {
-      const s = Date.parse(String(a.start));
-      const e = a.end ? Date.parse(String(a.end)) : s + 3_600_000;
+      const { s, e } = calTimes(a);
       if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) throw new ToolRefusal('Samay galat hai.');
       const ev = await gpost(env, 'https://www.googleapis.com/calendar/v3/calendars/primary/events', {
         summary: String(a.title), ...(a.location ? { location: String(a.location) } : {}),

@@ -255,10 +255,11 @@ test('calendar_create and youtube_reply: previews, approval, quota, and a clear 
     if (u.endsWith('/comments?part=snippet')) yt = JSON.parse(init.body);
     return real(i, init);
   }) as typeof fetch;
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000 + 19_800_000).toISOString().slice(0, 10); // IST date n days from now (v5.14.6: the event must not be in the past)
   try {
     assert.equal((await executeTool(env, 'calendar_create', { title: 'x', start: 'kal' }, 'ai')).ok, false);
-    assert.equal((await executeTool(env, 'calendar_create', { title: 'x', start: '2026-12-02T16:00:00+05:30', end: '2026-12-02T15:00:00+05:30' }, 'ai')).ok, false);
-    const c = await executeTool(env, 'calendar_create', { title: 'Meeting', start: '2026-12-02T16:00:00+05:30' }, 'ai');
+    assert.equal((await executeTool(env, 'calendar_create', { title: 'x', start: `${day(2)}T16:00:00+05:30`, end: `${day(2)}T15:00:00+05:30` }, 'ai')).ok, false);
+    const c = await executeTool(env, 'calendar_create', { title: 'Meeting', start: `${day(2)}T16:00:00+05:30` }, 'ai');
     assert.ok(c.pending); assert.match(c.pending!.preview, /kisi ko invitation nahi/);
     assert.equal(cal, null);
     assert.match(await approvePending(env, c.pending!.id), /Event bana diya: Meeting/);
@@ -273,7 +274,7 @@ test('calendar_create and youtube_reply: previews, approval, quota, and a clear 
     assert.equal(used, 51);
 
     globalThis.fetch = (async (i: any) => (String(i).includes('calendars') ? new Response('{"error":{"message":"Request had insufficient authentication scopes."}}', { status: 403 }) : real(i))) as typeof fetch;
-    const c2 = await executeTool(env, 'calendar_create', { title: 'Late', start: '2026-12-03T10:00:00+05:30' }, 'ai');
+    const c2 = await executeTool(env, 'calendar_create', { title: 'Late', start: `${day(3)}T10:00:00+05:30` }, 'ai');
     assert.match(await approvePending(env, c2.pending!.id), /Google jodo/);
   } finally { globalThis.fetch = real; f.restore(); }
 });

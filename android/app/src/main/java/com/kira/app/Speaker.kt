@@ -304,6 +304,8 @@ class Speaker private constructor(private val ctx: Context) {
                 val body = JSONObject().put("text", sample).put("engine", eng).put("voice", id.substringAfter(':')).put("lang", if (hindi) "hi" else "en")
                 val r = if (store.token.isEmpty() || !Net.online(ctx)) null else Api.call(ctx, "POST", "/tts", body)
                 val a = if (r != null && r.ok) TtsAudio.fromJson(r.json) else null
+                val why0 = r?.json?.optString("error").orEmpty() // v5.13.2: the server says why an Edge voice failed
+                val gotMp3 = r?.json?.optString("mp3").orEmpty().isNotEmpty()
                 if (g != gen) return@bg
                 if (a != null) {
                     main.post { result(null) }
@@ -312,7 +314,7 @@ class Speaker private constructor(private val ctx: Context) {
                     done()
                     val why = if (store.token.isEmpty()) "Pehle phone connect karo" else if (!Net.online(ctx)) "Net nahi hai"
                         else if (eng == "chirp") "Chirp awaaz nahi bani: server par GOOGLE_TTS_KEY ya is mahine ki limit dekho"
-                        else if (eng == "edge") "Edge awaaz nahi bani: Microsoft ne mana kiya ya net slow hai (dobara try karo)"
+                        else if (eng == "edge") (if (gotMp3) "Edge awaaz aayi par phone MP3 decode nahi kar paya" else "Edge: " + (if (why0.isNotEmpty()) why0 else "jawab nahi aaya (HTTP ${r?.code})"))
                         else "Awaaz nahi bani: Gemini key ya aaj ki limit dekho"
                     main.post { result(why) }
                 }

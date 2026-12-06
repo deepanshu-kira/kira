@@ -19,6 +19,7 @@ import { unreadMails } from '../google/gmail.ts';
 import { friendlyError } from '../tools/errors.ts';
 import { mintLiveToken, liveTool } from './live.ts';
 import { parsePick, synthesize, voiceStatus } from './tts.ts';
+import { edgeLastError } from './edge.ts';
 import { healthReport } from './health.ts';
 import { askAboutMedia } from '../ai/vision.ts';
 import { summarizeShared } from '../ai/share.ts';
@@ -432,7 +433,10 @@ appRoutes.post('/tts', async (c) => {
   const b = await json(c);
   const text = String(b.text ?? '').slice(0, 1500);
   // v5.9: the app may name the voice (engine + name + language); only catalog names are accepted
-  const r = await synthesize(c.env, text, c.req.header('x-kira-persona') ?? b.persona, parsePick(b.engine, b.voice, b.lang, text));
+  const pick = parsePick(b.engine, b.voice, b.lang, text);
+  const r = await synthesize(c.env, text, c.req.header('x-kira-persona') ?? b.persona, pick);
+  // v5.13.2: an Edge pick that fails says why (the app shows it); every other engine keeps the plain 204
+  if (!r && pick?.engine === 'edge') return c.json({ error: edgeLastError || 'Edge awaaz nahi bani' }, 502);
   return r ? c.json(r) : c.body(null, 204);
 });
 

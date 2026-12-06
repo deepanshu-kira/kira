@@ -80,9 +80,14 @@ async function frameBytes(d: unknown): Promise<Uint8Array | null> {
   return null;
 }
 
+/** Why the last Edge call failed (shown in the app and in `wrangler tail`), so a problem is never a guess. */
+export let edgeLastError = '';
+const fail = (why: string) => { edgeLastError = why; console.error('edge:', why); return null; };
+
 /** Speaks `text` with one Edge voice. Returns base64 MP3, or null (refused, too slow, no sound). */
 export async function synthEdge(env: Env, text: string, voice: string, persona = ''): Promise<{ mp3: string; rate: number } | null> {
-  if (!isEdgeVoice(voice) || !text.trim()) return null;
+  edgeLastError = '';
+  if (!isEdgeVoice(voice) || !text.trim()) return fail('voice or text invalid');
   const ver = edgeVersion(env), major = ver.split('.')[0];
   const id = crypto.randomUUID().replace(/-/g, '');
   const url = `https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${EDGE_TOKEN}&ConnectionId=${id}&Sec-MS-GEC=${await secMsGec()}&Sec-MS-GEC-Version=1-${ver}`;
@@ -95,10 +100,11 @@ export async function synthEdge(env: Env, text: string, voice: string, persona =
         Pragma: 'no-cache', 'Cache-Control': 'no-cache',
         'User-Agent': `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36 Edg/${major}.0.0.0`,
         'Accept-Language': 'en-US,en;q=0.9',
+        Cookie: `muid=${crypto.randomUUID().replace(/-/g, '').toUpperCase()};`,
       },
     });
     const ws = (res as any).webSocket as WebSocket | undefined;
-    if (!ws) { console.error('edge refused', res.status); return null; }
+    if (!ws) return fail(`Microsoft ne socket nahi diya (HTTP ${res.status}${res.status === 403 ? ': EDGE_CHROMIUM_VERSION badlo' : ''})`);
     ws.accept();
     const pr = edgeProsody(persona);
     const parts: Uint8Array[] = [];
@@ -109,7 +115,7 @@ export async function synthEdge(env: Env, text: string, voice: string, persona =
         try { ws.close(1000, 'done'); } catch { /* already closed */ }
         resolve(v);
       };
-      const timer = setTimeout(() => { console.error('edge timeout'); finish(null); }, 15_000);
+      const timer = setTimeout(() => { fail('Microsoft ka jawab 15 second mein nahi aaya'); finish(null); }, 15_000);
       let chain: Promise<void> = Promise.resolve(); // frames are handled strictly in the order they arrive
       ws.addEventListener('message', (ev: MessageEvent) => {
         chain = chain.then(async () => {
@@ -117,7 +123,7 @@ export async function synthEdge(env: Env, text: string, voice: string, persona =
           if (typeof d === 'string') {
             if (/Path:turn\.end/.test(d)) {
               const n = parts.reduce((s, p) => s + p.length, 0);
-              if (!n) return finish(null);
+              if (!n) { fail('Microsoft ne awaaz ke bina turn.end bheja'); return finish(null); }
               const all = new Uint8Array(n); let o = 0;
               for (const p of parts) { all.set(p, o); o += p.length; }
               finish({ mp3: b64(all), rate: 24000 });
@@ -129,10 +135,10 @@ export async function synthEdge(env: Env, text: string, voice: string, persona =
           if (a && a.length) parts.push(a);
         });
       });
-      ws.addEventListener('error', () => { console.error('edge socket error'); finish(null); });
-      ws.addEventListener('close', () => { chain = chain.then(() => finish(null)); }); // a close after turn.end is already settled
+      ws.addEventListener('error', () => { fail('socket error'); finish(null); });
+      ws.addEventListener('close', () => { chain = chain.then(() => { if (!settled) fail('socket bina awaaz ke band ho gaya'); finish(null); }); }); // a close after turn.end is already settled
       ws.send(configMessage());
       ws.send(ssmlMessage(id, buildSsml(text, voice, pr.rate, pr.pitch)));
     });
-  } catch (e) { console.error('edge error', String(e).slice(0, 120)); return null; }
+  } catch (e) { return fail('error: ' + String(e).slice(0, 100)); }
 }

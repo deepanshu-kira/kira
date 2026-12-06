@@ -55,7 +55,7 @@ test('synthesize with an edge pick: no Edge socket (refused) = null; voiceStatus
   const { D1 } = makeDb(); const env = makeEnv(D1, {} as any);
   const real = globalThis.fetch;
   globalThis.fetch = (async () => new Response('no', { status: 403 })) as typeof fetch;
-  try { assert.equal(await synthesize(env, 'नमस्ते बॉस', undefined, { engine: 'edge', voice: 'hi-IN-SwaraNeural', lang: 'hi' }), null); }
+  try { assert.equal(await synthesize(env, 'नमस्ते बॉस', undefined, { engine: 'edge', voice: 'hi-IN-SwaraNeural', lang: 'hi' }), null); assert.match((await import('../src/app/edge.ts')).edgeLastError, /403/); }
   finally { globalThis.fetch = real; }
   assert.equal((await voiceStatus(env)).edge, true);
 });

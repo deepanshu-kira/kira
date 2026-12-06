@@ -5,7 +5,7 @@ export interface NewsItem { title: string; link: string; source: string; pubMs: 
 const ENT: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'", '&nbsp;': ' ' };
 const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (m) => ENT[m] ?? m);
 const unCdata = (s: string) => s.replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1');
-const tag = (xml: string, name: string): string => {
+export const tag = (xml: string, name: string): string => {
   const m = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i').exec(xml);
   return m ? decode(unCdata(m[1])).replace(/<[^>]+>/g, ' ').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim() : '';
 };
@@ -36,10 +36,23 @@ export const watchlistNewsUrl = (symbols: string[]) => gnews(`(${symbols.slice(0
 export const queryNewsUrl = (q: string) => gnews(`${q.replace(/["<>]/g, ' ').slice(0, 80)} when:3d`);
 export const marketNewsUrl = () => gnews('Sensex Nifty Indian stock market when:1d');
 
+const bingNews = (q: string) => `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&setmkt=en-IN`;
+/** Same query as queryNewsUrl, on Bing News (used when Google News answers 503). */
+export const queryNewsUrlBing = (q: string) => bingNews(q.replace(/["<>]/g, ' ').slice(0, 80));
+
+/** One fetch; a 5xx or a timeout is tried once more after a short pause (Google News answers 503 now and then). */
 export async function fetchNews(url: string, max: number): Promise<NewsItem[]> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/rss+xml, application/xml, text/xml' } });
-  if (!res.ok) throw new Error(`rss ${res.status}`);
-  return parseRss((await res.text()).slice(0, 400_000), max);
+  let last: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 400));
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(6000), headers: { accept: 'application/rss+xml, application/xml, text/xml', 'user-agent': 'Mozilla/5.0 (compatible; KIRA/1; personal assistant)' } });
+      if (res.ok) return parseRss((await res.text()).slice(0, 400_000), max);
+      last = new Error(`rss ${res.status}`);
+      if (res.status < 500 && res.status !== 429) break; // 4xx other than 429 will not change on a retry
+    } catch (e) { last = e; }
+  }
+  throw last instanceof Error ? last : new Error('rss failed');
 }
 
 export function fmtNews(items: NewsItem[]): string {

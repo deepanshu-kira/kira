@@ -13,14 +13,14 @@ export const EDGE_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
 /**
  * v5.14: since Oct 2026 Microsoft answers the OLD host (speech.platform.bing.com) with 403 in many countries. Edge itself now speaks to
  * api.msedgeservices.com, which accepts the same public token as the `Ocp-Apim-Subscription-Key` header (rany2/edge-tts#490, #491).
- * The new host is tried first; the old one is the fallback; whichever worked last is remembered (per isolate).
+ * v5.14.4: reports from Oct-Dec 2026 say the bing host is the one that accepts a v2 token, so it is tried first; whichever worked last is remembered (per isolate).
  */
 export const EDGE_HOSTS = {
   new: 'https://api.msedgeservices.com/tts/cognitiveservices/websocket/v1',
   old: 'https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1',
 } as const;
 type EdgeHost = keyof typeof EDGE_HOSTS;
-let preferredHost: EdgeHost = 'new';
+let preferredHost: EdgeHost = 'old';
 /** Clock difference (server minus this Worker) learned from a 403's Date header: Sec-MS-GEC depends on the clock, so a skewed clock is also a 403. */
 let skewMs = 0;
 const WIN_EPOCH = 11644473600;
@@ -44,6 +44,27 @@ export async function secMsGec(nowMs = Date.now()): Promise<string> {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
   return [...h].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 }
+
+
+/** Prefix Microsoft puts in front of the input of the v2 SHA-256 half (57 bytes). Checked against the published vectors in test/v5_14_4.test.ts. */
+export const GEC_V2_PREFIX = 'Copyright (C) Microsoft Corporation. All rights reserved.';
+/** Windows file-time ticks (5-minute window) as text, the same input v1 used. */
+export function gecTicks(nowMs = Date.now()): string {
+  let s = Math.floor(nowMs / 1000) + WIN_EPOCH;
+  s -= s % 300;
+  return `${s}0000000`;
+}
+/** The 64-hex half of the v2 token: plain SHA-256 of prefix + ticks + token (upper-case hex). The 16-hex CS64 half in front of it is NOT done yet. */
+export async function secMsGecV2Sha(nowMs = Date.now()): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(GEC_V2_PREFIX + gecTicks(nowMs) + EDGE_TOKEN)));
+  return [...h].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+/** Both Microsoft hosts said 403 with a good clock: the v1 token is refused (needs v2). Do not hammer them: skip Edge for a while so the app falls back to the phone voice at once. */
+let blockedUntil = 0;
+export const EDGE_BLOCK_MS = 10 * 60_000;
+export function edgeBlocked(now = Date.now()): boolean { return now < blockedUntil; }
+export function resetEdgeBlock(): void { blockedUntil = 0; }
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 /** Text with characters XML or the service cannot take removed (control characters would break the request). */
@@ -100,6 +121,7 @@ const fail = (why: string) => { edgeLastError = why; console.error('edge:', why)
 /** Speaks `text` with one Edge voice. Returns base64 MP3, or null (refused, too slow, no sound). */
 export async function synthEdge(env: Env, text: string, voice: string, persona = ''): Promise<{ mp3: string; rate: number } | null> {
   edgeLastError = '';
+  if (edgeBlocked()) return fail('Edge band hai (Microsoft 403, v2 token chahiye); phone ki awaaz chal rahi hai, 10 minute baad dobara try hoga');
   if (!isEdgeVoice(voice) || !text.trim()) return fail('voice or text invalid');
   const ver = edgeVersion(env), major = ver.split('.')[0];
   const id = crypto.randomUUID().replace(/-/g, '');
@@ -132,7 +154,10 @@ export async function synthEdge(env: Env, text: string, voice: string, persona =
       if (r.ws) { ws = r.ws; preferredHost = host; break; }
       status = r.status || status;
     }
-    if (!ws) return fail(`Microsoft ne socket nahi diya (HTTP ${status}${status === 403 ? ': dono Microsoft host ne mana kiya; EDGE_CHROMIUM_VERSION badlo' : ''})`);
+    if (!ws) {
+      if (status === 403) blockedUntil = Date.now() + EDGE_BLOCK_MS;
+      return fail(`Microsoft ne socket nahi diya (HTTP ${status}${status === 403 ? ': dono host ne mana kiya. Microsoft ab Sec-MS-GEC v2 token maangta hai (rany2/edge-tts#490), version badalne se theek nahi hoga' : ''})`);
+    }
     ws.accept();
     const pr = edgeProsody(persona);
     const parts: Uint8Array[] = [];

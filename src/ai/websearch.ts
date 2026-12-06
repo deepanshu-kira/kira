@@ -5,7 +5,7 @@ import { fetchReadable, htmlToText } from './share.ts';
 import { redact, isSensitive } from '../security/filter.ts';
 import { ToolRefusal } from '../tools/errors.ts';
 import { istParts } from '../friday/schedule.ts';
-import { fetchNews, queryNewsUrl } from '../friday/rss.ts';
+import { fetchNews, queryNewsUrl, queryNewsUrlBing, tag as rssTag } from '../friday/rss.ts';
 
 // v5.10 WEB BRAIN. When KIRA does not know something (or it changes with time: dates, rules, rates, schedules, "latest"), she searches the open web,
 // reads the best pages and answers from them. SAFETY: the raw page text is DATA. It goes ONLY into a summary call that has NO tools
@@ -65,28 +65,69 @@ async function viaBrave(env: Env, q: string, max: number): Promise<WebHit[]> {
 }
 
 async function viaDdg(q: string, max: number): Promise<WebHit[]> {
-  const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=in-en`, { signal: AbortSignal.timeout(9000), headers: { 'user-agent': UA, accept: 'text/html' } });
+  const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=in-en`, { signal: AbortSignal.timeout(6000), headers: { 'user-agent': UA, accept: 'text/html' } });
   if (!res.ok) throw new Error(`ddg ${res.status}`);
   return parseDdg((await res.text()).slice(0, 600_000), max);
 }
 
+
+/** Bing web results as RSS (`format=rss`): no key, a plain feed instead of a page that is built to block bots. Links are the real pages. */
+export function parseBingRss(xml: string, max = 6): WebHit[] {
+  const out: WebHit[] = [];
+  for (const m of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/gi)) {
+    const url = rssTag(m[0], 'link');
+    if (!/^https:\/\//i.test(url)) continue;
+    out.push({ title: rssTag(m[0], 'title').slice(0, 140), url: url.slice(0, 400), snippet: rssTag(m[0], 'description').slice(0, 300) });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+async function viaBing(q: string, max: number): Promise<WebHit[]> {
+  const res = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(q)}&format=rss&setmkt=en-IN&count=${max + 3}`, { signal: AbortSignal.timeout(6000), headers: { 'user-agent': UA, accept: 'application/rss+xml, application/xml, text/xml' } });
+  if (!res.ok) throw new Error(`bing ${res.status}`);
+  return parseBingRss((await res.text()).slice(0, 400_000), max);
+}
+
+/** Wikipedia search: always up (it has an official API for programs), good for "what is / who is" questions. */
+async function viaWikipedia(q: string, max: number): Promise<WebHit[]> {
+  const res = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srlimit=${max}&format=json`, { signal: AbortSignal.timeout(6000), headers: { 'user-agent': UA, accept: 'application/json' } });
+  if (!res.ok) throw new Error(`wikipedia ${res.status}`);
+  const j: any = await res.json();
+  return (Array.isArray(j?.query?.search) ? j.query.search : []).map((r: any) => ({
+    title: T(String(r.title ?? '')).slice(0, 140), url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(r.title ?? '').replace(/ /g, '_'))}`, snippet: T(String(r.snippet ?? '')).slice(0, 300),
+  })).filter((h: WebHit) => h.title);
+}
+
 /** Last resort: news headlines only (no readable pages), so a search-engine block still gives something. */
 async function viaNews(q: string, max: number): Promise<WebHit[]> {
-  const items = await fetchNews(queryNewsUrl(q), max);
+  let items;
+  try { items = await fetchNews(queryNewsUrl(q), max); }
+  catch (e) { console.error('web search backend failed', 'google-news', String(e).slice(0, 120)); items = await fetchNews(queryNewsUrlBing(q), max); }
   return items.map((n) => ({ title: n.title, url: n.link, snippet: `${n.source}`.slice(0, 80) }));
 }
 
-/** Tries the backends in order and returns the first that has results. Never throws: an empty list means nothing was found. */
+/** Runs the free (no key) engines AT THE SAME TIME and takes the first one in priority order that has results, so one slow engine
+ *  (DuckDuckGo timing out from a datacenter IP) no longer holds the answer up for 9 seconds. */
+async function firstOf(steps: [string, () => Promise<WebHit[]>][], max: number): Promise<{ hits: WebHit[]; via: string } | null> {
+  const settled = await Promise.allSettled(steps.map(([, fn]) => fn()));
+  for (let i = 0; i < steps.length; i++) {
+    const r = settled[i];
+    if (r.status === 'fulfilled') { if (r.value.length) return { hits: r.value.slice(0, max), via: steps[i][0] }; }
+    else console.error('web search backend failed', steps[i][0], String(r.reason).slice(0, 120));
+  }
+  return null;
+}
+
+/** Keyed engines first (Tavily / Brave), then DuckDuckGo + Bing together, then Wikipedia + news. Never throws: an empty list means nothing was found. */
 export async function searchWeb(env: Env, query: string, max = 5): Promise<{ hits: WebHit[]; via: string }> {
-  const steps: [string, () => Promise<WebHit[]>][] = [
-    ['tavily', () => viaTavily(env, query, max)], ['brave', () => viaBrave(env, query, max)],
-    ['duckduckgo', () => viaDdg(query, max)], ['news', () => viaNews(query, max)],
-  ];
-  for (const [via, fn] of steps) {
+  const keyed: [string, () => Promise<WebHit[]>][] = [['tavily', () => viaTavily(env, query, max)], ['brave', () => viaBrave(env, query, max)]];
+  for (const [via, fn] of keyed) {
     try { const hits = await fn(); if (hits.length) return { hits: hits.slice(0, max), via }; }
     catch (e) { console.error('web search backend failed', via, String(e).slice(0, 120)); }
   }
-  return { hits: [], via: 'none' };
+  return (await firstOf([['duckduckgo', () => viaDdg(query, max)], ['bing', () => viaBing(query, max)]], max))
+    ?? (await firstOf([['wikipedia', () => viaWikipedia(query, max)], ['news', () => viaNews(query, max)]], max))
+    ?? { hits: [], via: 'none' };
 }
 
 /** Window(s) of a long page that talk about the question (a page can be 100k characters; the model gets about 2k). */

@@ -1,3 +1,5 @@
+> **v5.14.4 (web search + Edge fail-fast):** (1) Web search ab DuckDuckGo aur Bing ek saath chalata hai, phir Wikipedia / news (Google News 503 par retry + Bing News). Ek engine ke timeout se jawab nahi rukta. (2) Edge TTS: Microsoft ne Sec-MS-GEC **v2** token zaroori kar diya hai (rany2/edge-tts#490), isliye dono host 403 dete hain. 403 aane par Edge 10 minute ke liye band ho jata hai aur app seedha phone ki awaaz par aati hai. v2 token ka SHA-256 hissa bana diya aur published vectors se match hai; 16-hex CS64 hissa baaki hai (`drm.py` chahiye). Detail: docs/EDGE_VOICE.md.
+
 # KIRA v2 — Phase 0 to 4 (Worker + AI + Memory + Telegram + Google read-only + Stockky read-only + FRIDAY)
 
 > **v5.13.0 Edge awaaz + Kokoro/apni awaaz hata di (server + Android, naya APK):** (1) Kokoro / sherpa / "KIRA ki apni awaaz" poori tarah hata di (app chhoti, build tez). Backup ab sirf phone ki awaaz. (2) **Edge TTS** naya: Hindi Swara (aurat), Madhur (mard); English Neerja, Prabhat. Free, **koi API key nahi**. Settings > KIRA ki awaaz > Edge awaazein. (3) Chirp 3 HD jaanch ke theek hai (key: `GOOGLE_TTS_KEY`). Detail: docs/EDGE_VOICE.md.

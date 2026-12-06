@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { makeDb, makeEnv } from './helpers.ts';
-import { EDGE_VOICES, isEdgeVoice, secMsGec, buildSsml, audioOfFrame, configMessage, ssmlMessage, EDGE_FORMAT } from '../src/app/edge.ts';
+import { resetEdgeBlock, EDGE_VOICES, isEdgeVoice, secMsGec, buildSsml, audioOfFrame, configMessage, ssmlMessage, EDGE_FORMAT } from '../src/app/edge.ts';
 import { parsePick, synthesize, voiceStatus } from '../src/app/tts.ts';
 
 test('edge catalog: Swara + Madhur (Hindi), Neerja + Prabhat (English), both genders', () => {
@@ -51,7 +51,8 @@ test('audio frames: only Path:audio frames give sound, header length is respecte
   assert.equal(audioOfFrame(new Uint8Array([0, 200, 1, 2])), null); // header longer than the frame
 });
 
-test('synthesize with an edge pick: no Edge socket (refused) = null; voiceStatus says edge needs no key', async () => {
+test('synthesize with an edge pick (reset block first): no Edge socket (refused) = null; voiceStatus says edge needs no key', async () => {
+  resetEdgeBlock();
   const { D1 } = makeDb(); const env = makeEnv(D1, {} as any);
   const real = globalThis.fetch;
   globalThis.fetch = (async () => new Response('no', { status: 403 })) as typeof fetch;

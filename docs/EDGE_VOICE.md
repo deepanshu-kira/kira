@@ -19,3 +19,10 @@ KIRA ki apni offline awaaz (Kokoro / sherpa) hata di gayi hai. Backup = phone ki
 3. APIs & Services > Credentials > Create credentials > **API key**. Key ko restrict karo: API restrictions > sirf Cloud Text-to-Speech API.
 4. `npx wrangler secret put GOOGLE_TTS_KEY` aur key paste karo. Phir `npx wrangler deploy`.
 5. App: Settings > KIRA ki awaaz > Chirp 3 HD awaazein.
+
+
+## v5.14.4: Sec-MS-GEC v2 (status)
+- Microsoft now wants `Sec-MS-GEC-Version=2-<chromium>` and a token shaped `<16 hex CS64>-<64 hex SHA-256>`. The v1 token (plain SHA-256) gets 403 on both hosts, so changing EDGE_CHROMIUM_VERSION does not help.
+- Done: the SHA-256 half = SHA-256 of `"Copyright (C) Microsoft Corporation. All rights reserved." + ticks + token` (`secMsGecV2Sha` in src/app/edge.ts, pinned to the published vectors in test/v5_14_4.test.ts).
+- Not done: the 16-hex CS64 half. Needs `src/edge_tts/drm.py` (`_cs64_digest`) from rany2/edge-tts 7.3.1. Reference vectors: 1791888000 -> 492D7694A183A45E, 1729900000 -> 8350A5B1232C2B03.
+- Until then a 403 blocks Edge for 10 minutes (`edgeBlocked`), so the app uses the phone voice immediately instead of waiting on two refused handshakes per sentence.

@@ -18,8 +18,14 @@ object VoiceCatalog {
         V("Rasalgethi", false, "jaankaar"), V("Sadachbia", false, "zindadil"), V("Sadaltager", false, "samajhdaar"), V("Zubenelgenubi", false, "casual"),
     )
 
-    /** (id, label) for one engine ("gemini" or "chirp"): women's voices first. */
-    fun choices(engine: String): List<Pair<String, String>> = ALL.map { v ->
+    /** v5.13: Edge TTS voices (free, no key). Names must match EDGE_VOICES in src/app/edge.ts. Hindi first. */
+    val EDGE: List<V> = listOf(
+        V("hi-IN-SwaraNeural", true, "Hindi, saaf aur narm"), V("hi-IN-MadhurNeural", false, "Hindi, pakki aur dostana"),
+        V("en-IN-NeerjaNeural", true, "Indian English"), V("en-IN-PrabhatNeural", false, "Indian English"),
+    )
+
+    /** (id, label) for one engine ("gemini", "chirp" or "edge"): women's voices first. */
+    fun choices(engine: String): List<Pair<String, String>> = (if (engine == "edge") EDGE else ALL).map { v ->
         (engine + ":" + v.name) to v.name + (if (v.female) "  (aurat)" else "  (mard)") + ": " + v.feel
     }
 }

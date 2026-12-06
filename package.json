@@ -1,6 +1,6 @@
 {
   "name": "kira",
-  "version": "5.11.0",
+  "version": "5.13.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,9 +12,6 @@
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke.mjs",
-    "voice:setup": "node scripts/setup-voice.mjs",
-    "voice:check": "node scripts/setup-voice.mjs --check",
-    "voice:clean": "node scripts/setup-voice.mjs --clean",
     "eval": "node scripts/eval.mjs"
   },
   "dependencies": {

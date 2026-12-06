@@ -7,7 +7,7 @@ Har ek me pehle kism chuno, phir awaaz sunkar chuno:
 | Kism | Kya hai | Internet |
 |---|---|---|
 | Auto | Pehle jaisa: KIRA khud sabse behtar chunti hai | jaisa pehle |
-| KIRA ki apni awaaz | Phone me rakha offline model (sherpa-onnx pack, `docs/OWN_VOICE.md`) | nahi chahiye |
+| (hata di, v5.13) KIRA ki apni awaaz | - | - |
 | Gemini awaazein (30) | Server se, Hindi aur English dono | chahiye |
 | Chirp 3 HD awaazein (30) | Google Cloud TTS, server se | chahiye |
 | Phone ki awaazein | Phone ke installed offline voices (Hindi aur English alag list) | nahi chahiye |

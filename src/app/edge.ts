@@ -1,0 +1,138 @@
+import type { Env } from '../types.ts';
+
+/**
+ * v5.13: Edge TTS = the free neural voices of Microsoft Edge's "Read aloud" (hi-IN Swara / Madhur, en-IN Neerja / Prabhat).
+ * NO API KEY and no account: the token below is the public one every Edge browser uses. It is an unofficial endpoint
+ * (no promise from Microsoft), so Edge is only used when Boss picks an Edge voice in the app; a failure returns null and the app falls back to the phone voice.
+ * The server answers with MP3 (24 kHz mono); the phone decodes it.
+ */
+export const EDGE_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+/** Chromium version Edge reports. If Microsoft starts refusing (HTTP 403), set EDGE_CHROMIUM_VERSION in wrangler.jsonc vars to the current Edge version (edge://version). */
+export const EDGE_CHROMIUM_VERSION = '143.0.3650.75';
+export const EDGE_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
+const WIN_EPOCH = 11644473600;
+
+/** [voice name, gender, how it sounds]. Same list is in the app (VoiceCatalog.kt, EDGE). */
+export const EDGE_VOICES: ReadonlyArray<readonly [string, 'f' | 'm', string]> = [
+  ['hi-IN-SwaraNeural', 'f', 'Hindi, aurat, saaf aur narm'],
+  ['hi-IN-MadhurNeural', 'm', 'Hindi, mard, pakki aur dostana'],
+  ['en-IN-NeerjaNeural', 'f', 'Indian English, aurat'],
+  ['en-IN-PrabhatNeural', 'm', 'Indian English, mard'],
+];
+export function isEdgeVoice(v: string): boolean { return EDGE_VOICES.some((x) => x[0] === v); }
+
+export function edgeVersion(env: Env): string { return String(env.EDGE_CHROMIUM_VERSION ?? '').trim() || EDGE_CHROMIUM_VERSION; }
+
+/** Sec-MS-GEC: SHA-256 (upper-case hex) of the Windows-file-time ticks, rounded down to 5 minutes, followed by the token. */
+export async function secMsGec(nowMs = Date.now()): Promise<string> {
+  let s = Math.floor(nowMs / 1000) + WIN_EPOCH;
+  s -= s % 300;
+  const data = new TextEncoder().encode(`${s}0000000${EDGE_TOKEN}`); // seconds * 10^7 = ticks (100 ns)
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return [...h].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+/** Text with characters XML or the service cannot take removed (control characters would break the request). */
+export function ssmlText(t: string): string { return esc(t.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ')); }
+
+export function buildSsml(text: string, voice: string, rate = '+0%', pitch = '+0Hz'): string {
+  const lang = voice.split('-').slice(0, 2).join('-') || 'en-IN';
+  return `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${lang}'><voice name='${voice}'><prosody pitch='${pitch}' rate='${rate}' volume='+0%'>${ssmlText(text)}</prosody></voice></speak>`;
+}
+
+/** Delivery per AI (same idea as the Gemini style line): Edge only takes rate and pitch. */
+export function edgeProsody(persona: string): { rate: string; pitch: string } {
+  if (persona === 'edith') return { rate: '+6%', pitch: '+0Hz' };
+  if (persona === 'jarvis') return { rate: '-4%', pitch: '-2Hz' };
+  return { rate: '+0%', pitch: '+0Hz' };
+}
+
+const stamp = () => new Date().toUTCString().replace('GMT', 'GMT+0000 (Coordinated Universal Time)');
+export function configMessage(): string {
+  return `X-Timestamp:${stamp()}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n` +
+    `{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"${EDGE_FORMAT}"}}}}\r\n`;
+}
+export function ssmlMessage(requestId: string, ssml: string): string {
+  return `X-RequestId:${requestId}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${stamp()}Z\r\nPath:ssml\r\n\r\n${ssml}`;
+}
+
+/** A binary frame is: 2 bytes (big endian) header length, the text headers, then the audio. Only "Path:audio" frames carry sound. */
+export function audioOfFrame(buf: Uint8Array): Uint8Array | null {
+  if (buf.length < 2) return null;
+  const hl = (buf[0] << 8) | buf[1];
+  if (hl + 2 > buf.length) return null;
+  const head = new TextDecoder().decode(buf.subarray(2, 2 + hl));
+  if (!/Path:audio/.test(head)) return null;
+  return buf.subarray(2 + hl);
+}
+
+function b64(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 0x6000) out += String.fromCharCode(...bytes.subarray(i, i + 0x6000)); // chunks keep the call stack small
+  return btoa(out);
+}
+
+async function frameBytes(d: unknown): Promise<Uint8Array | null> {
+  if (d instanceof ArrayBuffer) return new Uint8Array(d);
+  if (ArrayBuffer.isView(d)) return new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+  if (typeof Blob !== 'undefined' && d instanceof Blob) return new Uint8Array(await d.arrayBuffer());
+  return null;
+}
+
+/** Speaks `text` with one Edge voice. Returns base64 MP3, or null (refused, too slow, no sound). */
+export async function synthEdge(env: Env, text: string, voice: string, persona = ''): Promise<{ mp3: string; rate: number } | null> {
+  if (!isEdgeVoice(voice) || !text.trim()) return null;
+  const ver = edgeVersion(env), major = ver.split('.')[0];
+  const id = crypto.randomUUID().replace(/-/g, '');
+  const url = `https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${EDGE_TOKEN}&ConnectionId=${id}&Sec-MS-GEC=${await secMsGec()}&Sec-MS-GEC-Version=1-${ver}`;
+  try {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(15_000),
+      headers: {
+        Upgrade: 'websocket',
+        Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+        Pragma: 'no-cache', 'Cache-Control': 'no-cache',
+        'User-Agent': `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36 Edg/${major}.0.0.0`,
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    const ws = (res as any).webSocket as WebSocket | undefined;
+    if (!ws) { console.error('edge refused', res.status); return null; }
+    ws.accept();
+    const pr = edgeProsody(persona);
+    const parts: Uint8Array[] = [];
+    return await new Promise((resolve) => {
+      let settled = false;
+      const finish = (v: { mp3: string; rate: number } | null) => {
+        if (settled) return; settled = true; clearTimeout(timer);
+        try { ws.close(1000, 'done'); } catch { /* already closed */ }
+        resolve(v);
+      };
+      const timer = setTimeout(() => { console.error('edge timeout'); finish(null); }, 15_000);
+      let chain: Promise<void> = Promise.resolve(); // frames are handled strictly in the order they arrive
+      ws.addEventListener('message', (ev: MessageEvent) => {
+        chain = chain.then(async () => {
+          const d: unknown = ev.data;
+          if (typeof d === 'string') {
+            if (/Path:turn\.end/.test(d)) {
+              const n = parts.reduce((s, p) => s + p.length, 0);
+              if (!n) return finish(null);
+              const all = new Uint8Array(n); let o = 0;
+              for (const p of parts) { all.set(p, o); o += p.length; }
+              finish({ mp3: b64(all), rate: 24000 });
+            }
+            return;
+          }
+          const bytes = await frameBytes(d);
+          const a = bytes ? audioOfFrame(bytes) : null;
+          if (a && a.length) parts.push(a);
+        });
+      });
+      ws.addEventListener('error', () => { console.error('edge socket error'); finish(null); });
+      ws.addEventListener('close', () => { chain = chain.then(() => finish(null)); }); // a close after turn.end is already settled
+      ws.send(configMessage());
+      ws.send(ssmlMessage(id, buildSsml(text, voice, pr.rate, pr.pitch)));
+    });
+  } catch (e) { console.error('edge error', String(e).slice(0, 120)); return null; }
+}

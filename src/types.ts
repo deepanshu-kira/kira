@@ -44,6 +44,7 @@ export interface Env {
   BRAVE_API_KEY?: string;
   WEB_DAILY_CAP?: string; // web answers per day (default 60)
   GOOGLE_TTS_KEY?: string; // v5.9: Google Cloud Text-to-Speech API key (Chirp 3 HD voices). Secret: wrangler secret put GOOGLE_TTS_KEY
+  EDGE_CHROMIUM_VERSION?: string; // v5.13: only if Microsoft refuses Edge TTS (403): the current Edge version from edge://version
   CHIRP_MONTHLY_CAP?: string; // characters per month for Chirp voices (default 900000, the free part is 1 million)
   // vars (wrangler.jsonc)
   MODEL_REASON: string;

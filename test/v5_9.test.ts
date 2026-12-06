@@ -70,7 +70,7 @@ test('Gemini pick uses the picked voice instead of the persona voice', async () 
 
 test('voiceStatus: which engines are ready', async () => {
   const { D1 } = makeDb();
-  assert.deepEqual(await voiceStatus(makeEnv(D1, { GEMINI_API_KEY: 'k' } as any)), { gemini: true, chirp: false, chirp_left: 900000 });
+  assert.deepEqual(await voiceStatus(makeEnv(D1, { GEMINI_API_KEY: 'k' } as any)), { gemini: true, chirp: false, chirp_left: 900000, edge: true });
   const s = await voiceStatus(makeEnv(D1, { GOOGLE_TTS_KEY: 'g' } as any));
   assert.equal(s.chirp, true);
 });
@@ -94,9 +94,9 @@ test('android v5.9: voice is picked per language, saved, and used sentence by se
   assert.match(store, /fun kindOf\(id: String\)/);
   assert.match(speaker, /val pick = store\.voiceFor\(hindi\)/); // the sentence's own language decides the voice
   assert.match(speaker, /put\("engine", pick\.substringBefore/); // the picked engine + voice go to /tts
-  assert.match(speaker, /fun previewPick\(id: String, hindi: Boolean, voice: String\? = null, result: \(String\?\) -> Unit\)/);
+  assert.match(speaker, /fun previewPick\(id: String, hindi: Boolean, result: \(String\?\) -> Unit\)/);
   assert.match(speaker, /store\.cacheTag\(hasHindi\(text\)\)/); // a saved copy is per voice: changing the voice never replays the old one
-  assert.match(speaker, /job\.own \|\| job\.dev/); // a chosen phone/own voice is still spoken under Voice lock
+  assert.match(speaker, /store\.voiceLock \|\| job\.dev/); // a chosen phone voice is still spoken under Voice lock
   assert.match(speaker, /if \(store\.phrasesAllowed\(\)\) VoicePhrases\.get/); // fixed server recordings are not played over a picked offline voice
   assert.match(main, /voiceLibrary\(true\)/); assert.match(main, /voiceLibrary\(false\)/);
   assert.match(main, /store\.needsRemote\(\)/);

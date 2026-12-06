@@ -159,7 +159,6 @@ class MainActivity : Activity() {
         store = Store(this)
         lang = store.lang
         speaker = Speaker.get(this)
-        bg { OwnVoice.installBundled(this); if (store.ownVoice || store.voiceHi == "own" || store.voiceEn == "own") OwnVoice.warmUp(this) } // v5.8.2: built-in own voice, copied once. v5.12: then loaded and warmed up, so the first answer does not wait for the model
         speaker.onDone = { ui { core.state = CoreView.State.IDLE; renderConvo(); resumeConvo() } }
         Notifs.channels(this)
         NetWatch.register(this)
@@ -550,7 +549,7 @@ class MainActivity : Activity() {
             // v5.6: this used to be English only, so Hindi/Hinglish answers were spoken only after the whole reply (and its spoken copy) was written. Speaker picks the Hindi voice by itself when a sentence has Devanagari.
             // v5.7: also with the natural server voice (fast voice OFF): sentences are fetched from /tts as they are written and played in order. Longer pieces there (fewer /tts calls, smoother voice).
             val canStream = store.voiceOn
-            val serverVoice = !store.fastVoice || store.voiceLock || store.needsRemote() || (store.ownVoice && OwnVoice.ready(this))
+            val serverVoice = !store.fastVoice || store.voiceLock || store.needsRemote()
             val minChunk = if (serverVoice) 40 else 12
             // v5.7 watchdog: no first word from the server in 10 s (25 s once it says it runs a tool) -> cancel the stream and answer offline
             val started = System.currentTimeMillis()
@@ -1069,37 +1068,6 @@ class MainActivity : Activity() {
         try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_BACKUP_LOAD) } catch (_: Exception) { toast("File nahi khul payi") }
     }
 
-    /** v5.8.2: KIRA's own offline voice: status, download of a voice pack (.zip link) and a test. */
-    private fun ownVoiceDialog() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val url = Hud.input(this, "Voice pack .zip ka https link", initial = store.packUrl).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI }
-        box.addView(url, LinearLayout.LayoutParams(-1, -2))
-        Hud(this).title("KIRA ki apni awaaz (offline)").message(OwnVoice.status(this) + "\n\nAwaaz chunne ke liye: 'KIRA ki awaaz: Hindi / English' > 'KIRA ki apni awaaz'. Pack banane aur engine jodne ke tareeke: docs/OWN_VOICE.md").view(box)
-            .positive("Download") {
-                val u = url.text.toString().trim()
-                if (u.isEmpty()) { toast("Pehle pack ka .zip link likho"); return@positive }
-                store.packUrl = u
-                bg {
-                    val err = OwnVoice.download(this, u) { p -> ui { status.text = p } }
-                    ui {
-                        if (err == null) { store.ownVoice = true; toast(if (SherpaBridge.available) "Apni awaaz tayyar" else "Pack aa gaya, par engine app mein nahi hai"); if (OwnVoice.ready(this)) speaker.say("नमस्ते बॉस, मैं किरा हूँ।", true) }
-                        else toast(err)
-                    }
-                }
-            }
-            .neutral("Chalu + test") {
-                store.ownVoice = true
-                bg {
-                    val r = OwnVoice.selfTest(this)
-                    ui {
-                        if (r.startsWith("OK")) { toast("Apni awaaz theek hai"); speaker.say("नमस्ते बॉस, मैं किरा हूँ। यही मेरी अपनी आवाज़ है।", true) }
-                        else Hud(this).title("Awaaz test fail hua").message(r).negative("Theek hai").show()
-                    }
-                }
-            }
-            .negative("Raho").show()
-    }
-
     private fun offlinePackDialog() {
         Hud(this).title("Offline voice pack").message("Tez jawab ke liye phone mein 2 cheezen chahiye:\n\n1) Offline speech recognition: Settings > Google > Voice (ya Voice input) > Offline speech recognition > English (India) download karo.\n2) Phone ki text-to-speech awaaz: English (India) data install karo.\n\nDono ke baad bolna aur jawab dono bina net ke round trip ke turant hote hain.")
             .positive("Voice settings") { try { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) } catch (_: Exception) { toast("Settings nahi khul payi") } }
@@ -1176,15 +1144,11 @@ class MainActivity : Activity() {
                     act(R.drawable.ic_core, "KIRA ki awaaz: Hindi", voiceLabel(true)) { voiceLibrary(true) }
                     act(R.drawable.ic_core, "KIRA ki awaaz: English", voiceLabel(false)) { voiceLibrary(false) }
                     switch(R.drawable.ic_speaker, "Voice lock", "Chuni hui awaaz hi bole. Na bane to chup (text), doosri awaaz nahi", store.voiceLock) { store.voiceLock = !store.voiceLock }
-                    switch(R.drawable.ic_core, "KIRA ki apni awaaz", "Offline, bina internet", store.ownVoice) { store.ownVoice = !store.ownVoice; if (store.ownVoice && !OwnVoice.ready(this)) toast("Pack/engine nahi hai: neeche 'Apni awaaz pack' dekho") }
                     stay(R.drawable.ic_core, "AI chuno: ${personaLabel(store.persona)}", "Tap karke badlo: Normal, Friday, Jarvis, Edith") { cyclePersona() }
                     act(R.drawable.ic_backup, "Offline jawab taiyaar karo", "Server wali awaaz mein: ${VoicePhrases.PAIRS.size - VoicePhrases.missing(this, store.phraseOwner()).size}/${VoicePhrases.PAIRS.size} saved") { phraseDialog() }
                     act(R.drawable.ic_play, "Awaaz chuno (sunkar)", "Phone ki Hindi awaazein, offline") { voicePicker() }
                     act(R.drawable.ic_chart, "Speed aur pitch", "Speed ${store.ttsRate}x, pitch ${store.ttsPitch}") { voiceTune() }
                     act(R.drawable.ic_gear, "Phone ki voice settings", "TTS engine aur voice data") { try { startActivity(Intent("com.android.settings.TTS_SETTINGS")) } catch (_: Exception) { toast("Phone Settings mein 'Text-to-speech' khojo") } }
-                    act(R.drawable.ic_backup, "Apni awaaz pack", "Download / status") { ownVoiceDialog() }
-                    act(R.drawable.ic_chart, "Apni awaaz ki speed", "Abhi ${store.ownSpeed}x") { ownSpeedDialog() }
-                    stay(R.drawable.ic_stop, "Apni awaaz pack hatao", "Phone se pack delete karo") { OwnVoice.delete(this); toast("Pack hata diya") }
                     act(R.drawable.ic_speaker, "Hindi awaaz download", "Phone ka offline voice data") { try { startActivity(Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) } catch (e: Exception) { toast("Phone Settings > Text-to-speech > Google > Hindi voice data se download karo") } }
                     act(R.drawable.ic_mic, "Offline voice pack", "Install / check") { offlinePackDialog() }
                 }
@@ -1246,8 +1210,7 @@ class MainActivity : Activity() {
     private fun voiceLabel(hindi: Boolean): String {
         val id = store.voiceFor(hindi)
         val name = when (Store.kindOf(id)) {
-            "srv" -> (if (id.startsWith("gemini:")) "Gemini " else "Chirp ") + id.substringAfter(':')
-            "own" -> "KIRA ki apni (offline): " + KokoroVoices.resolve(if (hindi) store.kokoroHi else store.kokoroEn, store.persona, hindi).id
+            "srv" -> (if (id.startsWith("gemini:")) "Gemini " else if (id.startsWith("edge:")) "Edge " else "Chirp ") + id.substringAfter(':')
             "dev" -> "Phone: " + id.removePrefix("dev:")
             else -> "Auto: sabse behtar"
         }
@@ -1261,9 +1224,9 @@ class MainActivity : Activity() {
         val devCount = speaker.deviceChoices(hindi).size
         val labels = listOf(
             mark(cur.isEmpty()) + "Auto: sabse behtar",
-            mark(cur == "own") + "KIRA ki apni awaaz (offline model)",
             mark(cur.startsWith("gemini:")) + "Gemini awaazein (30, server)",
             mark(cur.startsWith("chirp:")) + "Chirp 3 HD awaazein (30, server)",
+            mark(cur.startsWith("edge:")) + "Edge awaazein: Swara, Madhur (free, bina key)",
             mark(cur.startsWith("dev:")) + "Phone ki awaazein ($devCount)",
         )
         Hud(this).title("KIRA ki awaaz: $lang")
@@ -1271,46 +1234,14 @@ class MainActivity : Activity() {
             .items(labels) { i ->
                 when (i) {
                     0 -> { store.setVoiceFor(hindi, ""); speaker.stop(); toast("$lang: Auto"); voiceLibrary(hindi) }
-                    1 -> {
-                        if (!OwnVoice.ready(this)) { toast("KIRA ki apni awaaz taiyaar nahi: 'Apni awaaz pack' se model lo"); voiceLibrary(hindi) }
-                        else kokoroPicker(hindi)
-                    }
-                    2 -> voiceGroup(hindi, "gemini")
-                    3 -> voiceGroup(hindi, "chirp")
+                    1 -> voiceGroup(hindi, "gemini")
+                    2 -> voiceGroup(hindi, "chirp")
+                    3 -> voiceGroup(hindi, "edge")
                     else -> voiceGroup(hindi, "dev")
                 }
             }
             .positive(if (store.voiceLock) "Lock: ON" else "Lock: OFF") { store.voiceLock = !store.voiceLock; toast(if (store.voiceLock) "Lock ON: sirf chuni hui awaaz" else "Lock OFF"); voiceLibrary(hindi) }
             .negative("Ho gaya") { speaker.stop() }.show()
-    }
-
-    /** v5.12: the voices of KIRA's own offline model (Kokoro): the 4 Hindi ones and the English ones, each can be used for either language. Tap = hear it and keep it. */
-    private fun kokoroPicker(hindi: Boolean) {
-        val lang = if (hindi) "Hindi" else "English"
-        val cur = KokoroVoices.resolve(if (hindi) store.kokoroHi else store.kokoroEn, store.persona, hindi).id
-        val list = KokoroVoices.listFor(hindi)
-        val labels = list.map { (if (it.id == cur) "\u2713 " else "") + it.label }
-        Hud(this).title("KIRA ki apni awaaz: $lang")
-            .message("Abhi: $cur (AI ${personaLabel(store.persona)} ke hisaab se KIRA ki default jodi). Tap karo, suno, aur wo save ho jaati hai. Hindi voices Hindi ke liye bani hain; baaki voices Hindi bhi bol leti hain par accent ke saath.")
-            .items(labels) { i ->
-                val v = list[i]
-                speaker.previewPick("own", hindi, v.id) { why ->
-                    if (why == null) { if (hindi) store.kokoroHi = v.id else store.kokoroEn = v.id; store.setVoiceFor(hindi, "own") } else toast(why)
-                    kokoroPicker(hindi)
-                }
-            }
-            .neutral("KIRA default") { if (hindi) store.kokoroHi = "" else store.kokoroEn = ""; store.setVoiceFor(hindi, "own"); toast("$lang: KIRA ki default awaaz"); kokoroPicker(hindi) }
-            .negative("Peeche") { speaker.stop(); voiceLibrary(hindi) }.show()
-    }
-
-    /** v5.12: speed of KIRA's own voice. */
-    private fun ownSpeedDialog() {
-        val speeds = listOf("Dheemi (0.9)" to 0.9f, "Natural (1.0)" to 1.0f, "Thodi tez (1.1)" to 1.1f, "Tez (1.2)" to 1.2f)
-        val labels = speeds.map { (if (kotlin.math.abs(it.second - store.ownSpeed) < 0.01f) "\u2713 " else "") + it.first }
-        Hud(this).title("Apni awaaz ki speed").items(labels) { i ->
-            store.ownSpeed = speeds[i].second
-            speaker.previewPick("own", false) { why -> if (why != null) toast(why); ownSpeedDialog() }
-        }.negative("Ho gaya") { speaker.stop() }.show()
     }
 
     private fun voiceGroup(hindi: Boolean, group: String) {
@@ -1320,10 +1251,11 @@ class MainActivity : Activity() {
         val labels = list.map { (if (it.first == cur) "\u2713 " else "") + it.second }
         val help = when (group) {
             "gemini" -> "Gemini awaazein: Hindi aur English dono bolti hain. Har sunna server ki roz ki limit se chalta hai."
+            "edge" -> "Edge awaazein (Microsoft): bilkul free, koi key nahi, koi limit nahi. Hindi ke liye Swara (aurat) ya Madhur (mard); English ke liye Neerja ya Prabhat. Net chahiye; na chale to phone ki awaaz bolegi."
             "chirp" -> "Chirp 3 HD: server par GOOGLE_TTS_KEY chahiye (mahine ke 10 lakh character free). Key na ho to sample nahi bajega aur choice save nahi hogi."
             else -> if (list.isEmpty()) "Is bhasha ki koi offline phone awaaz nahi mili. 'Hindi awaaz download' se phone ka voice data lo." else "Phone ki offline awaazein: bina internet, bina limit."
         }
-        Hud(this).title("$lang: " + (if (group == "dev") "Phone" else if (group == "gemini") "Gemini" else "Chirp 3 HD"))
+        Hud(this).title("$lang: " + (if (group == "dev") "Phone" else if (group == "gemini") "Gemini" else if (group == "edge") "Edge" else "Chirp 3 HD"))
             .message(help)
             .items(labels) { i ->
                 val id = list[i].first
@@ -1371,7 +1303,7 @@ class MainActivity : Activity() {
     private fun preparePhrases() {
         if (store.token.isEmpty()) { pair(); return }
         if (!Net.online(this)) { toast("Iske liye ek baar internet chahiye"); return }
-        if (!store.phrasesAllowed()) { toast("Hindi awaaz KIRA ki apni ya phone ki hai: ye jawab server awaaz ke hi hain, unki zarurat nahi"); return }
+        if (!store.phrasesAllowed()) { toast("Hindi awaaz phone ki hai: ye jawab server awaaz ke hi hain, unki zarurat nahi"); return }
         val run = ++phraseRun
         val persona = store.phraseOwner() // v5.9: saved per AI and per picked Hindi voice
         val hiPick = store.voiceHi
@@ -1388,8 +1320,8 @@ class MainActivity : Activity() {
                     val body = JSONObject().put("text", p.second) // Hindi script: the voice pronounces it correctly
                     if (Store.kindOf(hiPick) == "srv") body.put("engine", hiPick.substringBefore(':')).put("voice", hiPick.substringAfter(':')).put("lang", "hi")
                     val r = Api.call(this, "POST", "/tts", body)
-                    val pcm = r.json?.optString("pcm").orEmpty()
-                    r.ok && pcm.isNotEmpty() && VoicePhrases.put(this, persona, p, android.util.Base64.decode(pcm, android.util.Base64.DEFAULT), r.json?.optInt("rate", 24000) ?: 24000)
+                    val a = if (r.ok) TtsAudio.fromJson(r.json) else null // v5.13: PCM or MP3 (Edge)
+                    a != null && VoicePhrases.put(this, persona, p, a.first, a.second)
                 } catch (e: Exception) { false }
                 if (saved) { done++; fails = 0 } else if (++fails >= 3) break // no quota or no network: stop asking
                 try { Thread.sleep(1500) } catch (_: InterruptedException) { break } // gentle on the per-minute limit

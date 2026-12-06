@@ -4,6 +4,7 @@ import { istDateKey } from '../lib/time.ts';
 import { redact } from '../security/filter.ts';
 import { detectLang, LANG_NAME } from '../lib/lang.ts';
 import { isMale, parsePersona } from '../brain/persona.ts';
+import { isEdgeVoice, synthEdge } from './edge.ts';
 
 export const TTS_DAILY_CAP = 300;
 /** v5.8.1: set TTS_DAILY_CAP (a number) in wrangler.jsonc vars to raise or lower the daily limit of server voices. */
@@ -43,16 +44,17 @@ export const VOICE_CATALOG: ReadonlyArray<readonly [string, 'f' | 'm', string]> 
   ['Alnilam', 'm', 'pakki'], ['Schedar', 'm', 'barabar'], ['Achird', 'm', 'dostana'], ['Algenib', 'm', 'bhaari'],
   ['Rasalgethi', 'm', 'jaankaar'], ['Sadachbia', 'm', 'zindadil'], ['Sadaltager', 'm', 'samajhdaar'], ['Zubenelgenubi', 'm', 'casual'],
 ];
-export type Engine = 'gemini' | 'chirp';
+export type Engine = 'gemini' | 'chirp' | 'edge';
 export type Pick = { engine: Engine; voice: string; lang: 'hi' | 'en' };
 /** Free part of Chirp 3 HD is 1 million characters a month; stay clearly under it unless CHIRP_MONTHLY_CAP says otherwise. */
 export const CHIRP_MONTHLY_CAP = 900_000;
 export function chirpCap(env: Env): number { const n = Number(env.CHIRP_MONTHLY_CAP); return Number.isFinite(n) && n > 0 ? Math.floor(n) : CHIRP_MONTHLY_CAP; }
-/** A request from the app that names an engine + voice. Anything not in the catalog is ignored (null = the usual voice). */
+/** A request from the app that names an engine + voice. Anything not in the catalog is ignored (null = the usual voice). v5.13: engine "edge" takes an Edge voice name (hi-IN-SwaraNeural ...). */
 export function parsePick(engine: unknown, voice: unknown, lang: unknown, text: string): Pick | null {
   const e = String(engine ?? ''), v = String(voice ?? '');
+  const l = lang === 'hi' || lang === 'en' ? lang : /[\u0900-\u097F]/.test(text) ? 'hi' : 'en';
+  if (e === 'edge') return isEdgeVoice(v) ? { engine: 'edge', voice: v, lang: l } : null;
   if ((e !== 'gemini' && e !== 'chirp') || !VOICE_CATALOG.some((x) => x[0] === v)) return null;
-  const l = lang === 'hi' || lang === 'en' ? lang : /[ऀ-ॿ]/.test(text) ? 'hi' : 'en';
   return { engine: e, voice: v, lang: l };
 }
 const monthKey = () => istDateKey().slice(0, 7);
@@ -62,9 +64,9 @@ export async function chirpUsed(env: Env): Promise<number> {
   return r?.n ?? 0;
 }
 /** What the app may offer: which engines have a key, and how much of the free Chirp month is left. */
-export async function voiceStatus(env: Env): Promise<{ gemini: boolean; chirp: boolean; chirp_left: number }> {
+export async function voiceStatus(env: Env): Promise<{ gemini: boolean; chirp: boolean; chirp_left: number; edge: boolean }> {
   const used = env.GOOGLE_TTS_KEY ? await chirpUsed(env) : 0;
-  return { gemini: !!env.GEMINI_API_KEY, chirp: !!env.GOOGLE_TTS_KEY, chirp_left: Math.max(0, chirpCap(env) - used) };
+  return { gemini: !!env.GEMINI_API_KEY, chirp: !!env.GOOGLE_TTS_KEY, chirp_left: Math.max(0, chirpCap(env) - used), edge: true }; // Edge needs no key
 }
 
 /** Google Cloud Text-to-Speech, Chirp 3 HD voice (hi-IN / en-IN). Returns 16-bit mono PCM, or null. */
@@ -130,11 +132,13 @@ export function pickAudio(j: any): { data: string; mime: string } | null {
 }
 
 /** Natural neural voice via Gemini TTS. Returns base64 16-bit mono PCM (24 kHz), or null so the phone/browser uses its own voice. */
-export async function synthesize(env: Env, text: string, persona?: unknown, pick?: Pick | null): Promise<{ pcm: string; rate: number } | null> {
+export async function synthesize(env: Env, text: string, persona?: unknown, pick?: Pick | null): Promise<{ pcm: string; rate: number } | { mp3: string; rate: number } | null> {
   const clean = cleanForSpeech(redact(text));
   if (!clean) return null;
   // v5.9: Boss picked a Chirp 3 HD voice in the app: only that voice, or nothing (the app decides what happens then: Voice lock = silence, else the phone voice)
   if (pick?.engine === 'chirp') return synthChirp(env, clean, pick);
+  // v5.13: Edge TTS (free, no key): answers with MP3, the phone decodes it. Same rule: that voice or nothing.
+  if (pick?.engine === 'edge') return synthEdge(env, clean, pick.voice, parsePersona(persona) ?? '');
   if (!env.GEMINI_API_KEY) return null;
   if ((await getUsage(env, 'tts')) >= ttsCap(env)) return null;
   const p = parsePersona(persona), voice = pick?.engine === 'gemini' ? pick.voice : voiceFor(env, persona);

@@ -6,8 +6,8 @@ import { generate, aiStatus, PROVIDER_NAMES } from '../src/ai/provider.ts';
 const realFetch = globalThis.fetch;
 const o = { system: 's', messages: [{ role: 'user' as const, content: 'hi' }], tier: 'fast' as const };
 
-test('v5.8: new default order is gemini, cerebras, cloudflare, groq, mistral', () => {
-  assert.deepEqual([...PROVIDER_NAMES], ['gemini', 'cerebras', 'cloudflare', 'groq', 'mistral']);
+test('v5.14: default order is gemini, cerebras, cloudflare, groq, nvidia, openrouter, mistral (mistral stays last)', () => {
+  assert.deepEqual([...PROVIDER_NAMES], ['gemini', 'cerebras', 'cloudflare', 'groq', 'nvidia', 'openrouter', 'mistral']);
 });
 
 test('v5.8: gemini limit -> cerebras answers (OpenAI-compatible call, <think> text removed)', async () => {
@@ -85,7 +85,7 @@ test('v5.8 limits: a per-minute 429 cools a provider for about a minute (not 5),
     const g = (await aiStatus(env2)).find((x) => x.name === 'gemini')!;
     assert.ok((g.cooldownUntil ?? 0) - Date.now() > 25 * 60_000, 'daily quota -> long cooldown');
   } finally { globalThis.fetch = realFetch; }
-  assert.equal(cooldownMs(new Error('x')), 0);
+  assert.equal(cooldownMs(new Error('x')), 60_000); // v5.14: every failure pauses that AI
 });
 
 // ---- v5.8 Android source checks (no emulator here: these guard the shape of the fixes)

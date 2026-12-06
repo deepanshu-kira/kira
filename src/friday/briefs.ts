@@ -96,7 +96,7 @@ export async function morningBrief(env: Env, now = Date.now()): Promise<string> 
 
 export async function openBrief(env: Env, now = Date.now()): Promise<string> {
   const b = new Budget();
-  const parts = [`Market khulne se pehle, Boss | ${dateLabel(now)} (09:15 par shuru)`];
+  const parts = [`Market khulne se pehle, Boss | ${dateLabel(now)} (9:15 AM par shuru)`];
   if (await stockDown(env)) {
     parts.push('Stockky offline hai, isliye bhav aur picks nahi de sakti. Aankde gadhti nahi.');
   } else {

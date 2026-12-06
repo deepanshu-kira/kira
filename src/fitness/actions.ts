@@ -5,7 +5,7 @@ import { ToolRefusal } from '../tools/errors.ts';
 import { istParts } from '../friday/schedule.ts';
 import { clip, logMetric } from '../life/store.ts';
 import { getSetting, setSetting } from '../db.ts';
-import { hhmm, fmtSlot } from '../life/logic.ts';
+import { hhmm, fmtSlot, fmtSlot24 } from '../life/logic.ts';
 import { bodySeries, dayView, queueOp, type OpKind } from './store.ts';
 
 const today = (now: number) => istParts(now).day;
@@ -86,10 +86,10 @@ export async function nudgeSetting(env: Env): Promise<number | null> {
 }
 export async function setNudge(env: Env, arg: string): Promise<string> {
   const a = arg.trim().toLowerCase();
-  if (!a) { const s = await nudgeSetting(env); return s === null ? 'Shaam ka fitness nudge band hai. Chalu: /fitnudge 19:30' : `Shaam ka fitness nudge ${fmtSlot(s)} IST par aata hai (sirf jab kaam baaki hon). Band: /fitnudge off`; }
+  if (!a) { const s = await nudgeSetting(env); return s === null ? 'Shaam ka fitness nudge band hai. Chalu: /fitnudge 7:30pm' : `Shaam ka fitness nudge ${fmtSlot(s)} IST par aata hai (sirf jab kaam baaki hon). Band: /fitnudge off`; }
   if (a === 'off') { await setSetting(env, 'pref_fit_nudge', 'off'); return 'Shaam ka fitness nudge band.'; }
   const m = hhmm(a);
-  if (m === null || m < 17 * 60 || m > 22 * 60) throw new ToolRefusal('Samay 17:00 se 22:00 ke beech likho, jaise /fitnudge 19:30');
-  await setSetting(env, 'pref_fit_nudge', fmtSlot(m));
+  if (m === null || m < 17 * 60 || m > 22 * 60) throw new ToolRefusal('Samay 5:00 PM se 10:00 PM ke beech likho, jaise /fitnudge 7:30pm');
+  await setSetting(env, 'pref_fit_nudge', fmtSlot24(m));
   return `Theek hai, roz ${fmtSlot(m)} IST par fitness nudge (sirf jab kaam baaki hon).`;
 }

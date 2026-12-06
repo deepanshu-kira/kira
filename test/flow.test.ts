@@ -283,9 +283,9 @@ test('night review lists tomorrow, reminders, comments (as data) and system stat
 test('commands: /friday status, custom slot, validation, holiday add/del, reminders', async () => {
   const { env, f } = await setup();
   try {
-    assert.match((await fridayCommand(env, '/friday'))!, /morning: 08:30 IST - aaj baaki/);
-    assert.match((await fridayCommand(env, '/friday morning 08:45'))!, /08:45/);
-    assert.match((await fridayCommand(env, '/friday'))!, /morning: 08:45/);
+    assert.match((await fridayCommand(env, '/friday'))!, /morning: 8:30 AM IST - aaj baaki/);
+    assert.match((await fridayCommand(env, '/friday morning 08:45'))!, /8:45 AM/);
+    assert.match((await fridayCommand(env, '/friday'))!, /morning: 8:45 AM/);
     assert.match((await fridayCommand(env, '/friday morning 25:99'))!, /Aise likho/);
     assert.match((await fridayCommand(env, '/friday bogus off'))!, /nahi pehchana/);
     assert.match((await fridayCommand(env, '/quiet 23:00'))!, /Aise likho/);

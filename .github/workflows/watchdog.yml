@@ -1,0 +1,52 @@
+# v5.14 watchdog: runs on GitHub (outside Cloudflare), so it can tell Boss on Telegram even when the Worker itself is down.
+# Setup (once): GitHub repo > Settings > Secrets and variables > Actions > New repository secret:
+#   KIRA_URL (e.g. https://kira.deepanshu-kira.workers.dev), WATCHDOG_KEY (same value as: npx wrangler secret put WATCHDOG_KEY),
+#   TELEGRAM_BOT_TOKEN, OWNER_CHAT_ID.
+# v5.14.3: no spam. It reads its own earlier runs: the FIRST failure is reported at once, then only every 3 hours (6th, 12th ... failed run),
+# and one "wapas theek" message when KIRA is back. A failed run (red X in the Actions tab) means KIRA had a problem.
+name: kira-watchdog
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch: {}
+permissions:
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check KIRA
+        env:
+          KIRA_URL: ${{ secrets.KIRA_URL }}
+          WATCHDOG_KEY: ${{ secrets.WATCHDOG_KEY }}
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.OWNER_CHAT_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          [ -n "${KIRA_URL:-}" ] || { echo "KIRA_URL secret missing"; exit 1; }
+          tg() { curl -s --max-time 20 "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=$1" >/dev/null || true; }
+          # how many of the latest COMPLETED runs in a row failed (0 = the last one was fine)
+          prev=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/watchdog.yml/runs?status=completed&per_page=20" \
+            --jq 'def lead: if length>0 and .[0]=="failure" then 1 + (.[1:]|lead) else 0 end; [.workflow_runs[].conclusion] | lead' 2>/dev/null || echo 0)
+          case "$prev" in ''|*[!0-9]*) prev=0 ;; esac
+          msg=""
+          code=$(curl -s -o /tmp/h.json -w '%{http_code}' --retry 2 --retry-delay 5 --max-time 20 "$KIRA_URL/health" || echo 000)
+          if [ "$code" != "200" ]; then
+            msg="KIRA Worker jawab nahi de raha (HTTP $code). Cloudflare dashboard ya 'npx wrangler tail' dekho."
+          elif [ -n "${WATCHDOG_KEY:-}" ]; then
+            code=$(curl -s -o /tmp/d.json -w '%{http_code}' --max-time 20 -H "x-watchdog-key: $WATCHDOG_KEY" "$KIRA_URL/health/deep" || echo 000)
+            if [ "$code" != "200" ]; then
+              msg="KIRA chal raha hai par kuch atka hai (deep check HTTP $code): $(head -c 300 /tmp/d.json 2>/dev/null)"
+            fi
+          fi
+          if [ -n "$msg" ]; then
+            echo "$msg (pichhli lagatar fail runs: $prev)"
+            if [ "$prev" -eq 0 ] || [ $((prev % 6)) -eq 0 ]; then
+              tg "⚠️ KIRA watchdog: $msg"
+            fi
+            exit 1
+          fi
+          if [ "$prev" -gt 0 ]; then tg "✅ KIRA watchdog: KIRA wapas theek chal raha hai, Boss."; fi
+          echo "KIRA ok"

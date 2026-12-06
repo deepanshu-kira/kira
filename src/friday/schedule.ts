@@ -1,4 +1,5 @@
 // Pure time/schedule logic for FRIDAY. No I/O, so it is fully unit-tested.
+import { parseClock } from '../lib/time.ts';
 // IST has no daylight saving, so plain +05:30 arithmetic is exact.
 export const IST_OFFSET_MS = 19_800_000;
 
@@ -10,11 +11,9 @@ export function istParts(now: number | Date = Date.now()): IstParts {
   return { day: t.toISOString().slice(0, 10), dow: t.getUTCDay(), min: t.getUTCHours() * 60 + t.getUTCMinutes() };
 }
 
-/** "08:30" -> 510. Returns null for anything that is not a valid 24h time. */
-export function parseHHMM(s: string): number | null {
-  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(s.trim());
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-}
+/** "08:30" -> 510, and (v5.14) "8:30 PM" / "8pm" -> 1230. Returns null for anything that is not a valid time. */
+export function parseHHMM(s: string): number | null { return parseClock(s); }
+/** 24h "HH:MM" for STORING a time (settings). To SHOW a time to Boss use fmt12. */
 export function fmtHHMM(min: number): string {
   return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 }

@@ -9,6 +9,12 @@ export interface Env {
   GROQ_API_KEY?: string;
   CEREBRAS_API_KEY?: string;
   MISTRAL_API_KEY?: string;
+  /** v5.14: free key from build.nvidia.com (NVIDIA NIM). Optional extra AI in the fallback chain. */
+  NVIDIA_API_KEY?: string;
+  /** v5.14: openrouter.ai key. Only ":free" models are used. Optional extra AI in the fallback chain. */
+  OPENROUTER_API_KEY?: string;
+  /** v5.14: secret for GET /health/deep (the GitHub watchdog). Without it that route answers 404. */
+  WATCHDOG_KEY?: string;
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_WEBHOOK_SECRET: string;
   OWNER_CHAT_ID: string;
@@ -27,7 +33,9 @@ export interface Env {
   MODEL_IMAGE?: string; // Gemini image model for the YouTube tab's AI pictures (default gemini-3.1-flash-image, falls back to gemini-2.5-flash-image)
   LIVE_TOOLSET?: string; // "all" (default) or "core": fewer tools declared to Live voice
   MODEL_TTS?: string;
-  CF_CHAT_MODEL?: string; // optional: Workers AI chat model used as the 3rd AI
+  CF_CHAT_MODEL?: string; // optional: Workers AI chat model(s), comma separated, tried in order (v5.14; default list in src/ai/provider.ts)
+  NVIDIA_MODEL?: string; NVIDIA_DAILY_CAP?: string; // v5.14: comma separated models; calls/day
+  OPENROUTER_MODEL?: string; OPENROUTER_DAILY_CAP?: string; // v5.14: comma separated ":free" models; calls/day (free plan ~50/day)
   CF_DAILY_CAP?: string;
   CEREBRAS_MODEL?: string; // default gpt-oss-120b
   CEREBRAS_DAILY_CAP?: string; // calls/day (free tier is ~1M tokens/day)

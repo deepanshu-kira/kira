@@ -1,10 +1,11 @@
 import type { Env } from '../types.ts';
 import { audit } from '../db.ts';
-import { parseHHMM, fmtHHMM } from './schedule.ts';
+import { parseHHMM } from './schedule.ts';
+import { fmt12 } from '../lib/time.ts';
 import { ToolRefusal } from '../tools/errors.ts';
 
 // Plain-language automations ("har Sunday channel report"). The model turns Boss's words into a strict schedule string
-// ("daily 08:30" or "weekly sunday 09:00") plus a task. This file only validates and stores; it never runs anything.
+// ("daily 8:30am" or "weekly sunday 9am") plus a task. This file only validates and stores; it never runs anything.
 
 const DOW: Record<string, number> = { sunday: 0, sun: 0, monday: 1, mon: 1, tuesday: 2, tue: 2, wednesday: 3, thu: 4, wed: 3, thursday: 4, friday: 5, fri: 5, saturday: 6, sat: 6 };
 const DAY_HI = ['Ravivar', 'Somvar', 'Mangalvar', 'Budhvar', 'Guruvar', 'Shukravar', 'Shanivar'];
@@ -14,14 +15,14 @@ export interface Auto { id: number; kind: 'daily' | 'weekly'; dow: number | null
 
 export function parseWhen(s: string): { kind: 'daily' | 'weekly'; dow: number | null; slot: number } | null {
   const t = s.trim().toLowerCase().replace(/\s+/g, ' ');
-  let m = /^daily (\d{1,2}:\d{2})$/.exec(t);
+  let m = /^daily (\d{1,2}(?::\d{2})?(?: ?[ap]\.?m\.?)?)$/.exec(t);
   if (m) { const slot = parseHHMM(m[1]); return slot === null ? null : { kind: 'daily', dow: null, slot }; }
-  m = /^weekly ([a-z]+) (\d{1,2}:\d{2})$/.exec(t);
+  m = /^weekly ([a-z]+) (\d{1,2}(?::\d{2})?(?: ?[ap]\.?m\.?)?)$/.exec(t);
   if (m && m[1] in DOW) { const slot = parseHHMM(m[2]); return slot === null ? null : { kind: 'weekly', dow: DOW[m[1]], slot }; }
   return null;
 }
 
-export const describeAuto = (a: Pick<Auto, 'kind' | 'dow' | 'slot'>) => `${a.kind === 'daily' ? 'roz' : `har ${DAY_HI[a.dow ?? 0]}`} ${fmtHHMM(a.slot)}`;
+export const describeAuto = (a: Pick<Auto, 'kind' | 'dow' | 'slot'>) => `${a.kind === 'daily' ? 'roz' : `har ${DAY_HI[a.dow ?? 0]}`} ${fmt12(a.slot)}`;
 
 export async function listAutomations(env: Env): Promise<Auto[]> {
   const { results } = await env.DB.prepare('SELECT id,kind,dow,slot,task,last_day FROM automations WHERE active=1 ORDER BY slot').all<Auto>();
@@ -30,7 +31,7 @@ export async function listAutomations(env: Env): Promise<Auto[]> {
 
 export async function addAutomation(env: Env, when: string, task: string): Promise<{ id: number; text: string }> {
   const w = parseWhen(when);
-  if (!w) throw new ToolRefusal('Samay samajh nahi aaya. "daily 08:30" ya "weekly sunday 09:00" jaisa chahiye.');
+  if (!w) throw new ToolRefusal('Samay samajh nahi aaya. "daily 8:30am" ya "weekly sunday 9am" jaisa chahiye.');
   const t = task.replace(/\s+/g, ' ').trim().slice(0, 300);
   if (t.length < 5) throw new ToolRefusal('Kaam thoda saaf likho.');
   if ((await listAutomations(env)).length >= MAX_AUTOMATIONS) throw new ToolRefusal(`Max ${MAX_AUTOMATIONS} automations. Pehle koi hatao.`);

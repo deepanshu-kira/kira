@@ -121,8 +121,8 @@ test('fitness commands: answers, refusals and not-linked behaviour', async () =>
   assert.match((await fitCommand(env, '/fit progress', NOW))!, /Weight: 74 kg.*73\.2 kg/s);
   assert.match((await fitCommand(env, '/fit link', NOW))!, /https:\/\/k\.test\/fitness\//);
   assert.match((await fitCommand(env, '/fit help', NOW))!, /\/fitnudge/);
-  assert.match((await fitCommand(env, '/fitnudge 21:00', NOW))!, /21:00/);
-  assert.match((await fitCommand(env, '/fitnudge 10:00', NOW))!, /17:00 se 22:00/);
+  assert.match((await fitCommand(env, '/fitnudge 21:00', NOW))!, /9:00 PM/);
+  assert.match((await fitCommand(env, '/fitnudge 10:00', NOW))!, /5:00 PM se 10:00 PM/);
   assert.match((await fitCommand(env, '/fitnudge off', NOW))!, /band/);
   const t2 = await dayView(env, DAY);
   assert.equal(t2!.customs.some((c) => c.t === 'dumbbell nikalo'), true);
@@ -322,7 +322,7 @@ test('fitness dashboard API: everything the commands do, without Telegram', asyn
   assert.match(((await (await call('/fitness/report?kind=week')).json()) as any).text, /7 din|sync nahi/);
   assert.match(((await (await call('/fitness/report?kind=progress')).json()) as any).text, /Weight/);
   assert.equal((await call('/fitness/report?kind=x')).status, 400);
-  assert.match(((await (await call('/fitness/nudge', { value: '20:15' })).json()) as any).text, /20:15/);
+  assert.match(((await (await call('/fitness/nudge', { value: '20:15' })).json()) as any).text, /8:15 PM/);
   assert.equal(((await (await call('/fitness/today')).json()) as any).nudge, '20:15');
   assert.equal((await call('/fitness/nudge', { value: '09:00' })).status, 400);
   assert.match(((await (await call('/fitness/nudge', { value: 'off' })).json()) as any).text, /band/);

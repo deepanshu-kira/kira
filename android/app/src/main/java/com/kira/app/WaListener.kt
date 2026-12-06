@@ -79,7 +79,7 @@ object WaStore {
 
     /** Plain-language status for the popup. */
     fun status(ctx: Context): String {
-        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val fmt = SimpleDateFormat("hh:mm a", Locale.getDefault())
         val lines = ArrayList<String>()
         lines.add(when {
             !enabled(ctx) -> "1) Notification access: BAND. Neeche wale button se KIRA ko ON karo."

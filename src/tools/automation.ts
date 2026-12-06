@@ -5,11 +5,11 @@ import { ToolRefusal } from './errors.ts';
 export const automationTools: Tool[] = [
   {
     name: 'automation_add', level: 'L2',
-    description: 'Schedule a recurring READ-ONLY task (a report or check KIRA does by itself and messages to Boss). when must be exactly "daily HH:MM" or "weekly <english weekday> HH:MM" in IST 24h, e.g. "weekly sunday 09:00". task: what to look up, e.g. "YouTube channel ka haal aur naye comments ka mood".',
+    description: 'Schedule a recurring READ-ONLY task (a report or check KIRA does by itself and messages to Boss). when must be exactly "daily 8:30am" or "weekly <english weekday> 9am" (24h "daily 08:30" also works) in IST, e.g. "weekly sunday 9am". task: what to look up, e.g. "YouTube channel ka haal aur naye comments ka mood".',
     schema: { when: { type: 'string', required: true, maxLen: 30 }, task: { type: 'string', required: true, maxLen: 300 } },
     preview: async (_e, a) => {
       const w = parseWhen(String(a.when));
-      if (!w) throw new ToolRefusal('Samay samajh nahi aaya. "daily 08:30" ya "weekly sunday 09:00" chahiye.');
+      if (!w) throw new ToolRefusal('Samay samajh nahi aaya. "daily 8:30am" ya "weekly sunday 9am" chahiye.');
       return `Nayi automation\nKab: ${describeAuto(w)} (IST)\nKaam: ${a.task}\n\nYe apne-aap chalegi aur report bhejegi. Mail/SMS/WhatsApp jaisa kuch bhejna ho to wo aapse approval maangegi, khud kuch nahi bhejegi.`;
     },
     run: async (env, a) => `Automation lag gayi (#${(await addAutomation(env, String(a.when), String(a.task))).id}).`,

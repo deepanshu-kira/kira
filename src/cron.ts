@@ -9,6 +9,8 @@ import { expirePending } from './tools/exec.ts';
 import { getSetting, setSetting } from './db.ts';
 import { healthCheck } from './stockky/client.ts';
 import { istDateKey } from './lib/time.ts';
+import { alertBoss, tellBoss } from './alert.ts';
+import { aiProblems } from './ai/provider.ts';
 
 /**
  * ONE 5-minute dispatcher cron (free plan allows 5 triggers; we use 1).
@@ -18,6 +20,7 @@ export async function dispatch(env: Env): Promise<void> {
   await expirePending(env);
   await housekeeping(env).catch((e) => console.error('housekeeping failed', String(e).slice(0, 160)));
   if (await isStopped(env)) return; // KIRA STOP disables automations
+  await watchAi(env).catch((e) => console.error('ai watch failed', String(e).slice(0, 160)));
   await stockkyWatch(env).catch((e) => console.error('stockky watch failed', String(e).slice(0, 200)));
 
   // Phase 13: copy today's due repeating reminders into `reminders` first, so they ring in this same tick (1 D1 query when nothing is due).
@@ -86,5 +89,22 @@ export async function stockkyWatch(env: Env): Promise<void> {
   if (fails + 1 >= 2 && !down) {
     await setSetting(env, 'stk_down', '1');
     await proactive(env, 'stockky', 'Stockky offline hai Boss. Jab tak wapas nahi aata, main koi aankda nahi bataungi.', 'silent');
+  }
+}
+
+/**
+ * v5.14: every 5 minutes (plain code, no AI call): leaves a heartbeat for the GitHub watchdog, tells Boss on Telegram when NO AI can answer
+ * (once every 30 minutes) and when they are back. Reads only the cached AI state (2 D1 reads, no network).
+ */
+export async function watchAi(env: Env, now = Date.now()): Promise<void> {
+  await setSetting(env, 'cron_beat', String(now));
+  const { down, problems } = await aiProblems(env);
+  const open = (await getSetting(env, 'alert_ai_down_open')) === '1';
+  if (down && problems.length) {
+    await alertBoss(env, 'ai_down', `Abhi koi bhi AI jawab nahi de sakta:\n${problems.map((p) => `- ${p.text}`).join('\n')}`);
+    if (!open) await setSetting(env, 'alert_ai_down_open', '1');
+  } else if (!down && open) {
+    await setSetting(env, 'alert_ai_down_open', '0');
+    await tellBoss(env, 'AI wapas chal gaya. Ab sab theek hai, Boss.');
   }
 }

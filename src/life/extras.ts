@@ -193,7 +193,7 @@ export async function setHabitNudge(env: Env, name: unknown, time: unknown, now 
     return changed(await env.DB.prepare('DELETE FROM habit_nudge WHERE habit_id=?').bind(h.id).run()) ? `🔕 ${h.name}: yaad dilana band.` : `${h.name} ka koi yaad dilana laga hi nahi tha.`;
   }
   const slot = hhmm(t);
-  need(slot !== null, 'Samay aise likho: 08:00 (24 ghante, IST) ya "off".');
+  need(slot !== null, 'Samay aise likho: 8:00 AM (IST) ya "off".');
   const p = istParts(now);
   // A time that has already passed today starts tomorrow, so saving never pings late at once.
   await env.DB.prepare('INSERT INTO habit_nudge(habit_id,slot,last_day) VALUES(?,?,?) ON CONFLICT(habit_id) DO UPDATE SET slot=excluded.slot, last_day=excluded.last_day')

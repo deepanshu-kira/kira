@@ -3,7 +3,8 @@ import { getSetting } from '../db.ts';
 import { sendMessage } from '../telegram.ts';
 import { saveAnswer } from '../app/results.ts';
 import { pushToDevices } from '../app/push.ts';
-import { inQuiet, istParts, parseHHMM, fmtHHMM } from './schedule.ts';
+import { inQuiet, istParts, parseHHMM } from './schedule.ts';
+import { fmt12 } from '../lib/time.ts';
 
 /**
  * normal  - briefs, rule and mail alerts: HELD during quiet hours, sent as one digest afterwards.
@@ -22,7 +23,7 @@ export async function getQuiet(env: Env): Promise<{ start: number | null; end: n
   return start !== null && end !== null ? { start, end } : DEFAULT_QUIET;
 }
 export function describeQuiet(q: { start: number | null; end: number | null }): string {
-  return q.start === null || q.end === null ? 'band (koi quiet hours nahi)' : `${fmtHHMM(q.start)} se ${fmtHHMM(q.end)} IST`;
+  return q.start === null || q.end === null ? 'band (koi quiet hours nahi)' : `${fmt12(q.start)} se ${fmt12(q.end)} IST`;
 }
 
 export async function isQuietNow(env: Env, now = Date.now()): Promise<boolean> {

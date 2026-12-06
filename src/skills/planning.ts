@@ -12,11 +12,11 @@ export const decisionTool: Tool = {
 
 export const focusTool: Tool = {
   name: 'skill_focus_plan', level: 'L0',
-  description: 'Pomodoro-style focus schedule (25 min work, 5 min break, 15 min break after 4). minutes = total work time (10-600). start optional HH:MM (24h, IST).',
-  schema: { minutes: { type: 'number', required: true }, start: { type: 'string', maxLen: 5 } },
+  description: 'Pomodoro-style focus schedule (25 min work, 5 min break, 15 min break after 4). minutes = total work time (10-600). start optional clock time ("14:30" or "2:30 PM", IST).',
+  schema: { minutes: { type: 'number', required: true }, start: { type: 'string', maxLen: 10 } },
   run: async (_e, a) => {
     const start = a.start ? parseHHMM(String(a.start)) : null;
-    if (a.start && start === null) return 'Start time 24 ghante ke HH:MM mein do (jaise 14:30).';
+    if (a.start && start === null) return 'Start time aise do: 2:30 PM (ya 14:30).';
     return focusPlan(numArg(a.minutes, 0), start);
   },
 };

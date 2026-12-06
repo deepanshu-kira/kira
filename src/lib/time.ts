@@ -52,3 +52,32 @@ export function nextPtMidnightMs(now: number = Date.now()): number {
 export function istClock(ms: number): string {
   return new Intl.DateTimeFormat('en-IN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(ms)).toUpperCase();
 }
+
+// ---- v5.14: Boss reads time in 12-hour format (8:30 PM). Everything he SEES uses fmt12; stored values stay 24h "HH:MM" so old data keeps working. ----
+/** Minutes since midnight -> "8:30 AM", "12:00 PM", "12:15 AM". Wraps past midnight. */
+export function fmt12(min: number): string {
+  const m = ((Math.round(min) % 1440) + 1440) % 1440;
+  const h = Math.floor(m / 60), mm = m % 60;
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/**
+ * A clock time typed by Boss -> minutes since midnight, or null. Accepts 24h "20:30" / "8:05" AND 12h "8:30 PM", "8pm", "8 p.m.", "12:15am".
+ * A bare number ("8") is NOT a time (null), so "kharcha 8 chai" is never mistaken for 8:00.
+ */
+export function parseClock(input: string): number | null {
+  const s = String(input ?? '').trim().toLowerCase();
+  const ap = /^(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?\s*m\.?$/.exec(s);
+  if (ap) {
+    const h = Number(ap[1]), m = Number(ap[2] ?? 0);
+    if (h < 1 || h > 12) return null;
+    return ((h % 12) + (ap[3] === 'p' ? 12 : 0)) * 60 + m;
+  }
+  const t = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(s);
+  return t ? Number(t[1]) * 60 + Number(t[2]) : null;
+}
+
+/** The clock of a moment in IST: "11:08 AM". */
+export function clock12(ms: number | Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-IN', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: true }).format(ms instanceof Date ? ms : new Date(ms)).toUpperCase();
+}

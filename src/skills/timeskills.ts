@@ -1,5 +1,5 @@
 import type { Tool } from '../tools/registry.ts';
-import { istDateKey } from '../lib/time.ts';
+import { istDateKey, parseClock } from '../lib/time.ts';
 
 const WD_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WD_HI = ['रविवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार'];
@@ -86,11 +86,11 @@ export const worldTime: Tool = {
 
 export const timeConvert: Tool = {
   name: 'skill_time_convert', level: 'L0',
-  description: 'Convert a clock time between places, e.g. 21:30 in New York to India. time "HH:MM" 24h, from_place, to_place. Uses today\'s date.',
-  schema: { time: { type: 'string', required: true, maxLen: 5 }, from_place: { type: 'string', required: true, maxLen: 40 }, to_place: { type: 'string', required: true, maxLen: 40 } },
+  description: 'Convert a clock time between places, e.g. 21:30 in New York to India. time "21:30" or "9:30 PM", from_place, to_place. Uses today\'s date.',
+  schema: { time: { type: 'string', required: true, maxLen: 10 }, from_place: { type: 'string', required: true, maxLen: 40 }, to_place: { type: 'string', required: true, maxLen: 40 } },
   run: async (_e, a) => {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(String(a.time)); const fz = zoneOf(String(a.from_place)), tz = zoneOf(String(a.to_place));
-    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return 'Time 24-ghante HH:MM format mein do (jaise 21:30).';
+    const pc = parseClock(String(a.time)); const m = pc === null ? null : [String(a.time), String(Math.floor(pc / 60)), String(pc % 60)]; const fz = zoneOf(String(a.from_place)), tz = zoneOf(String(a.to_place));
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return 'Time aise do: 9:30 PM (ya 21:30).';
     if (!fz || !tz) return 'Shehar ya desh ka naam pehchana nahi gaya.';
     try {
       const [y, mo, d] = istDateKey().split('-').map(Number);

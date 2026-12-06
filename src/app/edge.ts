@@ -10,6 +10,19 @@ export const EDGE_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
 /** Chromium version Edge reports. If Microsoft starts refusing (HTTP 403), set EDGE_CHROMIUM_VERSION in wrangler.jsonc vars to the current Edge version (edge://version). */
 export const EDGE_CHROMIUM_VERSION = '143.0.3650.75';
 export const EDGE_FORMAT = 'audio-24khz-48kbitrate-mono-mp3';
+/**
+ * v5.14: since Oct 2026 Microsoft answers the OLD host (speech.platform.bing.com) with 403 in many countries. Edge itself now speaks to
+ * api.msedgeservices.com, which accepts the same public token as the `Ocp-Apim-Subscription-Key` header (rany2/edge-tts#490, #491).
+ * The new host is tried first; the old one is the fallback; whichever worked last is remembered (per isolate).
+ */
+export const EDGE_HOSTS = {
+  new: 'https://api.msedgeservices.com/tts/cognitiveservices/websocket/v1',
+  old: 'https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1',
+} as const;
+type EdgeHost = keyof typeof EDGE_HOSTS;
+let preferredHost: EdgeHost = 'new';
+/** Clock difference (server minus this Worker) learned from a 403's Date header: Sec-MS-GEC depends on the clock, so a skewed clock is also a 403. */
+let skewMs = 0;
 const WIN_EPOCH = 11644473600;
 
 /** [voice name, gender, how it sounds]. Same list is in the app (VoiceCatalog.kt, EDGE). */
@@ -90,21 +103,36 @@ export async function synthEdge(env: Env, text: string, voice: string, persona =
   if (!isEdgeVoice(voice) || !text.trim()) return fail('voice or text invalid');
   const ver = edgeVersion(env), major = ver.split('.')[0];
   const id = crypto.randomUUID().replace(/-/g, '');
-  const url = `https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${EDGE_TOKEN}&ConnectionId=${id}&Sec-MS-GEC=${await secMsGec()}&Sec-MS-GEC-Version=1-${ver}`;
+  const open = async (host: EdgeHost, skew: number): Promise<{ ws?: WebSocket; status: number; date: string | null }> => {
+    const url = `${EDGE_HOSTS[host]}?TrustedClientToken=${EDGE_TOKEN}&ConnectionId=${id}&Sec-MS-GEC=${await secMsGec(Date.now() + skew)}&Sec-MS-GEC-Version=1-${ver}`;
+    try {
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(15_000),
+        headers: {
+          Upgrade: 'websocket',
+          ...(host === 'new' ? { 'Ocp-Apim-Subscription-Key': EDGE_TOKEN } : {}),
+          Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+          Pragma: 'no-cache', 'Cache-Control': 'no-cache',
+          'User-Agent': `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36 Edg/${major}.0.0.0`,
+          'Accept-Language': 'en-US,en;q=0.9',
+          Cookie: `muid=${crypto.randomUUID().replace(/-/g, '').toUpperCase()};`,
+        },
+      });
+      return { ws: (res as any).webSocket as WebSocket | undefined, status: res.status, date: res.headers.get('date') };
+    } catch { return { status: 0, date: null }; }
+  };
   try {
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(15_000),
-      headers: {
-        Upgrade: 'websocket',
-        Origin: 'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
-        Pragma: 'no-cache', 'Cache-Control': 'no-cache',
-        'User-Agent': `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36 Edg/${major}.0.0.0`,
-        'Accept-Language': 'en-US,en;q=0.9',
-        Cookie: `muid=${crypto.randomUUID().replace(/-/g, '').toUpperCase()};`,
-      },
-    });
-    const ws = (res as any).webSocket as WebSocket | undefined;
-    if (!ws) return fail(`Microsoft ne socket nahi diya (HTTP ${res.status}${res.status === 403 ? ': EDGE_CHROMIUM_VERSION badlo' : ''})`);
+    let ws: WebSocket | undefined, status = 0;
+    for (const host of preferredHost === 'old' ? (['old', 'new'] as const) : (['new', 'old'] as const)) {
+      let r = await open(host, skewMs);
+      if (!r.ws && r.status === 403 && r.date) { // 403 can be a skewed clock: take the server's time from the Date header and retry once
+        const server = Date.parse(r.date);
+        if (Number.isFinite(server)) { skewMs = server - Date.now(); r = await open(host, skewMs); }
+      }
+      if (r.ws) { ws = r.ws; preferredHost = host; break; }
+      status = r.status || status;
+    }
+    if (!ws) return fail(`Microsoft ne socket nahi diya (HTTP ${status}${status === 403 ? ': dono Microsoft host ne mana kiya; EDGE_CHROMIUM_VERSION badlo' : ''})`);
     ws.accept();
     const pr = edgeProsody(persona);
     const parts: Uint8Array[] = [];

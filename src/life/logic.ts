@@ -1,6 +1,7 @@
 // Phase 13 pure logic (no I/O): dates, birthdays, streaks, spaced repetition, repeat rules, small parsers. Fully unit-tested.
 import type { IstParts } from '../friday/schedule.ts';
 import { canonLead, spokenNumbers } from './../lib/lang.ts';
+import { fmt12, parseClock } from '../lib/time.ts';
 
 const DAY_MS = 86_400_000;
 export const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -120,9 +121,12 @@ export function sm2(c: CardState, q: number): CardState & { next: number } {
 
 export type RepeatKind = 'daily' | 'weekly' | 'monthly' | 'weekdays' | 'weekends' | 'monthlylast';
 export interface RepeatRule { kind: RepeatKind; dow: number | null; dom: number | null; slot: number }
-export const hhmm = (s: string): number | null => { const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(s.trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+export const hhmm = (s: string): number | null => parseClock(s); // 24h "20:30" or 12h "8:30 PM"
 const pad = (n: number) => String(n).padStart(2, '0');
-export const fmtSlot = (min: number): string => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
+/** For SHOWING a time to Boss: 12-hour "8:30 AM" (v5.14). */
+export const fmtSlot = (min: number): string => fmt12(min);
+/** For STORING a time in a setting: 24h "HH:MM". */
+export const fmtSlot24 = (min: number): string => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
 
 /** "daily 08:00" | "weekdays 09:00" | "weekends 09:00" | "weekly monday 09:00" | "monthly 5 09:00" | "monthly last 18:00" (IST). */
 export function parseRepeatWhen(input: string): RepeatRule | null {

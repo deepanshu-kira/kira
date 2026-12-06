@@ -581,3 +581,22 @@ Verify:
 - **Voice mode ON/OFF:** upar ka speaker button (ya Settings). OFF mein sirf likha hua jawab aata hai, KIRA bolti nahi. Mic se bolna chalta rehta hai, continuous mode bhi.
 - **Default bhasha English (en-IN).** Bhasha ka button ya mic par long-press se badlo; choice save rehti hai.
 - **Aur tez karne ke chhote kaam:** bolte waqt hi server connection garam kar diya jaata hai, har jawab ke baad bhaari sync ab minute mein ek hi baar, bolne ki chup (silence) jaldi pakadti hai, screen band hone par animation band.
+
+## v5.14 (Telegram alerts, AI chain, 12-hour clock, Edge fix)
+
+Deploy: `npm install && npm test && npm run typecheck`, then `npx wrangler deploy`.
+
+Optional secrets (all free): `npx wrangler secret put NVIDIA_API_KEY` (build.nvidia.com), `OPENROUTER_API_KEY` (openrouter.ai), `WATCHDOG_KEY` (any long random text).
+GitHub watchdog: add repo secrets `KIRA_URL`, `WATCHDOG_KEY`, `TELEGRAM_BOT_TOKEN`, `OWNER_CHAT_ID` (Settings > Secrets and variables > Actions).
+
+Verify: dashboard > AI engines > press **Test** on every AI. Say "alarm 7:30 baje" and check the reply shows "7:30 AM". Send a voice reply in an Edge voice. To test the alert: turn OFF every AI in the AI engines tab, send one message, Telegram should get "Koi bhi AI jawab nahi de pa raha".
+Not run in the build sandbox: real Cloudflare, Telegram, Gemini/NVIDIA/OpenRouter, Microsoft Edge TTS, Android build.
+
+### v5.14.1
+`wrangler.jsonc` now has `"placement": { "region": "aws:ap-south-1" }` so the Worker runs near Mumbai and Gemini stops answering "User location is not supported". After `wrangler deploy`, check a response header `cf-placement` (should end with an Indian city code like BOM) or just watch that the Gemini error no longer shows in AI engines. If the app feels slower, delete that one line and redeploy.
+
+### v5.14.2
+Plain list asks ("mere tasks", "habits", "goals", "rules", "market khula hai?") are now answered from the tool result directly: 1 AI call instead of 2, so the free per-minute limits last longer.
+
+### v5.14.3
+The GitHub watchdog no longer repeats every 30 minutes: first failure at once, then every 3 hours, plus one "wapas theek" message. It reads its own earlier runs (needs no extra secret; the workflow has `permissions: actions: read`).

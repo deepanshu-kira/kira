@@ -5,6 +5,7 @@ import { BRIEFS } from './briefs.ts';
 import { describeQuiet, getQuiet } from './notify.ts';
 import { addRule, activeRules, deleteRule, parseRuleCommand, ruleText } from './rules.ts';
 import { BRIEF_NAMES, JOBS, effectiveSlot, fmtHHMM, istParts, parseHHMM } from './schedule.ts';
+import { fmt12 } from '../lib/time.ts';
 import { holidayWarning } from './holidays.ts';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -17,7 +18,7 @@ async function status(env: Env): Promise<string> {
   for (const j of JOBS.filter((x) => !x.hidden)) {
     const slot = effectiveSlot(await getSetting(env, `job_${j.name}`), j.slot);
     const r = runs.find((x) => x.job === j.name);
-    lines.push(`${j.name}: ${slot === null ? 'OFF' : fmtHHMM(slot) + ' IST'}${j.tradingOnly ? ' (sirf trading din)' : ''} - ${r ? `aaj ${r.status}` : 'aaj baaki'}`);
+    lines.push(`${j.name}: ${slot === null ? 'OFF' : fmt12(slot) + ' IST'}${j.tradingOnly ? ' (sirf trading din)' : ''} - ${r ? `aaj ${r.status}` : 'aaj baaki'}`);
   }
   for (const k of ['mail', 'rules']) lines.push(`${k}: ${(await getSetting(env, `job_${k}`)) === 'off' ? 'OFF' : 'ON'}`);
   const rc = (await activeRules(env)).length;
@@ -27,7 +28,7 @@ async function status(env: Env): Promise<string> {
   lines.push(`Aaj: ${hol ? 'market holiday' : p.dow >= 1 && p.dow <= 5 ? 'trading din' : 'weekend'} | REAL portfolio brief mein: ${(await getSetting(env, 'brief_real')) === '1' ? 'ON' : 'OFF'}`);
   const hw = await holidayWarning(env, p.day);
   if (hw) lines.push(hw);
-  lines.push('Badlo: /friday morning 08:45 | /friday open off | /friday mail off | /quiet 23:00 07:00 | /brief night');
+  lines.push('Badlo: /friday morning 8:45am | /friday open off | /friday mail off | /quiet 11pm 7am | /brief night');
   return lines.join('\n');
 }
 
@@ -43,8 +44,8 @@ export async function fridayCommand(env: Env, text: string): Promise<string | nu
     const isBrief = (BRIEF_NAMES as readonly string[]).includes(what) || what === 'ytlab' || what === 'ytidea';
     if (val === 'on') { await setSetting(env, `job_${what}`, ''); await audit(env, 'friday_config', 'L3', 'ok', `${what} on`); return `${what} ON (default time).`; }
     if (val === 'off') { await setSetting(env, `job_${what}`, 'off'); await audit(env, 'friday_config', 'L3', 'ok', `${what} off`); return `${what} OFF.`; }
-    if (isBrief && parseHHMM(val) !== null) { const m = parseHHMM(val) as number; await setSetting(env, `job_${what}`, fmtHHMM(m)); await audit(env, 'friday_config', 'L3', 'ok', `${what} ${fmtHHMM(m)}`); return `${what} ab ${fmtHHMM(m)} IST par aayegi.`; }
-    return isBrief ? `Aise likho: /friday ${what} 08:45  ya  /friday ${what} off|on` : `Aise likho: /friday ${what} off|on`;
+    if (isBrief && parseHHMM(val) !== null) { const m = parseHHMM(val) as number; await setSetting(env, `job_${what}`, fmtHHMM(m)); await audit(env, 'friday_config', 'L3', 'ok', `${what} ${fmtHHMM(m)}`); return `${what} ab ${fmt12(m)} IST par aayegi.`; }
+    return isBrief ? `Aise likho: /friday ${what} 8:45am  ya  /friday ${what} off|on` : `Aise likho: /friday ${what} off|on`;
   }
 
   if (cmd === '/brief') {
@@ -61,12 +62,12 @@ export async function fridayCommand(env: Env, text: string): Promise<string | nu
   }
 
   if (cmd === '/quiet') {
-    if (!a.length) return `Quiet hours: ${describeQuiet(await getQuiet(env))}. Is dauran briefs/alerts ruk jaate hain aur baad mein ek digest aata hai. Reminder tab bhi bajta hai, Stockky push bina awaaz ke aata hai.\nBadlo: /quiet 23:00 07:00 | /quiet off`;
+    if (!a.length) return `Quiet hours: ${describeQuiet(await getQuiet(env))}. Is dauran briefs/alerts ruk jaate hain aur baad mein ek digest aata hai. Reminder tab bhi bajta hai, Stockky push bina awaaz ke aata hai.\nBadlo: /quiet 11pm 7am | /quiet off`;
     if (a[0].toLowerCase() === 'off') { await setSetting(env, 'quiet_start', 'off'); await audit(env, 'friday_config', 'L3', 'ok', 'quiet off'); return 'Quiet hours band.'; }
     const s = parseHHMM(a[0] ?? ''), e = parseHHMM(a[1] ?? '');
-    if (s === null || e === null || s === e) return 'Aise likho: /quiet 23:00 07:00';
+    if (s === null || e === null || s === e) return 'Aise likho: /quiet 11pm 7am (ya 23:00 07:00)';
     await setSetting(env, 'quiet_start', fmtHHMM(s)); await setSetting(env, 'quiet_end', fmtHHMM(e)); await audit(env, 'friday_config', 'L3', 'ok', `quiet ${fmtHHMM(s)}-${fmtHHMM(e)}`);
-    return `Quiet hours ${fmtHHMM(s)} se ${fmtHHMM(e)} IST.`;
+    return `Quiet hours ${fmt12(s)} se ${fmt12(e)} IST.`;
   }
 
   if (cmd === '/rules') {
@@ -79,7 +80,7 @@ export async function fridayCommand(env: Env, text: string): Promise<string | nu
     const r = await addRule(env, p.rule);
     if ('error' in r) return r.error;
     await audit(env, 'add_rule', 'L3', 'ok', `id=${r.id}`);
-    return `Rule #${r.id} laga diya: ${ruleText(p.rule)}.\nBhav 5 minute mein check hote hain (Mon-Fri 09:15-15:30, holiday chhodkar).`;
+    return `Rule #${r.id} laga diya: ${ruleText(p.rule)}.\nBhav 5 minute mein check hote hain (Mon-Fri 9:15 AM - 3:30 PM, holiday chhodkar).`;
   }
   if (cmd === '/rule_del') {
     const id = Number(a[0]);

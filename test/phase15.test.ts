@@ -374,7 +374,7 @@ test('habit nudge: pings once a day at its time, skips a done habit, skips when 
     await S.addHabit(env, 'Water', NOW); await S.addHabit(env, 'Walk', NOW);
     await assert.rejects(X.setHabitNudge(env, 'Yoga', '08:00', NOW), /nahi mili/);
     await assert.rejects(X.setHabitNudge(env, 'Water', '25:00', NOW), /Samay aise/);
-    assert.match(await X.setHabitNudge(env, 'water', '08:00', NOW), /roz 08:00/);   // 08:00 already passed at NOW (10:00): starts tomorrow
+    assert.match(await X.setHabitNudge(env, 'water', '08:00', NOW), /roz 8:00 AM/);   // 08:00 already passed at NOW (10:00): starts tomorrow
     assert.deepEqual(await lifeTick(env, NOW + 60_000), [], 'no late ping at save time');
     const d2 = (h: number, m: number) => at('2026-12-04', h, m);
     assert.deepEqual(await lifeTick(env, d2(7, 55)), [], 'before the time');
@@ -388,7 +388,7 @@ test('habit nudge: pings once a day at its time, skips a done habit, skips when 
     // system was off until 12:00 (more than 3h late) -> skipped, not sent
     assert.deepEqual(await lifeTick(env, at('2026-12-06', 12, 0)), []); assert.equal(f.sent.length, before);
     assert.deepEqual(await lifeTick(env, at('2026-12-07', 8, 5)), ['habit'], 'next day works again');
-    assert.match(await X.listHabitNudges(env), /Water - roz 08:00/);
+    assert.match(await X.listHabitNudges(env), /Water - roz 8:00 AM/);
     // backup round trip keeps it and does not ring at once
     const b = await setup();
     try {
@@ -398,8 +398,8 @@ test('habit nudge: pings once a day at its time, skips a done habit, skips when 
       assert.deepEqual(await lifeTick(b.env, Date.now()), [], 'restoring does not cause an immediate ping');
     } finally { b.f.restore(); }
     // telegram + tool + off + delete
-    assert.match((await lifeCommand(env, '/habit_remind walk 21:30', NOW))!, /21:30/);
-    assert.match((await lifeCommand(env, '/habit_reminds', NOW))!, /Walk - roz 21:30/);
+    assert.match((await lifeCommand(env, '/habit_remind walk 21:30', NOW))!, /9:30 PM/);
+    assert.match((await lifeCommand(env, '/habit_reminds', NOW))!, /Walk - roz 9:30 PM/);
     assert.match((await lifeCommand(env, '/habit_remind', NOW))!, /Aise likho/);
     assert.match((await lifeCommand(env, '/habit_remind walk off', NOW))!, /band/);
     assert.equal(getTool('habit_remind')?.level, 'L3');

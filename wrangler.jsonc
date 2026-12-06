@@ -12,6 +12,8 @@
   "vectorize": [{ "binding": "VECTORIZE", "index_name": "kira-memory" }],
   "ai": { "binding": "AI" },
   "triggers": { "crons": ["*/5 * * * *"] },
+  // v5.14.1: run the Worker near Mumbai. Gemini answers "User location is not supported" when a request leaves from a Cloudflare city in an unsupported country; India is supported. (Placement affects the fetch handler; remove this line if D1 feels slower.)
+  "placement": { "region": "aws:ap-south-1" },
   "vars": {
     "MODEL_REASON": "gemini-3.5-flash",
     "MODEL_FAST": "gemini-3.1-flash-lite",
@@ -27,7 +29,9 @@
     "CEREBRAS_DAILY_CAP": "150",
     "MISTRAL_MODEL": "mistral-small-latest",
     "MISTRAL_DAILY_CAP": "400",
-    "CF_CHAT_MODEL": "@cf/qwen/qwen3-30b-a3b-fp8",
+    "NVIDIA_DAILY_CAP": "300",
+    "OPENROUTER_DAILY_CAP": "45",
+    "CF_CHAT_MODEL": "@cf/google/gemma-4-26b-a4b-it, @cf/zai-org/glm-4.7-flash, @cf/meta/llama-3.3-70b-instruct-fp8-fast, @cf/openai/gpt-oss-20b",
     "CF_DAILY_CAP": "200",
     "MAX_FACTS": "4000",
     "PUBLIC_URL": "https://kira.deepanshu-kira.workers.dev",

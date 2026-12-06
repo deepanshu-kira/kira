@@ -85,6 +85,7 @@ ${hints ? `${hints}\n` : ''}SPECIALIST: you are acting as the ${agent.toUpperCas
 TOOLS (use only when needed, at most one per step):
 ${toolCatalog(agentTools(agent))}
 Time rule: for set_reminder convert Boss's words to ISO-8601 with +05:30 using NOW above.
+CLOCK: whenever you SAY a time to Boss use the 12-hour IST clock with AM/PM ("8:30 PM", "7:00 AM"), never 24-hour ("20:30"). Tool arguments stay ISO or 24h.
 <facts>
 ${facts.length ? facts.join('\n') : '(none)'}
 </facts>
@@ -121,7 +122,8 @@ function forVoice(t: string): string {
 }
 
 /** Tools whose result is already a readable answer: after the first one the agent does not call the AI a second time just to repeat it. */
-export const DIRECT_TOOLS = new Set(['get_time', 'list_reminders']);
+/** v5.14.2: more plain read-only lists whose result already reads as the answer (one AI call instead of two per such ask: fewer calls, so the free per-minute limits last longer). */
+export const DIRECT_TOOLS = new Set(['get_time', 'list_reminders', 'task_list', 'habit_status', 'goal_list', 'reminder_repeat_list', 'reminder_before_list', 'pomodoro_status', 'list_rules', 'skill_market_status']);
 export function directAnswer(tool: string, text: string, ask: string): string {
   const dev = /[\u0900-\u097F]/.test(ask);
   if (tool === 'get_time') return dev ? `बॉस, अभी ${text}।` : `Boss, abhi ${text}.`;

@@ -454,7 +454,7 @@ const COMMAND_GROUPS = [
   ['Fitness', [['Aaj ka plan', '/fit'], ['Workout', '/workout'], ['Meals', '/meals'], ['Pichhle 7 din', '/fit week'], ['Weight progress', '/fit progress'], ['Paani...', null, '/water 2'], ['Weight...', null, '/weight 73.5 96'], ['Khana...', null, '/ate 300 paneer wrap p20'], ['Kaam ho gaya...', null, '/fdone wa'], ['Nudge samay', null, '/fitnudge 19:30']]],
   ['Briefs', [['Morning', '/brief morning'], ['Market open', '/brief open'], ['Market close', '/brief close'], ['Night', '/brief night'], ['Weekly', '/brief weekly'], ['REAL in brief ON', '/brief_real on'], ['REAL in brief OFF', '/brief_real off']]],
   ['Rules / alerts', [['Meri rules', '/rules'], ['Girne par...', null, '/rule fall 3'], ['Chadhne par...', null, '/rule rise 5 TCS'], ['Upar...', null, '/rule above RELIANCE 3000'], ['Niche...', null, '/rule below INFY 1400'], ['Rule hatao...', null, '/rule_del 1']]],
-  ['FRIDAY / samay', [['FRIDAY haal', '/friday'], ['Quiet hours', '/quiet'], ['Quiet set...', null, '/quiet 23:00 07:00'], ['Holidays', '/holiday'], ['Holiday jodo...', null, '/holiday add 2026-12-25 Christmas'], ['Reminders', '/reminders']]],
+  ['FRIDAY / samay', [['FRIDAY haal', '/friday'], ['Quiet hours', '/quiet'], ['Quiet set...', null, '/quiet 11pm 7am'], ['Holidays', '/holiday'], ['Holiday jodo...', null, '/holiday add 2026-12-25 Christmas'], ['Reminders', '/reminders']]],
   ['Life organizer', [['Aaj ka plan', '/plan'], ['Tasks', '/tasks'], ['Kharcha', '/spent today'], ['Habits', '/habits'], ['Sab commands', '/life'], ['Task jodo...', null, '/task Bijli bill due:kal'], ['Kharcha jodo...', null, '/spend 250 food chai']]],
   ['Documents', [['Meri documents', '/docs'], ['Dhoondo...', null, '/docs find leave policy'], ['Sawaal...', null, '/docs ask carry forward leave kitni?']]],
   ['System', [['Status', '/status'], ['Health', '/health'], ['AI haal', '/ai'], ['Yaadein', '/facts'], ['Audit', '/audit'], ['Automations', '/automations'], ['Devices', '/devices'], ['WhatsApp list', '/wa list'], ['Google jodo', '/connect_google'], ['Google (likhna bhi)', '/connect_google write'], ['Backup Telegram par', '/backup'], ['Help', '/help']]],
@@ -932,14 +932,14 @@ const TABS = {
       v.append(el('section', { class: 'card' },
         el('div', { class: 'card-h' }, el('span', { class: 'avatar' }, '#' + a.position), el('div', { class: 'grow' }, el('h3', {}, a.label), el('div', { class: 'faint' }, a.model)), el('span', { class: 'badge ' + bc }, el('i', { class: 'dot' }), bt)),
         el('div', {}, el('div', { class: 'row' }, el('span', { class: 'dim' }, 'Aaj ke calls'), el('span', { class: 'grow' }), el('b', { class: 'dim' }, `${a.used}/${a.cap}`)), progress(pct, pct >= 100 ? 'bad' : pct >= 80 ? 'warn' : '')),
-        el('div', { class: 'faint' }, 'Aakhri safal: ' + ago(a.lastOk) + (a.cooldownUntil ? ' · wapas: ' + new Date(a.cooldownUntil).toLocaleTimeString() : '') + (a.used >= a.cap ? ' · kal subah 12 baje (IST) reset' : '')),
+        el('div', { class: 'faint' }, 'Aakhri safal: ' + ago(a.lastOk) + (a.cooldownUntil ? ' · wapas: ' + hhmm(a.cooldownUntil) : '') + (a.used >= a.cap ? ' · kal subah 12 baje (IST) reset' : '')),
         a.lastErr ? el('div', { class: 'faint err' }, `Aakhri error (${ago(a.lastErrAt)}): ${a.lastErr}`) : null,
         el('div', { class: 'row' },
           el('button', { class: 'btn sm ' + (a.enabled ? 'bad' : 'ok'), type: 'button', onclick: () => save({ name: a.name, on: !a.enabled }) }, icon('power'), a.enabled ? 'Band karo' : 'Chalu karo'),
           idx > 0 ? ibtn('up', 'Upar le jao', () => { const o = [...names]; [o[idx - 1], o[idx]] = [o[idx], o[idx - 1]]; save({ order: o }); }, 'sm') : null,
           idx < items.length - 1 ? ibtn('down', 'Neeche le jao', () => { const o = [...names]; [o[idx + 1], o[idx]] = [o[idx], o[idx + 1]]; save({ order: o }); }, 'sm') : null, test), result));
     });
-    v.append(el('p', { class: 'faint' }, 'Keys Cloudflare secrets mein hoti hain (GEMINI_API_KEY, CEREBRAS_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY). Cloudflare Workers AI ko key nahi chahiye, wo free quota se chalta hai. Mistral ka free tier prompts par training kar sakta hai, isliye use sabse neeche rakho.'));
+    v.append(el('p', { class: 'faint' }, 'Keys Cloudflare secrets mein hoti hain (GEMINI_API_KEY, CEREBRAS_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY). Cloudflare Workers AI ko key nahi chahiye, wo free quota se chalta hai. Mistral ka free tier prompts par training kar sakta hai, isliye use sabse neeche rakho.'));
   },
 
   Status: async (v) => {
@@ -1365,7 +1365,7 @@ const TABS = {
     const cText = el('input', { placeholder: 'kal ke liye dumbbell nikalo', 'aria-label': 'Apna kaam' });
     v.append(card('note', 'Apna kaam jodo', [field('Aaj ki fitness list mein', cText), btn('Jodo', () => log({ kind: 'custom', text: cText.value }), 'pri', 'plus')]));
     v.append(card('history', 'Report', el('div', { class: 'row' }, btn('Pichhle 7 din', () => report('week', 'Pichhle 7 din'), '', 'calendar'), btn('Weight progress', () => report('progress', 'Weight aur kamar'), '', 'trending'))));
-    const nTime = el('input', { placeholder: '19:30', value: d.nudge === 'off' ? '' : d.nudge, 'aria-label': 'Nudge samay' });
+    const nTime = el('input', { placeholder: '7:30 PM', value: d.nudge === 'off' ? '' : d.nudge, 'aria-label': 'Nudge samay' });
     v.append(card('bell', 'Shaam ka yaad dilana', [el('p', { class: 'dim' }, d.nudge === 'off' ? 'Abhi band hai.' : `Roz ${d.nudge} IST par, sirf jab kaam baaki hon.`), field('Samay (17:00 se 22:00)', nTime), el('div', { class: 'row' }, btn('Samay set karo', () => act('/fitness/nudge', 'POST', { value: nTime.value }), 'pri', 'clock'), btn('Band karo', () => act('/fitness/nudge', 'POST', { value: 'off' }), 'ghost', 'mute'))]));
     if (plan) v.append(el('p', { class: 'dim' }, 'Aakhri sync: ' + ago(w.syncedAt)));
     v.append(openApp);

@@ -3,6 +3,11 @@ GEMINI_API_KEY=
 GROQ_API_KEY=
 CEREBRAS_API_KEY=
 MISTRAL_API_KEY=
+# v5.14 optional extra AIs (free): build.nvidia.com key, openrouter.ai key
+NVIDIA_API_KEY=
+OPENROUTER_API_KEY=
+# v5.14 optional: long secret for GET /health/deep (GitHub watchdog)
+WATCHDOG_KEY=
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_WEBHOOK_SECRET=put-a-long-random-string-here
 OWNER_CHAT_ID=

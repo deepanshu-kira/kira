@@ -91,12 +91,12 @@ test('automations: strict schedule parsing, limit, delete', async () => {
     await assert.rejects(() => addAutomation(env, 'whenever', 'channel report bhejna'), /Samay/);
     await assert.rejects(() => addAutomation(env, 'daily 08:30', 'x'), /saaf/);
     const a = await addAutomation(env, 'weekly sunday 09:00', 'YouTube channel ka haal batao');
-    assert.match(a.text, /har Ravivar 09:00/);
+    assert.match(a.text, /har Ravivar 9:00 AM/);
     for (let i = 1; i < 10; i++) await addAutomation(env, 'daily 07:00', `kaam number ${i} ka report`);
     await assert.rejects(() => addAutomation(env, 'daily 07:00', 'gyarahva kaam hai ye'), /Max 10/);
     assert.equal(await deleteAutomation(env, a.id), true); assert.equal(await deleteAutomation(env, a.id), false);
     assert.equal((await listAutomations(env)).length, 9);
-    assert.equal(describeAuto({ kind: 'daily', dow: null, slot: 450 }), 'roz 07:30');
+    assert.equal(describeAuto({ kind: 'daily', dow: null, slot: 450 }), 'roz 7:30 AM');
   } finally { f.restore(); }
 });
 
@@ -225,6 +225,6 @@ test('telegram: /health and /automations', async () => {
     assert.match(await sayTo('/health'), /Google: NAHI jura[\s\S]*Google connect nahi hai/);
     assert.match(await sayTo('/automations'), /Koi automation nahi/);
     await addAutomation(env, 'daily 07:30', 'subah ka market haal batao');
-    assert.match(await sayTo('/automations'), /#1 roz 07:30: subah ka market haal/);
+    assert.match(await sayTo('/automations'), /#1 roz 7:30 AM: subah ka market haal/);
   } finally { f.restore(); }
 });

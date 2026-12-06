@@ -8,13 +8,36 @@ import { verifyHmac } from './security/hmac.ts';
 import { handleStockHook } from './stockky/hook.ts';
 import { appRoutes } from './app/routes.ts';
 import { VERSION } from './version.ts';
+import { alertBoss } from './alert.ts';
+import { getSetting } from './db.ts';
 
 const app = new Hono<{ Bindings: Env }>();
 
 // Public health check: no secrets, no data.
 app.get('/health', (c) => c.json({ ok: true, name: 'KIRA', version: VERSION, time: nowLine() }));
 
+// v5.14: deep check for the GitHub watchdog (.github/workflows/watchdog.yml). Needs the WATCHDOG_KEY secret; without it the route does not exist.
+app.get('/health/deep', async (c) => {
+  const key = c.env.WATCHDOG_KEY;
+  if (!key) return c.text('not found', 404);
+  if (!(await safeEqual(c.req.header('x-watchdog-key') ?? '', key))) return c.text('forbidden', 403);
+  try {
+    const beat = Number((await getSetting(c.env, 'cron_beat')) ?? 0);
+    const ageMin = beat ? Math.round((Date.now() - beat) / 60_000) : null;
+    const aiDown = (await getSetting(c.env, 'alert_ai_down_open')) === '1';
+    const cronOk = ageMin !== null && ageMin <= 20;
+    return c.json({ ok: cronOk && !aiDown, db: true, cron_age_min: ageMin, cron_ok: cronOk, ai_down: aiDown, version: VERSION }, cronOk && !aiDown ? 200 : 503);
+  } catch (e) { return c.json({ ok: false, db: false, error: String(e).slice(0, 120) }, 503); }
+});
+
 app.route('/app', appRoutes);
+
+// v5.14: any crash inside a route is reported to Boss on Telegram (same problem: once every 30 minutes) and answered with a plain 500.
+app.onError((e, c) => {
+  console.error('route failed', c.req.path, String(e).slice(0, 300));
+  try { c.executionCtx.waitUntil(alertBoss(c.env, 'worker_error', `Server error ${c.req.method} ${c.req.path}:\n${String(e).slice(0, 300)}`)); } catch { /* no execution context (tests) */ }
+  return c.json({ ok: false, error: 'server error' }, 500);
+});
 
 // Telegram webhook: secret header + owner chat id (checked inside handleUpdate).
 app.post('/telegram', async (c) => {
@@ -58,6 +81,6 @@ app.get('/oauth/google/callback', async (c) => {
 export default {
   fetch: app.fetch,
   scheduled: (_evt: ScheduledController, env: Env, ctx: ExecutionContext) => {
-    ctx.waitUntil(dispatch(env).catch((e) => console.error('cron failed', String(e).slice(0, 300))));
+    ctx.waitUntil(dispatch(env).catch(async (e) => { console.error('cron failed', String(e).slice(0, 300)); await alertBoss(env, 'cron_failed', `Cron (5-minute kaam) fail hua:\n${String(e).slice(0, 300)}`); }));
   },
 };

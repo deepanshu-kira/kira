@@ -2,6 +2,7 @@ import type { Tool } from './registry.ts';
 import { ToolRefusal } from './errors.ts';
 import { enqueue } from '../app/outbox.ts';
 import { isWaAllowed, waAllow } from '../app/wa.ts';
+import { fmt12 } from '../lib/time.ts';
 
 // Phone actions use only official Android APIs on the phone. alarm, timer and torch are L3 (Boss's whitelist).
 // Everything that reaches another person (call, SMS, WhatsApp) is L2: Boss sees the exact text in the chat and presses Approve, then the
@@ -27,7 +28,7 @@ export const phoneTools: Tool[] = [
       const h = Number(a.hour), m = Number(a.minute);
       if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) throw new ToolRefusal('Alarm ka samay galat hai.');
       await enqueue(env, 'phone', { action: 'alarm', hour: h, minute: m, label: String(a.label ?? 'KIRA') });
-      return `Alarm ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} ke liye bhej diya. ${queued}`;
+      return `Alarm ${fmt12(h * 60 + m)} ke liye bhej diya. ${queued}`;
     },
   },
   {

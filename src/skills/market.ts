@@ -26,14 +26,14 @@ export function marketState(now: Date, holidays: Set<string>): { open: boolean; 
 
 export const marketStatus: Tool = {
   name: 'skill_market_status', level: 'L0',
-  description: 'Is the Indian stock market (NSE/BSE, 9:15-15:30 IST, Mon-Fri, saved holidays excluded) open now? Gives next open time.',
+  description: 'Is the Indian stock market (NSE/BSE, 9:15 AM - 3:30 PM IST, Mon-Fri, saved holidays excluded) open now? Gives next open time.',
   schema: {},
   run: async (env) => {
     let hol = new Set<string>();
     try { const { results } = await env.DB.prepare('SELECT day FROM market_holidays').all<{ day: string }>(); hol = new Set(results.map((r) => r.day)); } catch { /* table missing: weekends only */ }
     const s = marketState(new Date(), hol);
     return s.open
-      ? `Market ABHI KHULA hai (9:15-15:30). Band hone mein ${Math.floor(s.minsLeft / 60)} ghante ${s.minsLeft % 60} minute.`
+      ? `Market ABHI KHULA hai (9:15 AM - 3:30 PM). Band hone mein ${Math.floor(s.minsLeft / 60)} ghante ${s.minsLeft % 60} minute.`
       : `Market ABHI BAND hai (${s.reason}). Agla open: ${s.next || 'jald'}. (Saved holiday list ke hisaab se.)`;
   },
 };

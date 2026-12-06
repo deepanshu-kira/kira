@@ -90,7 +90,7 @@ test('logic: streak, SM-2, repeat rules, amounts, decision matrix, focus plan', 
   assert.match(L.decisionMatrix('price=5', 'only one: price=3'), /2 options/);
   assert.match(L.decisionMatrix('', 'a: x=1; b: x=2'), /Criteria/);
   const fp = L.focusPlan(60, 14 * 60);
-  assert.match(fp, /14:00 {2}Focus #1 \(25 min\)/); assert.match(fp, /14:25 {2}Break \(5 min\)/); assert.match(fp, /3 block/);
+  assert.match(fp, /2:00 PM {2}Focus #1 \(25 min\)/); assert.match(fp, /2:25 PM {2}Break \(5 min\)/); assert.match(fp, /3 block/);
   assert.match(L.focusPlan(5, null), /10 se 600/);
   assert.equal(L.likePat('50%_x\\'), '%50\\%\\_x\\\\%');
 });
@@ -292,7 +292,7 @@ test('repeating reminders: first ring is the NEXT occurrence, rings once a day, 
     assert.equal((db.prepare("SELECT COUNT(*) n FROM reminders WHERE text='Rent'").get() as any).n, 1, '31st fires on 28 Feb');
 
     await assert.rejects(() => S.addRecurring(env, 'x y z', 'sometimes', NOW), /Samay/);
-    assert.match(await S.listRecurring(env), /roz 08:00: Dawai lena[\s\S]*har Ravivar 09:00[\s\S]*har mahine ki 31/);
+    assert.match(await S.listRecurring(env), /roz 8:00 AM: Dawai lena[\s\S]*har Ravivar 9:00 AM[\s\S]*har mahine ki 31/);
     const d = await run(env, 'reminder_repeat_delete', { id: 1 }); assert.ok(d.pending);
     assert.match(await S.deleteRecurring(env, 1), /hata diya/);
 
@@ -413,8 +413,8 @@ test('telegram commands: parse, act, refuse politely, ignore everything else', a
     assert.match((await c('/link https://example.com/x tech'))!, /Link #1/); assert.match((await c('/links'))!, /example.com/); assert.match((await c('/link_done 1'))!, /padha/i);
     assert.match((await c('/goal add 100 km Dauda 100 km'))!, /Goal #1/); assert.match((await c('/goal 1 +30'))!, /30\/100/); assert.match((await c('/goals'))!, /30%/);
     assert.match((await c('/log water 2 L'))!, /water: 2 L/); assert.match((await c('/metric water'))!, /Total 2 L/);
-    assert.match((await c('/repeat weekly monday 09:00 team call'))!, /har Somvar 09:00/); assert.match((await c('/repeat daily 08:00 dawai'))!, /roz 08:00/);
-    assert.match((await c('/repeat weekly'))!, /Aise likho/); assert.match((await c('/repeats'))!, /#2 roz 08:00/); assert.match((await c('/repeat_del 2'))!, /hata diya/);
+    assert.match((await c('/repeat weekly monday 09:00 team call'))!, /har Somvar 9:00 AM/); assert.match((await c('/repeat daily 08:00 dawai'))!, /roz 8:00 AM/);
+    assert.match((await c('/repeat weekly'))!, /Aise likho/); assert.match((await c('/repeats'))!, /#2 roz 8:00 AM/); assert.match((await c('/repeat_del 2'))!, /hata diya/);
     assert.match((await c('/card add 2+2 | 4'))!, /Card #1/); assert.match((await c('/review'))!, /SAWAL: 2\+2/); assert.match((await c('/grade 1 4'))!, /1 din baad/);
     assert.match((await c('/pref home_city Lucknow'))!, /Lucknow/);
     assert.match((await c('/plan'))!, /📅 Aaj, Thu, 03 Dec|📅 Aaj, Thu 03 Dec/);
@@ -560,15 +560,15 @@ test('phase 14: new repeat kinds (weekdays, weekends, last day of month)', () =>
   assert.equal(L.repeatDue(ml, istParts(at('2027-02-27', 18, 1))), false);
   assert.equal(L.repeatDue(ml, istParts(at('2028-02-28', 18, 1))), false, 'leap year: 29th is the last day');
   assert.equal(L.repeatDue(ml, istParts(at('2028-02-29', 18, 1))), true);
-  assert.match(L.describeRepeat(wd), /Somvar se Shukravar 09:00/); assert.match(L.describeRepeat(ml), /aakhri din 18:00/);
+  assert.match(L.describeRepeat(wd), /Somvar se Shukravar 9:00 AM/); assert.match(L.describeRepeat(ml), /aakhri din 6:00 PM/);
   for (const bad of ['weekdays', 'weekdays 25:00', 'monthly last', 'weekends x']) assert.equal(L.parseRepeatWhen(bad), null, bad);
 });
 
 test('phase 14: repeat types work through Telegram and the real materializer', async () => {
   const { env, db, f } = await setup();
   try {
-    assert.match((await lifeCommand(env, '/repeat weekdays 09:00 standup', NOW))!, /Somvar se Shukravar 09:00/);
-    assert.match((await lifeCommand(env, '/repeat monthly last 18:00 hisaab check', NOW))!, /aakhri din 18:00/);
+    assert.match((await lifeCommand(env, '/repeat weekdays 09:00 standup', NOW))!, /Somvar se Shukravar 9:00 AM/);
+    assert.match((await lifeCommand(env, '/repeat monthly last 18:00 hisaab check', NOW))!, /aakhri din 6:00 PM/);
     assert.match((await lifeCommand(env, '/repeat weekends', NOW))!, /Aise likho/);
     assert.equal(await S.materializeRecurring(env, at('2026-12-04', 9, 5)), 1, 'Friday: standup');
     assert.equal(await S.materializeRecurring(env, at('2026-12-05', 9, 5)), 0, 'Saturday: nothing');

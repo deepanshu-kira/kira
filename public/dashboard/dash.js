@@ -939,7 +939,7 @@ const TABS = {
           idx > 0 ? ibtn('up', 'Upar le jao', () => { const o = [...names]; [o[idx - 1], o[idx]] = [o[idx], o[idx - 1]]; save({ order: o }); }, 'sm') : null,
           idx < items.length - 1 ? ibtn('down', 'Neeche le jao', () => { const o = [...names]; [o[idx + 1], o[idx]] = [o[idx], o[idx + 1]]; save({ order: o }); }, 'sm') : null, test), result));
     });
-    v.append(el('p', { class: 'faint' }, 'Keys Cloudflare secrets mein hoti hain (GEMINI_API_KEY, CEREBRAS_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY). Cloudflare Workers AI ko key nahi chahiye, wo free quota se chalta hai. Mistral ka free tier prompts par training kar sakta hai, isliye use sabse neeche rakho.'));
+    v.append(el('p', { class: 'faint' }, 'Keys Cloudflare secrets mein hoti hain (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, OPENROUTER_API_KEY). Cloudflare Workers AI ko key nahi chahiye, wo free quota se chalta hai. Sirf wahi AI rakhe hain jo bina card ke free chalte hain (Cerebras aur Mistral ab card/subscription maangte hain, isliye hata diye).'));
   },
 
   Status: async (v) => {

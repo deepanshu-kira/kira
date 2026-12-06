@@ -15,8 +15,9 @@
   // v5.14.1: run the Worker near Mumbai. Gemini answers "User location is not supported" when a request leaves from a Cloudflare city in an unsupported country; India is supported. (Placement affects the fetch handler; remove this line if D1 feels slower.)
   "placement": { "region": "aws:ap-south-1" },
   "vars": {
-    "MODEL_REASON": "gemini-3.5-flash",
+    "MODEL_REASON": "gemini-3.8-flash",
     "MODEL_FAST": "gemini-3.1-flash-lite",
+    "MODEL_FAST_ALT": "gemini-3.5-flash-lite",
     "MODEL_LIVE": "gemini-3.8-live",
     "MODEL_TTS": "gemini-3.8-flash-tts",
     "TTS_VOICE": "Aoede",
@@ -25,10 +26,6 @@
     "EMBED_DIMS": "1024",
     "AI_DAILY_CAP": "800",
     "GROQ_DAILY_CAP": "40",
-    "CEREBRAS_MODEL": "gpt-oss-120b",
-    "CEREBRAS_DAILY_CAP": "150",
-    "MISTRAL_MODEL": "mistral-small-latest",
-    "MISTRAL_DAILY_CAP": "400",
     "NVIDIA_DAILY_CAP": "300",
     "OPENROUTER_DAILY_CAP": "45",
     "CF_CHAT_MODEL": "@cf/google/gemma-4-26b-a4b-it, @cf/zai-org/glm-4.7-flash, @cf/meta/llama-3.3-70b-instruct-fp8-fast, @cf/openai/gpt-oss-20b",

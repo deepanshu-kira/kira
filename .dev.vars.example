@@ -1,9 +1,7 @@
 # Copy to .dev.vars (never commit). In production use: npx wrangler secret put <NAME>
 GEMINI_API_KEY=
 GROQ_API_KEY=
-CEREBRAS_API_KEY=
-MISTRAL_API_KEY=
-# v5.14 optional extra AIs (free): build.nvidia.com key, openrouter.ai key
+# optional extra AIs, free WITHOUT a card (v5.15): build.nvidia.com key, openrouter.ai key
 NVIDIA_API_KEY=
 OPENROUTER_API_KEY=
 # v5.14 optional: long secret for GET /health/deep (GitHub watchdog)

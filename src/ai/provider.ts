@@ -151,12 +151,12 @@ async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[])
 }
 
 /**
- * Groq, Cerebras, Mistral, NVIDIA and OpenRouter all speak the same "OpenAI chat completions" language, so ONE function calls all of them.
+ * Groq, NVIDIA and OpenRouter all speak the same "OpenAI chat completions" language, so ONE function calls all of them.
  * v5.14: `jsonMode: false` = do not send response_format (some hosts reject it); the prompt then asks for JSON only.
  * A Groq/gpt-oss "Failed to validate JSON" 400 (the model wrote something that is not strict JSON) is retried ONCE without response_format:
  * KIRA's own parser (parseModelJson) repairs almost-JSON, so this turns a failed message into a working one.
  */
-async function callOpenAICompat(url: string, key: string | undefined, model: string, name: string, o: GenOpts, turns: ChatMsg[], extra: { headers?: Record<string, string>; jsonMode?: boolean } = {}): Promise<string> {
+async function callOpenAICompat(url: string, key: string | undefined, model: string, name: string, o: GenOpts, turns: ChatMsg[], extra: { headers?: Record<string, string>; jsonMode?: boolean; minTokens?: number } = {}): Promise<string> {
   const post = (withJson: boolean): Promise<Response> => fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(extra.headers ?? {}) },
@@ -164,7 +164,8 @@ async function callOpenAICompat(url: string, key: string | undefined, model: str
     body: JSON.stringify({
       model,
       temperature: 0.6,
-      max_tokens: o.maxTokens ?? 1024,
+      // v5.15: free NVIDIA/OpenRouter models think before they answer; a small cap is eaten by the thinking and the reply comes back empty, so they get head-room (extra.minTokens)
+      max_tokens: Math.max(o.maxTokens ?? 1024, extra.minTokens ?? 0),
       messages: [{ role: 'system', content: o.json && !withJson ? `${o.system}\nReply with ONE valid JSON object only: no markdown fences, no text before or after it.` : o.system }, ...turns],
       ...(o.json && withJson ? { response_format: { type: 'json_object' } } : {}),
     }),
@@ -177,6 +178,11 @@ async function callOpenAICompat(url: string, key: string | undefined, model: str
   }
   if (!res.ok) { const full = await res.text(); throw new HttpError(res.status, (/per ?day|tokens per day|requests per day/i.test(full) ? 'PerDay ' : '') + full.slice(0, 200), retryAfterMs(res, full)); }
   const data = (await res.json()) as any;
+  // v5.15: OpenRouter (and some hosts) report an upstream failure INSIDE a 200 answer: { error: { code, message } }. Give it the real status so the cooldown logic treats it right.
+  if (data?.error && !data?.choices?.length) {
+    const code = Number(data.error.code); const st = code >= 400 && code < 600 ? code : 502;
+    throw new HttpError(st, String(data.error.message ?? JSON.stringify(data.error)).slice(0, 200));
+  }
   const text = stripThink(data?.choices?.[0]?.message?.content);
   if (!text) throw new HttpError(502, `empty ${name} reply`);
   return text;
@@ -185,24 +191,27 @@ async function callOpenAICompat(url: string, key: string | undefined, model: str
 const stripThink = (t: unknown): string => (typeof t === 'string' ? t.replace(/<think>[\s\S]*?<\/think>/g, '').trim() : '');
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+/** v5.15: Groq removed Llama 3.1 8B / 3.3 70B from its free plan on 16 Aug 2026; gpt-oss-20b is free and has its own rate-limit bucket. */
+export const GROQ_SMALL_DEFAULT = 'openai/gpt-oss-20b';
 /** v5.8: a small Groq model has its own rate-limit bucket: when the big one answers 429, the small one still can. */
 const callGroq = async (env: Env, o: GenOpts, turns: ChatMsg[]) => {
   try { return await callOpenAICompat(GROQ_URL, env.GROQ_API_KEY, env.GROQ_MODEL, 'groq', o, turns); }
   catch (e) {
-    const small = (env as any).GROQ_MODEL_SMALL || 'llama-3.1-8b-instant';
+    const small = (env as any).GROQ_MODEL_SMALL || GROQ_SMALL_DEFAULT;
     if (e instanceof HttpError && (e.status === 429 || e.status === 413 || e.status === 404 || e.status === 400 || e.status >= 500) && small !== env.GROQ_MODEL) return callOpenAICompat(GROQ_URL, env.GROQ_API_KEY, small, 'groq', o, turns);
     throw e;
   }
 };
-const callCerebras = (env: Env, o: GenOpts, turns: ChatMsg[]) => callOpenAICompat('https://api.cerebras.ai/v1/chat/completions', env.CEREBRAS_API_KEY, env.CEREBRAS_MODEL || CEREBRAS_DEFAULT_MODEL, 'cerebras', o, turns);
-const callMistral = (env: Env, o: GenOpts, turns: ChatMsg[]) => callOpenAICompat('https://api.mistral.ai/v1/chat/completions', env.MISTRAL_API_KEY, env.MISTRAL_MODEL || MISTRAL_DEFAULT_MODEL, 'mistral', o, turns);
 
-/** v5.14: NVIDIA NIM (build.nvidia.com): free API key, ~40 requests/minute, OpenAI-compatible. Several models are tried in order. */
+/** v5.14: NVIDIA NIM (build.nvidia.com): free API key (no card), ~40 requests/minute, OpenAI-compatible. Several models are tried in order. v5.15: list re-checked Dec 2026. */
 const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-export const NVIDIA_DEFAULT_MODELS = ['meta/llama-3.3-70b-instruct', 'openai/gpt-oss-120b', 'nvidia/llama-3.3-nemotron-super-49b-v1.5'];
-/** v5.14: OpenRouter: one key, many open models. Only ":free" models, so it can never cost money. Free plan: ~20 requests/minute, ~50/day. */
+export const NVIDIA_DEFAULT_MODELS = ['meta/llama-3.3-70b-instruct', 'openai/gpt-oss-120b', 'nvidia/nemotron-3.5-lightning-30b-a3b'];
+/** v5.14: OpenRouter: one key, many open models. Only ":free" models, so it can never cost money. Free plan: ~20 requests/minute, ~50/day, no card.
+ * v5.15: OpenRouter replaced its whole free roster (gpt-oss-120b:free and llama-3.3-70b:free are PAID now). Models from different vendors on purpose (the two Gemma 4 free models are often refused by Google at the same time); `openrouter/free` picks any free model that is up. */
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-export const OPENROUTER_DEFAULT_MODELS = ['openai/gpt-oss-120b:free', 'meta-llama/llama-3.3-70b-instruct:free', 'openrouter/free'];
+export const OPENROUTER_DEFAULT_MODELS = ['nvidia/nemotron-3-ultra-550b-a55b:free', 'baidu/ernie-5.5-flash-preview:free', 'openrouter/free'];
+/** Names of models that are paid now: dropped even if an old CF/OPENROUTER setting still lists them. */
+const OPENROUTER_RETIRED = /^(?:openai\/gpt-oss-120b|meta-llama\/llama-3\.3-70b-instruct):free$/i;
 /** v5.14: Workers AI models change often (Qwen3-30B was switched off on 2026-11-20). Several are tried in order; a retired one is skipped for 6 hours. */
 export const CF_DEFAULT_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/zai-org/glm-4.7-flash', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/openai/gpt-oss-20b'];
 const CF_RETIRED = /qwen3-30b-a3b-fp8/i;
@@ -213,11 +222,11 @@ export function modelList(raw: string | undefined, defaults: readonly string[], 
   return l.length ? l : [...defaults];
 }
 const nvidiaModels = (env: Env) => modelList(env.NVIDIA_MODEL, NVIDIA_DEFAULT_MODELS);
-const openrouterModels = (env: Env) => modelList(env.OPENROUTER_MODEL, OPENROUTER_DEFAULT_MODELS);
+const openrouterModels = (env: Env) => modelList(env.OPENROUTER_MODEL, OPENROUTER_DEFAULT_MODELS, OPENROUTER_RETIRED);
 export const cfModels = (env: Env) => modelList(env.CF_CHAT_MODEL, CF_DEFAULT_MODELS, CF_RETIRED);
 
-const callNvidia = (env: Env, model: string, o: GenOpts, turns: ChatMsg[]) => callOpenAICompat(NVIDIA_URL, env.NVIDIA_API_KEY, model, 'nvidia', o, turns, { jsonMode: false });
-const callOpenRouter = (env: Env, model: string, o: GenOpts, turns: ChatMsg[]) => callOpenAICompat(OPENROUTER_URL, env.OPENROUTER_API_KEY, model, 'openrouter', o, turns, { jsonMode: false, headers: { 'HTTP-Referer': String(env.PUBLIC_URL ?? 'https://kira.workers.dev'), 'X-Title': 'KIRA' } });
+const callNvidia = (env: Env, model: string, o: GenOpts, turns: ChatMsg[]) => callOpenAICompat(NVIDIA_URL, env.NVIDIA_API_KEY, model, 'nvidia', o, turns, { jsonMode: false, minTokens: 1200 });
+const callOpenRouter = (env: Env, model: string, o: GenOpts, turns: ChatMsg[]) => callOpenAICompat(OPENROUTER_URL, env.OPENROUTER_API_KEY, model, 'openrouter', o, turns, { jsonMode: false, minTokens: 1200, headers: { 'HTTP-Referer': String(env.PUBLIC_URL ?? 'https://kira.workers.dev'), 'X-Title': 'KIRA' } });
 
 async function callCloudflare(env: Env, model: string, o: GenOpts, turns: ChatMsg[]): Promise<string> {
   const ai = env.AI as unknown as { run?: (model: string, input: unknown) => Promise<any> } | undefined;
@@ -260,10 +269,8 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 // ---- Provider registry, order, on/off and health (all editable from the dashboard "AI" tab) ----
 // v5.8: Qwen3-30B-A3B costs ~6x fewer Workers AI "neurons" per call than Llama 3.3 70B, so the free 10,000 neurons/day last for ~270 calls instead of ~45.
 export const CF_DEFAULT_MODEL = CF_DEFAULT_MODELS[0];
-export const CEREBRAS_DEFAULT_MODEL = 'gpt-oss-120b';
-export const MISTRAL_DEFAULT_MODEL = 'mistral-small-latest';
-/** Default failover order for a NEW install: Gemini, Cerebras, Cloudflare, Groq, then Mistral last (its free tier may train on prompts). A saved order (AI engines tab) always wins; names not in it are added at the end. */
-export const PROVIDER_NAMES = ['gemini', 'cerebras', 'cloudflare', 'groq', 'nvidia', 'openrouter', 'mistral'] as const;
+/** Default failover order for a NEW install: Gemini, Cloudflare, Groq, NVIDIA, OpenRouter. v5.15: Cerebras (card needed since July 2026) and Mistral (subscription needed since Nov 2026) were removed: only AIs that work with a plain free account stay. A saved order (AI engines tab) always wins; names not in it are added at the end. */
+export const PROVIDER_NAMES = ['gemini', 'cloudflare', 'groq', 'nvidia', 'openrouter'] as const;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 // v5.8: the pause after a failure comes from cooldownMs() (60 s for a normal 429, the provider's Retry-After when given), no longer a flat 5 minutes
 
@@ -271,17 +278,16 @@ interface ProviderState { lastOk?: number; lastErr?: string; lastErrAt?: number;
 type StateMap = Partial<Record<ProviderName, ProviderState>>;
 
 const hasKey = (env: Env, n: ProviderName): boolean =>
-  n === 'gemini' ? !!env.GEMINI_API_KEY : n === 'groq' ? !!env.GROQ_API_KEY : n === 'cerebras' ? !!env.CEREBRAS_API_KEY : n === 'mistral' ? !!env.MISTRAL_API_KEY : n === 'nvidia' ? !!env.NVIDIA_API_KEY : n === 'openrouter' ? !!env.OPENROUTER_API_KEY : !!(env.AI && typeof (env.AI as any).run === 'function');
+  n === 'gemini' ? !!env.GEMINI_API_KEY : n === 'groq' ? !!env.GROQ_API_KEY : n === 'nvidia' ? !!env.NVIDIA_API_KEY : n === 'openrouter' ? !!env.OPENROUTER_API_KEY : !!(env.AI && typeof (env.AI as any).run === 'function');
 const capOf = (env: Env, n: ProviderName): number =>
-  n === 'gemini' ? Number(env.AI_DAILY_CAP || 800) : n === 'groq' ? Number(env.GROQ_DAILY_CAP || 800) : n === 'cerebras' ? Number(env.CEREBRAS_DAILY_CAP || 150) : n === 'mistral' ? Number(env.MISTRAL_DAILY_CAP || 400) : n === 'nvidia' ? Number(env.NVIDIA_DAILY_CAP || 300) : n === 'openrouter' ? Number(env.OPENROUTER_DAILY_CAP || 45) : Number(env.CF_DAILY_CAP || 200);
+  n === 'gemini' ? Number(env.AI_DAILY_CAP || 800) : n === 'groq' ? Number(env.GROQ_DAILY_CAP || 800) : n === 'nvidia' ? Number(env.NVIDIA_DAILY_CAP || 300) : n === 'openrouter' ? Number(env.OPENROUTER_DAILY_CAP || 45) : Number(env.CF_DAILY_CAP || 200);
 
 const parseOrder = (raw: string | null): ProviderName[] => {
   const saved = (raw ?? '').split(',').map((x) => x.trim()).filter((x): x is ProviderName => (PROVIDER_NAMES as readonly string[]).includes(x));
   const uniq = [...new Set(saved)];
   const missing = PROVIDER_NAMES.filter((n) => !uniq.includes(n));
-  // v5.14: a name that is new to an older saved order goes just BEFORE Mistral (its free tier may train on prompts, so it stays last), else at the end
-  const at = uniq.indexOf('mistral');
-  return at >= 0 ? [...uniq.slice(0, at), ...missing, ...uniq.slice(at)] : [...uniq, ...missing];
+  // names not in an older saved order go at the end; names that are gone (cerebras, mistral) were already dropped above
+  return [...uniq, ...missing];
 };
 const parseOff = (raw: string | null): Set<string> => new Set((raw ?? '').split(',').map((x) => x.trim()).filter(Boolean));
 const parseState = (raw: string | null): StateMap => { try { return JSON.parse(raw ?? '{}') as StateMap; } catch { return {}; } };
@@ -328,8 +334,8 @@ async function patchState(env: Env, n: ProviderName, p: ProviderState, c?: AiCtx
 
 export async function setOrder(env: Env, order: string[]): Promise<ProviderName[]> {
   const clean = order.filter((x): x is ProviderName => (PROVIDER_NAMES as readonly string[]).includes(x));
-  const uq = [...new Set(clean)]; const miss = PROVIDER_NAMES.filter((n) => !uq.includes(n)); const mi = uq.indexOf('mistral');
-  const full = mi >= 0 ? [...uq.slice(0, mi), ...miss, ...uq.slice(mi)] : [...uq, ...miss];
+  const uq = [...new Set(clean)]; const miss = PROVIDER_NAMES.filter((n) => !uq.includes(n));
+  const full = [...uq, ...miss];
   await setSetting(env, 'ai_order', full.join(','));
   return full;
 }
@@ -350,7 +356,8 @@ const MODEL_COOL_MS = 3 * 60_000;
 async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg[], c?: AiCtx): Promise<{ text: string; label: string }> {
   const count = () => (c ? countCall(env, c, n) : env.DB.prepare('INSERT INTO ai_usage(day,provider,calls) VALUES(?,?,1) ON CONFLICT(day,provider) DO UPDATE SET calls=calls+1').bind(istDateKey(), n).run().catch(() => undefined));
   if (n === 'gemini') {
-    const all = [...new Set(o.tier === 'reason' ? [env.MODEL_REASON, env.MODEL_FAST] : [env.MODEL_FAST])];
+    // v5.15: MODEL_FAST_ALT (optional) is a spare fast model tried last, so the day Google switches one model off KIRA moves to the next without any change
+    const all = [...new Set([...(o.tier === 'reason' ? [env.MODEL_REASON, env.MODEL_FAST] : [env.MODEL_FAST]), ...(env.MODEL_FAST_ALT ? [env.MODEL_FAST_ALT] : [])])];
     const now = Date.now();
     const ready = all.filter((m) => (modelCool.get(m) ?? 0) <= now);
     const models = ready.length ? ready : all;
@@ -369,12 +376,10 @@ async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg
     }
     throw last;
   }
-  // Providers with ONE model (groq has its own big/small fallback inside callGroq).
-  if (n === 'groq' || n === 'cerebras' || n === 'mistral') {
+  // Groq: one call, with its own big/small model fallback inside callGroq.
+  if (n === 'groq') {
     const counted = count();
-    const text = n === 'groq' ? await withRetry(() => callGroq(env, o, turns))
-      : n === 'cerebras' ? await withRetry(() => callCerebras(env, o, turns))
-      : await withRetry(() => callMistral(env, o, turns));
+    const text = await withRetry(() => callGroq(env, o, turns));
     await counted;
     return { text, label: n };
   }
@@ -445,7 +450,7 @@ export function describeFailure(n: ProviderName, e: unknown): { hard: boolean; t
   const msg = String((e as { message?: unknown })?.message ?? e).replace(/\s+/g, ' ').slice(0, 140);
   const label = LABELS[n];
   const st = e instanceof HttpError ? e.status : 0;
-  const secret = n === 'gemini' ? 'GEMINI_API_KEY' : n === 'groq' ? 'GROQ_API_KEY' : n === 'cerebras' ? 'CEREBRAS_API_KEY' : n === 'mistral' ? 'MISTRAL_API_KEY' : n === 'nvidia' ? 'NVIDIA_API_KEY' : 'OPENROUTER_API_KEY';
+  const secret = n === 'gemini' ? 'GEMINI_API_KEY' : n === 'groq' ? 'GROQ_API_KEY' : n === 'nvidia' ? 'NVIDIA_API_KEY' : 'OPENROUTER_API_KEY';
   if (e instanceof HttpError && BILLING_RE.test(e.message) && st >= 400 && st < 500 && st !== 429) return { hard: true, text: `${label}: billing/subscription chahiye (free plan nahi chal raha). AI engines tab mein "Band karo" kar do ya key hata do.\n  (${msg})` };
   if (st === 401 || st === 403) return { hard: true, text: `${label}: key galat/expire hai ya permission nahi. Nayi key: npx wrangler secret put ${secret}\n  (${msg})` };
   if (isDeadModel(e) || st === 404 || st === 410) return { hard: true, text: `${label}: model band ho gaya ya naam badal gaya. ${n === 'cloudflare' ? 'wrangler.jsonc mein CF_CHAT_MODEL badlo (ya khali chhodo).' : 'Model ka naam badlo.'}\n  (${msg})` };
@@ -525,7 +530,7 @@ export interface AIInfo {
   used: number; cap: number; model: string; status: 'ok' | 'cooldown' | 'off' | 'no-key' | 'capped';
   lastOk: number | null; lastErr: string | null; lastErrAt: number | null; cooldownUntil: number | null;
 }
-const LABELS: Record<ProviderName, string> = { gemini: 'Google Gemini', cerebras: 'Cerebras', groq: 'Groq', mistral: 'Mistral', cloudflare: 'Cloudflare Workers AI', nvidia: 'NVIDIA NIM', openrouter: 'OpenRouter (free models)' };
+const LABELS: Record<ProviderName, string> = { gemini: 'Google Gemini', groq: 'Groq', cloudflare: 'Cloudflare Workers AI', nvidia: 'NVIDIA NIM', openrouter: 'OpenRouter (free models)' };
 
 /** What the dashboard "AI" tab shows: every AI KIRA knows, in failover order, with today's use and health. */
 export async function aiStatus(env: Env): Promise<AIInfo[]> {
@@ -536,7 +541,7 @@ export async function aiStatus(env: Env): Promise<AIInfo[]> {
     const cooling = (st.cooldownUntil ?? 0) > now;
     out.push({
       name: n, label: LABELS[n], configured, enabled, position: i + 1, used, cap,
-      model: n === 'gemini' ? `${env.MODEL_REASON} / ${env.MODEL_FAST}` : n === 'groq' ? String(env.GROQ_MODEL) : n === 'cerebras' ? (env.CEREBRAS_MODEL || CEREBRAS_DEFAULT_MODEL) : n === 'mistral' ? (env.MISTRAL_MODEL || MISTRAL_DEFAULT_MODEL) : n === 'nvidia' ? nvidiaModels(env).join(' / ') : n === 'openrouter' ? openrouterModels(env).join(' / ') : cfModels(env).join(' / '),
+      model: n === 'gemini' ? `${env.MODEL_REASON} / ${env.MODEL_FAST}` : n === 'groq' ? String(env.GROQ_MODEL) : n === 'nvidia' ? nvidiaModels(env).join(' / ') : n === 'openrouter' ? openrouterModels(env).join(' / ') : cfModels(env).join(' / '),
       status: !configured ? 'no-key' : !enabled ? 'off' : used >= cap ? 'capped' : cooling ? 'cooldown' : 'ok',
       lastOk: st.lastOk ?? null, lastErr: st.lastErr ?? null, lastErrAt: st.lastErrAt ?? null, cooldownUntil: cooling ? st.cooldownUntil ?? null : null,
     });

@@ -6,40 +6,40 @@ import { generate, aiStatus, PROVIDER_NAMES } from '../src/ai/provider.ts';
 const realFetch = globalThis.fetch;
 const o = { system: 's', messages: [{ role: 'user' as const, content: 'hi' }], tier: 'fast' as const };
 
-test('v5.14: default order is gemini, cerebras, cloudflare, groq, nvidia, openrouter, mistral (mistral stays last)', () => {
-  assert.deepEqual([...PROVIDER_NAMES], ['gemini', 'cerebras', 'cloudflare', 'groq', 'nvidia', 'openrouter', 'mistral']);
+test('v5.15: default order is gemini, cloudflare, groq, nvidia, openrouter (Cerebras and Mistral need a card/subscription now, so they are gone)', () => {
+  assert.deepEqual([...PROVIDER_NAMES], ['gemini', 'cloudflare', 'groq', 'nvidia', 'openrouter']);
 });
 
-test('v5.8: gemini limit -> cerebras answers (OpenAI-compatible call, <think> text removed)', async () => {
+test('v5.8: gemini limit -> nvidia answers (OpenAI-compatible call, <think> text removed)', async () => {
   const { D1 } = makeDb();
-  const env = makeEnv(D1, { GEMINI_API_KEY: 'g', CEREBRAS_API_KEY: 'c', MISTRAL_API_KEY: 'm' });
+  const env = makeEnv(D1, { GEMINI_API_KEY: 'g', NVIDIA_API_KEY: 'n', OPENROUTER_API_KEY: 'r' });
   const urls: string[] = [];
   globalThis.fetch = (async (url: any) => {
     const u = String(url); urls.push(u);
     if (u.includes('generativelanguage')) return new Response('quota', { status: 429 });
-    if (u.includes('cerebras')) return new Response(JSON.stringify({ choices: [{ message: { content: '<think>hmm</think>{"say":"ok"}' } }] }));
+    if (u.includes('nvidia.com')) return new Response(JSON.stringify({ choices: [{ message: { content: '<think>hmm</think>{"say":"ok"}' } }] }));
     throw new Error('unexpected ' + u);
   }) as typeof fetch;
   const r = await generate(env, o);
-  assert.equal(r.provider, 'cerebras');
+  assert.match(r.provider, /^nvidia:/);
   assert.equal(r.text, '{"say":"ok"}');
-  assert.ok(!urls.some((u) => u.includes('mistral')), 'mistral is not touched while cerebras works');
+  assert.ok(!urls.some((u) => u.includes('openrouter')), 'openrouter is not touched while nvidia works');
   const st = await aiStatus(env);
-  assert.equal(st.find((x) => x.name === 'mistral')!.status, 'ok');
+  assert.equal(st.find((x) => x.name === 'openrouter')!.status, 'ok');
   globalThis.fetch = realFetch;
 });
 
-test('v5.8: groq 413 (request too big for its minute limit) puts groq on cooldown and mistral answers', async () => {
+test('v5.8: groq 413 (request too big for its minute limit) puts groq on cooldown and nvidia answers', async () => {
   const { D1 } = makeDb();
-  const env = makeEnv(D1, { GROQ_API_KEY: 'q', MISTRAL_API_KEY: 'm' });
+  const env = makeEnv(D1, { GROQ_API_KEY: 'q', NVIDIA_API_KEY: 'n' });
   globalThis.fetch = (async (url: any) => {
     const u = String(url);
     if (u.includes('groq')) return new Response('too large', { status: 413 });
-    if (u.includes('mistral')) return new Response(JSON.stringify({ choices: [{ message: { content: 'M' } }] }));
+    if (u.includes('nvidia.com')) return new Response(JSON.stringify({ choices: [{ message: { content: 'M' } }] }));
     throw new Error('unexpected ' + u);
   }) as typeof fetch;
   const r = await generate(env, o);
-  assert.equal(r.provider, 'mistral');
+  assert.match(r.provider, /^nvidia:/);
   assert.equal((await aiStatus(env)).find((x) => x.name === 'groq')!.status, 'cooldown');
   globalThis.fetch = realFetch;
 });
@@ -128,7 +128,7 @@ test('v5.8 limits: big Groq model 429 -> small Groq model answers; background wo
   const models: string[] = [];
   globalThis.fetch = (async (url: any, init: any) => {
     const m = JSON.parse(init.body).model; models.push(m);
-    return m === 'llama-3.1-8b-instant' ? new Response(JSON.stringify({ choices: [{ message: { content: 'S' } }] })) : new Response('rate', { status: 429 });
+    return m === 'openai/gpt-oss-20b' ? new Response(JSON.stringify({ choices: [{ message: { content: 'S' } }] })) : new Response('rate', { status: 429 });
   }) as typeof fetch;
   try {
     const r = await generate(env, o);

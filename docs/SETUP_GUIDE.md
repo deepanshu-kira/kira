@@ -73,13 +73,15 @@ Use the **Antigravity IDE** (if you only see the Antigravity app, click **Instal
    npx wrangler vectorize create kira-memory --dimensions=1024 --metric=cosine
    ```
    **Unverified:** I assumed `bge-m3` gives 1024 dimensions. Check Cloudflare's model page. If it is different, change `EMBED_DIMS` in `wrangler.jsonc` and recreate the index with that number.
-4. **Unverified model names:** `MODEL_REASON`, `MODEL_FAST` and `GROQ_MODEL` in `wrangler.jsonc` came from the plan document. Check them in AI Studio and Groq before the real test.
+4. **Model names (re-checked Dec 2026, v5.15):** `MODEL_REASON`=`gemini-3.8-flash`, `MODEL_FAST`=`gemini-3.1-flash-lite` (spare `MODEL_FAST_ALT`=`gemini-3.5-flash-lite`), `GROQ_MODEL`=`openai/gpt-oss-120b`. Free tiers change often: use dashboard > AI engines > Test to check each one. Only AIs that work without a card are used: Gemini, Cloudflare Workers AI (no key, free binding), Groq, NVIDIA NIM, OpenRouter. Cerebras and Mistral were removed (card/subscription needed).
 5. Local test: `copy .dev.vars.example .dev.vars` (Mac/Linux: `cp`), fill in the keys, then `npm run db:local` and `npm run dev`. Open http://localhost:8787/health and expect `{"ok":true...}`.
 6. Cloud database tables: `npm run db:remote`
 7. Secrets (each command asks you to paste the value):
    ```bash
    npx wrangler secret put GEMINI_API_KEY
    npx wrangler secret put GROQ_API_KEY
+   npx wrangler secret put NVIDIA_API_KEY       # optional, free, no card (build.nvidia.com)
+   npx wrangler secret put OPENROUTER_API_KEY   # optional, free, no card (openrouter.ai/keys)
    npx wrangler secret put TELEGRAM_BOT_TOKEN
    npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
    npx wrangler secret put OWNER_CHAT_ID

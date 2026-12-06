@@ -57,12 +57,12 @@ test('alertBoss: when nothing can be sent the slot is given back, so the next pr
 });
 
 test('cooldown classes: billing 6h, bad key / retired model 30 min, location 3 min, plain 400 20 s, per-minute 429 60 s', async () => {
-  const { D1 } = makeDb(); const env = makeEnv(D1, { MISTRAL_API_KEY: 'm' });
+  const { D1 } = makeDb(); const env = makeEnv(D1, { GROQ_API_KEY: 'q' });
   const fail = async (status: number, body: string) => {
     globalThis.fetch = (async () => new Response(body, { status })) as typeof fetch;
-    const { D1: D } = makeDb(); const e = makeEnv(D, { MISTRAL_API_KEY: 'm' });
+    const { D1: D } = makeDb(); const e = makeEnv(D, { GROQ_API_KEY: 'q' });
     try { await generate(e, o); } catch { /* expected */ }
-    const m = (await aiStatus(e)).find((x) => x.name === 'mistral')!;
+    const m = (await aiStatus(e)).find((x) => x.name === 'groq')!;
     return Math.round(((m.cooldownUntil ?? 0) - Date.now()) / 1000);
   };
   try {
@@ -93,10 +93,10 @@ test('Cloudflare: a retired model is skipped and the next model answers; the dea
   assert.deepEqual(ran, ['good-model'], 'dead model skipped for hours');
 });
 
-test('NVIDIA and OpenRouter join the chain before Mistral and answer when the others are down', async () => {
-  assert.deepEqual([...PROVIDER_NAMES].slice(-3), ['nvidia', 'openrouter', 'mistral']);
-  const { D1 } = makeDb(); const env = makeEnv(D1, { NVIDIA_API_KEY: 'n', OPENROUTER_API_KEY: 'r', MISTRAL_API_KEY: 'm' });
-  assert.deepEqual((await getOrder(env)).slice(-3), ['nvidia', 'openrouter', 'mistral']);
+test('NVIDIA and OpenRouter close the chain and answer when the others are down', async () => {
+  assert.deepEqual([...PROVIDER_NAMES].slice(-2), ['nvidia', 'openrouter']);
+  const { D1 } = makeDb(); const env = makeEnv(D1, { NVIDIA_API_KEY: 'n', OPENROUTER_API_KEY: 'r' });
+  assert.deepEqual((await getOrder(env)).slice(-2), ['nvidia', 'openrouter']);
   const urls: string[] = [];
   globalThis.fetch = (async (u: any, init?: any) => {
     const s = String(u); urls.push(s);

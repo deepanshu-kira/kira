@@ -62,6 +62,8 @@ class Store(ctx: Context) {
     var voiceEn: String
         get() = p.getString("voiceEn", "") ?: ""
         set(v) { p.edit().putString("voiceEn", v).apply() }
+    fun voiceFor(hindi: Boolean): String = if (hindi) voiceHi else voiceEn
+    fun setVoiceFor(hindi: Boolean, id: String) { if (hindi) voiceHi = id else voiceEn = id }
     /** A voice that must come from the server (so the answer is spoken sentence by sentence). */
     fun needsRemote(): Boolean = kindOf(voiceHi) == "srv" || kindOf(voiceEn) == "srv"
     fun hasDevPick(): Boolean = kindOf(voiceHi) == "dev" || kindOf(voiceEn) == "dev"

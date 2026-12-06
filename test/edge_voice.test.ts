@@ -82,3 +82,12 @@ test('android: Edge voices in the catalog match the server, MP3 is decoded on th
   const balanced = (s: string) => { let d = 0; for (const ch of s.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/\/\/.*$/gm, '')) { if (ch === '{') d++; if (ch === '}') d--; if (d < 0) return false; } return d === 0; };
   for (const f of ['Speaker.kt', 'MainActivity.kt', 'Store.kt', 'TtsAudio.kt', 'VoiceCatalog.kt']) assert.ok(balanced(kt(f)), f + ' braces');
 });
+
+test('android: every Store member the other Kotlin files use really exists (a bad cut once removed voiceFor)', () => {
+  const store = kt('Store.kt');
+  const defs = new Set([...store.matchAll(/(?:var|val|fun)\s+(\w+)/g)].map((m) => m[1]));
+  const used = new Set<string>();
+  for (const f of readdirSync(dir)) if (f.endsWith('.kt')) for (const m of kt(f).matchAll(/\b[sS]tore\.(\w+)/g)) used.add(m[1]);
+  assert.deepEqual([...used].filter((u) => !defs.has(u)), []);
+  assert.match(store, /fun voiceFor\(hindi: Boolean\)/); assert.match(store, /fun setVoiceFor\(/);
+});

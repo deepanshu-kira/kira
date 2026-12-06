@@ -19,7 +19,11 @@ export interface GenOpts {
   onText?: (soFar: string) => void;
   /** called when text already passed to onText must be forgotten (the stream broke and the call starts again, maybe on another AI) */
   onReset?: () => void;
+  /** v5.15.2: called when one AI failed and the SAME prompt is being handed to the next one. The chat stream turns it into a "switch" status event, so the phone knows the server is alive and still working (and does not give up after 10 s). */
+  onSwitch?: (info: { failed: string; reason: string }) => void;
 }
+/** v5.15.2: a streamed chat reply (the phone is waiting, gives up after ~10 s) gets short per-AI time limits so the next AI has time to answer. Other calls (Telegram, background) keep the long ones. */
+const STREAM_FIRST_WORD_MS = 4000, STREAM_CALL_MS = 8000, STREAM_PROVIDER_BUDGET_MS = 8000, LONG_CALL_MS = 25000;
 export class AIUnavailable extends Error {}
 class HttpError extends Error {
   status: number;
@@ -103,14 +107,18 @@ function thinkingConfig(env: Env, model: string, o: GenOpts): Record<string, unk
   return { thinkingConfig: { thinkingBudget: o.tier === 'fast' ? 0 : 384 } };
 }
 
-async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[]): Promise<string> {
+/** v5.15.1: a Gemini 400 "Request contains an invalid argument" does not say WHICH argument. New models reject some options (thinkingBudget, responseMimeType), so the call is repeated once without each of them before it counts as a failure. */
+interface GeminiSkip { think?: boolean; json?: boolean }
+async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[], skip: GeminiSkip = {}): Promise<string> {
   const stream = !!o.onText;
-  const think = thinkingConfig(env, model, o);
+  const think = skip.think ? {} : thinkingConfig(env, model, o);
+  const sendJson = !!o.json && !skip.json;
+  const system = o.json && skip.json ? `${o.system}\nReply with ONE valid JSON object only: no markdown fences, no text before or after it.` : o.system;
   // v5.14.7: streamed chat gets 5 s (was 9): the phone gives up after 10 s without a first word, so a 9 s wait left the next AI only 1 s and Boss got the offline "server busy" message.
   // Two clocks: the answer must START within a few seconds (a slow start means this AI is busy: move on to the next one), and the whole call has a hard end.
   const ac = new AbortController();
-  const total = setTimeout(() => ac.abort(), 25000);
-  const first = setTimeout(() => ac.abort(), stream ? 5000 : 22000);
+  const total = setTimeout(() => ac.abort(), stream ? STREAM_CALL_MS * 2 : LONG_CALL_MS);
+  const first = setTimeout(() => ac.abort(), stream ? STREAM_FIRST_WORD_MS : 22000);
   try {
     let res: Response;
     try {
@@ -119,12 +127,12 @@ async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[])
         headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! },
         signal: ac.signal,
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: o.system }] },
+          systemInstruction: { parts: [{ text: system }] },
           contents: turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.content }] })),
           generationConfig: {
             temperature: 0.6,
             maxOutputTokens: o.maxTokens ?? 1024,
-            ...(o.json ? { responseMimeType: 'application/json' } : {}),
+            ...(sendJson ? { responseMimeType: 'application/json' } : {}),
             ...think,
           },
         }),
@@ -136,7 +144,10 @@ async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[])
     clearTimeout(first);
     if (!res.ok) {
       const full = await res.text(), body = full.slice(0, 200);
-      if (res.status === 400 && 'thinkingConfig' in think && /think/i.test(body)) { noThinking.add(model); clearTimeout(total); return callGemini(env, model, o, turns); }
+      if (res.status === 400 && !LOCATION_RE.test(full)) {
+        if ('thinkingConfig' in think) { noThinking.add(model); clearTimeout(total); return callGemini(env, model, o, turns, { ...skip, think: true }); }
+        if (sendJson) { clearTimeout(total); return callGemini(env, model, o, turns, { ...skip, json: true }); }
+      }
       throw new HttpError(res.status, (/per ?day|PerDay|daily/i.test(full) ? 'PerDay ' : '') + body, retryAfterMs(res, full));
     }
     if (stream) {
@@ -160,7 +171,7 @@ async function callOpenAICompat(url: string, key: string | undefined, model: str
   const post = (withJson: boolean): Promise<Response> => fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(extra.headers ?? {}) },
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(o.onText ? STREAM_CALL_MS : LONG_CALL_MS),
     body: JSON.stringify({
       model,
       temperature: 0.6,
@@ -193,19 +204,21 @@ const stripThink = (t: unknown): string => (typeof t === 'string' ? t.replace(/<
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 /** v5.15: Groq removed Llama 3.1 8B / 3.3 70B from its free plan on 16 Aug 2026; gpt-oss-20b is free and has its own rate-limit bucket. */
 export const GROQ_SMALL_DEFAULT = 'openai/gpt-oss-20b';
+/** v5.15.1: gpt-oss thinks before it answers; with a small max_tokens (the dashboard Test uses 20) all tokens go to thinking and the reply is empty. */
+const GROQ_EXTRA = { minTokens: 800 };
 /** v5.8: a small Groq model has its own rate-limit bucket: when the big one answers 429, the small one still can. */
 const callGroq = async (env: Env, o: GenOpts, turns: ChatMsg[]) => {
-  try { return await callOpenAICompat(GROQ_URL, env.GROQ_API_KEY, env.GROQ_MODEL, 'groq', o, turns); }
+  try { return await callOpenAICompat(GROQ_URL, env.GROQ_API_KEY, env.GROQ_MODEL, 'groq', o, turns, GROQ_EXTRA); }
   catch (e) {
     const small = (env as any).GROQ_MODEL_SMALL || GROQ_SMALL_DEFAULT;
-    if (e instanceof HttpError && (e.status === 429 || e.status === 413 || e.status === 404 || e.status === 400 || e.status >= 500) && small !== env.GROQ_MODEL) return callOpenAICompat(GROQ_URL, env.GROQ_API_KEY, small, 'groq', o, turns);
+    if (e instanceof HttpError && (e.status === 429 || e.status === 413 || e.status === 404 || e.status === 400 || e.status >= 500) && small !== env.GROQ_MODEL) return callOpenAICompat(GROQ_URL, env.GROQ_API_KEY, small, 'groq', o, turns, GROQ_EXTRA);
     throw e;
   }
 };
 
 /** v5.14: NVIDIA NIM (build.nvidia.com): free API key (no card), ~40 requests/minute, OpenAI-compatible. Several models are tried in order. v5.15: list re-checked Dec 2026. */
 const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-export const NVIDIA_DEFAULT_MODELS = ['meta/llama-3.3-70b-instruct', 'openai/gpt-oss-120b', 'nvidia/nemotron-3.5-lightning-30b-a3b'];
+export const NVIDIA_DEFAULT_MODELS = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'meta/llama-3.3-70b-instruct', 'openai/gpt-oss-120b'];
 /** v5.14: OpenRouter: one key, many open models. Only ":free" models, so it can never cost money. Free plan: ~20 requests/minute, ~50/day, no card.
  * v5.15: OpenRouter replaced its whole free roster (gpt-oss-120b:free and llama-3.3-70b:free are PAID now). Models from different vendors on purpose (the two Gemma 4 free models are often refused by Google at the same time); `openrouter/free` picks any free model that is up. */
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
@@ -233,12 +246,18 @@ async function callCloudflare(env: Env, model: string, o: GenOpts, turns: ChatMs
   if (!ai || typeof ai.run !== 'function') throw new HttpError(503, 'cloudflare ai binding missing');
   let out: any;
   try {
-    out = await ai.run(model, {
-      messages: [{ role: 'system', content: o.system }, ...turns],
-      max_tokens: o.maxTokens ?? 1024,
-      temperature: 0.6,
-    });
+    // v5.15.2: the Workers AI binding has no timeout of its own: a stuck model held the whole chat until the phone gave up. Now it is cut after STREAM_CALL_MS (chat) / 25 s.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new HttpError(408, 'cloudflare timeout')), o.onText ? STREAM_CALL_MS : LONG_CALL_MS); });
+    try {
+      out = await Promise.race([ai.run(model, {
+        messages: [{ role: 'system', content: o.system }, ...turns],
+        max_tokens: o.maxTokens ?? 1024,
+        temperature: 0.6,
+      }), limit]);
+    } finally { clearTimeout(timer); }
   } catch (e) {
+    if (e instanceof HttpError) throw e;
     // The AI binding throws plain Errors. Give them an HTTP-like class so the cooldown logic treats them correctly.
     const msg = String((e as { message?: unknown })?.message ?? e).slice(0, 200);
     if (DEAD_MODEL_RE.test(msg)) throw new HttpError(410, msg);
@@ -254,11 +273,12 @@ async function callCloudflare(env: Env, model: string, o: GenOpts, turns: ChatMs
 }
 
 /** Retry a 5xx once, quickly. A 429 (limit) or a timeout is NOT retried: waiting does not help, the next AI answers sooner. */
-async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+async function withRetry<T>(fn: () => Promise<T>, retry = true): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof HttpError && e.status >= 500) {
+    // v5.15.2: no retry for a streamed chat reply: the 250 ms + a second full wait is exactly the time the NEXT AI needs. A 5xx goes straight to the next AI.
+    if (e instanceof HttpError && e.status >= 500 && (retry || /stream broke/.test(e.message))) { // a stream that broke half way is a network blip, not an overloaded AI: that one is still retried
       await sleep(250);
       return await fn();
     }
@@ -365,13 +385,16 @@ async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg
     for (const model of models) {
       const counted = count();
       try {
-        const text = await withRetry(() => callGemini(env, model, o, turns));
+        const text = await withRetry(() => callGemini(env, model, o, turns), !o.onText);
         await counted;
         modelCool.delete(model);
         return { text, label: `gemini:${model}` };
       } catch (e) {
         last = e;
+        console.warn(`ai gemini:${model} failed:`, String((e as { message?: unknown })?.message ?? e).slice(0, 160)); // visible in `wrangler tail`
         if (e instanceof HttpError && (e.status === 404 || e.status === 429 || e.status === 408 || e.status >= 500 || (e.status === 400 && LOCATION_RE.test(e.message)))) modelCool.set(model, Date.now() + (e.status === 404 ? 30 * 60_000 : Math.min(MODEL_COOL_MS, cooldownMs(e))));
+        // v5.15.2: a streamed chat reply that got NO first word (timeout) or a 5xx: Google is slow or down for every Gemini model, so the 2nd Gemini model would only burn another 4 s. Hand over to the next AI now. (A 429/404 is instant, so the other model is still tried.)
+        if (o.onText && e instanceof HttpError && (e.status === 408 || e.status >= 500)) break;
       }
     }
     throw last;
@@ -379,32 +402,35 @@ async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg
   // Groq: one call, with its own big/small model fallback inside callGroq.
   if (n === 'groq') {
     const counted = count();
-    const text = await withRetry(() => callGroq(env, o, turns));
+    const text = await withRetry(() => callGroq(env, o, turns), !o.onText);
     await counted;
     return { text, label: n };
   }
   // v5.14: providers with a LIST of models (Cloudflare, NVIDIA, OpenRouter): each model is tried in turn; a retired or limited one is skipped for a while.
   const models = n === 'cloudflare' ? cfModels(env) : n === 'nvidia' ? nvidiaModels(env) : openrouterModels(env);
   const call = (model: string) => n === 'cloudflare' ? callCloudflare(env, model, o, turns) : n === 'nvidia' ? callNvidia(env, model, o, turns) : callOpenRouter(env, model, o, turns);
-  const r = await tryModels(n, models, call, count);
+  const r = await tryModels(n, models, call, count, o);
   return { text: r.text, label: `${n}:${r.model}` };
 }
 
 /** Tries each model of ONE provider in order. A failed model is paused (retired: 6 h, limit/timeout/5xx: up to 3 min, bad request: not paused). Per isolate. */
-async function tryModels(n: ProviderName, models: string[], call: (model: string) => Promise<string>, count: () => Promise<unknown>): Promise<{ text: string; model: string }> {
-  const now = Date.now();
+async function tryModels(n: ProviderName, models: string[], call: (model: string) => Promise<string>, count: () => Promise<unknown>, o?: GenOpts): Promise<{ text: string; model: string }> {
+  const now = Date.now(), began = now;
   const ready = models.filter((m) => (modelCool.get(`${n}:${m}`) ?? 0) <= now);
   const list = ready.length ? ready : models;
   let last: unknown = new Error(`no ${n} model`);
   for (const model of list) {
+    // v5.15.2: a streamed chat reply gives ONE provider at most STREAM_PROVIDER_BUDGET_MS in total (3 NVIDIA models x 8 s would be 24 s); after that the next provider gets the prompt.
+    if (o?.onText && model !== list[0] && Date.now() - began >= STREAM_PROVIDER_BUDGET_MS) break;
     const counted = count();
     try {
-      const text = await withRetry(() => call(model));
+      const text = await withRetry(() => call(model), !o?.onText);
       await counted;
       modelCool.delete(`${n}:${model}`);
       return { text, model };
     } catch (e) {
       last = e;
+      console.warn(`ai ${n}:${model} failed:`, String((e as { message?: unknown })?.message ?? e).slice(0, 160)); // visible in `wrangler tail`
       const pause = isDeadModel(e) || (e instanceof HttpError && (e.status === 404 || e.status === 410)) ? 6 * 3_600_000
         : e instanceof HttpError && (e.status === 429 || e.status === 408 || e.status === 413 || e.status >= 500) ? Math.min(MODEL_COOL_MS, cooldownMs(e)) : 0;
       if (pause) modelCool.set(`${n}:${model}`, Date.now() + pause);
@@ -495,6 +521,7 @@ async function generateUncached(env: Env, o: GenOpts): Promise<{ text: string; p
         // v5.14: EVERY failure pauses that AI (class-based length, see cooldownMs), so a dead AI is not asked again on every message
         await patchState(env, n, { lastErr: msg, lastErrAt: Date.now(), fails, cooldownUntil: Date.now() + cooldownMs(e) }, c);
         const why = describeFailure(n, e);
+        try { opts.onSwitch?.({ failed: n, reason: why.text.slice(0, 120) }); } catch { /* a display problem never breaks the answer */ }
         // a misconfigured AI (wrong key, no billing, retired model) is reported at once, once every 6 hours; the main AI failing 3 times in a row every 3 hours
         if (why.hard) alerts.push(alertBoss(env, `prov_${n}`, why.text, { everyMs: 6 * 3_600_000 }));
         else if (n === firstOn && fails >= 3) alerts.push(alertBoss(env, `degraded_${n}`, `${LABELS[n]} baar-baar fail ho raha hai (${fails} baar). KIRA backup AI se chal rahi hai.\n${why.text}`, { everyMs: 3 * 3_600_000 }));

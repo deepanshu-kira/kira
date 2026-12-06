@@ -588,7 +588,7 @@ class MainActivity : Activity() {
                         }
                     }
                     "reset" -> { acc.setLength(0); streamed = 0; if (streaming) { streaming = false; ui { speaker.stop() } }; ui { clearLive() } }
-                    "status" -> { val kind = d.optString("type"); if (kind == "tool") toolSeen.set(true); ui { status.text = if (kind == "tool") "KIRA: kaam kar rahi hoon..." else if (kind == "check") "KIRA: dobara check kar rahi hoon..." else "KIRA: soch rahi hoon..." } }
+                    "status" -> { val kind = d.optString("type"); if (kind == "tool" || kind == "switch") toolSeen.set(true); ui { status.text = if (kind == "tool") "KIRA: kaam kar rahi hoon..." else if (kind == "switch") "KIRA: dusre AI se pooch rahi hoon..." else if (kind == "check") "KIRA: dobara check kar rahi hoon..." else "KIRA: soch rahi hoon..." } }
                     "final" -> { gotAnswer.set(true); fin = d }
                 }
             }

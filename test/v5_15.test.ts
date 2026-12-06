@@ -57,7 +57,7 @@ test('v5.15: OpenRouter error inside a 200 answer moves on to the next model (an
   } finally { globalThis.fetch = realFetch; }
 });
 
-test('v5.15: thinking models (NVIDIA / OpenRouter) get head-room in max_tokens, Groq keeps the caller value', async () => {
+test('v5.15: thinking models (NVIDIA / OpenRouter) (and Groq gpt-oss) get head-room in max_tokens', async () => {
   const seen: Record<string, number> = {};
   globalThis.fetch = (async (u: any, init: any) => {
     const b = JSON.parse(init.body); seen[String(u).includes('nvidia') ? 'nvidia' : String(u).includes('openrouter') ? 'openrouter' : 'groq'] = b.max_tokens;
@@ -71,7 +71,7 @@ test('v5.15: thinking models (NVIDIA / OpenRouter) get head-room in max_tokens, 
     }
   } finally { globalThis.fetch = realFetch; }
   assert.ok(seen.nvidia >= 1200 && seen.openrouter >= 1200, JSON.stringify(seen));
-  assert.equal(seen.groq, 300);
+  assert.ok(seen.groq >= 800, JSON.stringify(seen));
 });
 
 test('v5.15: Gemini spare model (MODEL_FAST_ALT) answers when the main fast model is switched off (404)', async () => {
@@ -99,5 +99,26 @@ test('v5.15: Groq big model gone/limited -> the small gpt-oss-20b answers (Llama
   try {
     const r = await generate(env, o);
     assert.equal(r.text, 'S'); assert.ok(models.every((m) => !/llama/.test(m)), models.join());
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test('v5.15.1: Gemini 400 "invalid argument" (no word "think" in it) is retried without thinkingConfig, then without JSON mode', async () => {
+  const { D1 } = makeDb();
+  const env = makeEnv(D1, { GEMINI_API_KEY: 'g', MODEL_FAST: 'm-fast', MODEL_REASON: 'm-fast' } as any);
+  const bodies: any[] = [];
+  globalThis.fetch = (async (_u: any, init: any) => {
+    const b = JSON.parse(init.body); bodies.push(b);
+    const gc = b.generationConfig;
+    if (gc.thinkingConfig || gc.responseMimeType) return new Response('{ "error": { "code": 400, "message": "Request contains an invalid argument.", "status": "INVALID_ARGUMENT" } }', { status: 400 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"say":"ok"}' }] } }] }));
+  }) as typeof fetch;
+  try {
+    const r = await generate(env, { ...o, json: true });
+    assert.equal(r.text, '{"say":"ok"}'); assert.equal(r.provider, 'gemini:m-fast');
+    assert.equal(bodies.length, 3);
+    assert.ok(bodies[0].generationConfig.thinkingConfig && bodies[0].generationConfig.responseMimeType);
+    assert.ok(!bodies[1].generationConfig.thinkingConfig && bodies[1].generationConfig.responseMimeType);
+    assert.ok(!bodies[2].generationConfig.thinkingConfig && !bodies[2].generationConfig.responseMimeType);
+    assert.match(bodies[2].systemInstruction.parts[0].text, /ONE valid JSON object/);
   } finally { globalThis.fetch = realFetch; }
 });

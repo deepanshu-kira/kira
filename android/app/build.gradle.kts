@@ -13,8 +13,8 @@ android {
         applicationId = "com.kira.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "5.13.2"
+        versionCode = 32
+        versionName = "5.15.2"
     }
     sourceSets {
         if (wakeKeyword.exists()) getByName("main").java.srcDir("src/wake/kotlin")

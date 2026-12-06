@@ -278,6 +278,7 @@ export async function handleText(env: Env, chat: string, userText: string, ctx: 
       // Word-by-word: while the AI is still writing a reply that calls NO tool, pass the "say" text on as it grows (see brain/partial.ts)
       let live = ctx.onEvent && !dry ? makeSayStreamer((piece) => ctx.onEvent?.({ type: 'delta', text: piece })) : null;
       const stream = live ? {
+        onSwitch: (i: { failed: string }) => ctx.onEvent?.({ type: 'switch', failed: i.failed }),
         onText: (soFar: string) => live?.feed(soFar),
         onReset: () => { if (live?.sent()) ctx.onEvent?.({ type: 'reset' }); live = makeSayStreamer((piece) => ctx.onEvent?.({ type: 'delta', text: piece })); },
       } : {};

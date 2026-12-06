@@ -12,7 +12,7 @@ import { AUTO_OK, UNTRUSTED_SOURCES, autopilotOn, markTainted, recentlyTainted }
 
 /** Progress of one turn, for the streaming chat route (/app/chat/stream). */
 /** delta = next piece of the final answer text (v4.9); reset = forget the pieces sent so far (the stream broke, the AI starts again). The final event always carries the whole answer. */
-export type TurnEvent = { type: 'think'; step: number } | { type: 'tool'; name: string } | { type: 'check' } | { type: 'delta'; text: string } | { type: 'reset' };
+export type TurnEvent = { type: 'think'; step: number } | { type: 'tool'; name: string } | { type: 'check' } | { type: 'switch'; failed: string } | { type: 'delta'; text: string } | { type: 'reset' };
 export interface PendingInfo { id: string; preview: string }
 export interface ToolResult { ok: boolean; text: string; pending?: PendingInfo }
 

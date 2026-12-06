@@ -80,6 +80,14 @@ fun main() {
     check("OMath.eval precedence", OMath.eval("2+3*4") == 14.0)
     check("OMath.eval div by zero is refused", try { OMath.eval("1/0"); false } catch (e: OMath.Bad) { true })
 
+    // v5.12: own-voice text preparation and voice list
+    check("voice: 1500 rupees (Hindi)", SpeechPrep.forVoice("\u20B91,500 बचे", true) == "एक हज़ार पाँच सौ रुपये बचे")
+    check("voice: 1500 rupees (English)", SpeechPrep.forVoice("Rs 1,500 left", false) == "one thousand five hundred rupees left")
+    check("voice: lakh", SpeechPrep.englishWords(100000) == "one lakh" && SpeechPrep.hindiWords(125000) == "एक लाख पच्चीस हज़ार")
+    check("voice: chunks stay short", SpeechPrep.chunks("नमस्ते बॉस, " + "बहुत ".repeat(40) + "।", 60).all { it.length <= 60 })
+    check("voice: four Hindi voices 31-34", KokoroVoices.HI.map { it.sid } == listOf(31, 32, 33, 34))
+    check("voice: persona default", KokoroVoices.resolve("", "jarvis", false).id == "bm_george" && KokoroVoices.resolve("hm_psi", "", true).id == "hm_psi")
+
     if (failed > 0) { println("Offline selftest: $failed FAILED"); System.exit(1) }
     println("Offline selftest: all passed")
 }

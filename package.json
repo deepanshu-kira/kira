@@ -14,6 +14,7 @@
     "smoke": "node scripts/smoke.mjs",
     "voice:setup": "node scripts/setup-voice.mjs",
     "voice:check": "node scripts/setup-voice.mjs --check",
+    "voice:clean": "node scripts/setup-voice.mjs --clean",
     "eval": "node scripts/eval.mjs"
   },
   "dependencies": {

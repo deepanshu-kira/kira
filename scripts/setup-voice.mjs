@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// KIRA own voice, one command:  npm run voice:setup      (check only:  npm run voice:check)
-// Downloads a Hindi voice model + the sherpa-onnx engine (arm64) and puts them where the Android build expects them:
+// KIRA own voice, one command:  npm run voice:setup      (check only:  npm run voice:check      remove everything again:  npm run voice:clean)
+// Downloads KIRA's offline voice (Kokoro-82M int8: 4 Hindi + English voices) + the sherpa-onnx engine (arm64) and puts them where the Android build expects them:
 //   android/app/src/main/assets/voice/                          the voice (goes inside the APK, copied to the phone on first start)
 //   android/app/src/main/jniLibs/arm64-v8a/                     engine native libraries
 //   android/app/src/sherpa/kotlin/com/k2fsa/sherpa/onnx/Tts.kt  engine Kotlin API (same release as the libraries)
+// These three are in .gitignore on purpose: the repository stays small (code only). The GitHub Actions build runs this script itself before building the APK.
 // Needs: Node 18+, internet, and `tar` on PATH (Windows 10/11, macOS and Linux have it).
-// Optional: KIRA_VOICE_MODEL=<asset name from the sherpa-onnx "tts-models" release>, GITHUB_TOKEN=<token> (only if GitHub rate-limits you).
-// ENGINE VERSION: sherpa-onnx 2.x removed espeak-ng, so Piper voices (like Hindi Priyamvada) no longer speak with it ("phoneme_codepoints is empty, no lexicon, and no frontend available").
-// This script therefore uses the newest 1.x engine (last one: v1.13.8). Override with KIRA_ENGINE_TAG=<tag>.
+// Optional: KIRA_VOICE_MODEL=<asset name from the sherpa-onnx "tts-models" release>.
+// ENGINE VERSION: sherpa-onnx 2.x removed espeak-ng, which the voice needs for Hindi. This script therefore uses the newest 1.x engine (last one: v1.13.8). Override with KIRA_ENGINE_TAG=<tag>.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,25 +22,29 @@ const VOICE = path.join(A, 'main/assets/voice');
 const JNI = path.join(A, 'main/jniLibs/arm64-v8a');
 const TTSKT = path.join(A, 'sherpa/kotlin/com/k2fsa/sherpa/onnx/Tts.kt');
 const REPO = 'k2-fsa/sherpa-onnx';
+const DEFAULT_MODEL = 'kokoro-int8-multi-lang-v1_0.tar.bz2';
+const ENGINE_TAG = 'v1.13.8'; // the last 1.x engine; its Tts.kt is downloaded from the same tag
+const K2DIR = path.join(A, 'sherpa/kotlin/com/k2fsa');
 
-/** Best Hindi voice among the release's files: a female Piper voice first, then any Piper Hindi voice, then Meta MMS Hindi. */
+/** The voice model: Kokoro int8 multi-language (Hindi voices hf_alpha, hf_beta, hm_omega, hm_psi + English). Anything else only when KIRA_VOICE_MODEL names it. */
 export function pickModel(names, want = process.env.KIRA_VOICE_MODEL) {
   if (want) return names.find((n) => n === want || n === want + '.tar.bz2') ?? null;
-  const prefs = [/^vits-piper-hi_IN-priyamvada-medium\.tar\.bz2$/, /^vits-piper-hi_IN-priyamvada.*\.tar\.bz2$/, /^vits-piper-hi_IN-pratham-medium\.tar\.bz2$/, /^vits-piper-hi_IN-.*\.tar\.bz2$/, /^vits-mms-hin\.tar\.bz2$/];
-  for (const re of prefs) { const hit = names.find((n) => re.test(n)); if (hit) return hit; }
-  return null;
+  return names.find((n) => /^kokoro-int8-multi-lang-v1_0\.tar\.bz2$/.test(n)) ?? null;
+}
+/** Which files of the model go into the APK. For Kokoro only what Hindi + English need (about 144 MB instead of 330 MB; the sound is identical). */
+export function keepVoiceFile(rel, kokoro) {
+  const r = rel.replace(/\\/g, '/');
+  if (/(^|\/)(test_wavs|MODEL_CARD|README\.md)(\/|$)/i.test(r)) return false;
+  if (!kokoro) return true;
+  if (/^dict(\/|$)/.test(r) || /\.fst$/.test(r) || /^lexicon-(gb-en|zh)\.txt$/.test(r)) return false; // Chinese and British-English helpers
+  const m = r.match(/^espeak-ng-data\/([^/]+)_dict$/);
+  if (m) return m[1] === 'en' || m[1] === 'hi'; // espeak-ng word lists of ~100 languages (ru alone is 8 MB): only English and Hindi
+  return true;
 }
 /** Engine release to use: a 1.x tag (espeak-ng still inside), or exactly KIRA_ENGINE_TAG when given. */
 export function engineTagOk(tag, want = process.env.KIRA_ENGINE_TAG) { return want ? tag === want : /^v1\./.test(tag); }
 export function pickAndroid(names) { return names.find((n) => /^sherpa-onnx-v[\d.]+-android\.tar\.bz2$/.test(n)) ?? null; }
 
-const headers = () => ({ 'User-Agent': 'kira-voice-setup', Accept: 'application/vnd.github+json', ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}) });
-async function gh(p) { const r = await fetch(`https://api.github.com/${p}`, { headers: headers() }); if (!r.ok) throw new Error(`GitHub ${r.status} for ${p}`); return r.json(); }
-async function assetsOf(release) {
-  const out = [];
-  for (let page = 1; page < 20; page++) { const a = await gh(`repos/${REPO}/releases/${release.id}/assets?per_page=100&page=${page}`); out.push(...a); if (a.length < 100) break; }
-  return out;
-}
 async function download(url, file) {
   const r = await fetch(url, { headers: { 'User-Agent': 'kira-voice-setup' }, redirect: 'follow' });
   if (!r.ok || !r.body) throw new Error(`Download failed (${r.status}): ${url}`);
@@ -67,6 +71,8 @@ export function check() {
   const rows = [
     ['voice model (.onnx)', files.some((f) => f.endsWith('.onnx'))],
     ['voice tokens.txt', files.includes('tokens.txt')],
+    ['Kokoro voices.bin', files.includes('voices.bin')],
+    ['espeak-ng-data', files.includes('espeak-ng-data')],
     ['engine libs (arm64)', fs.existsSync(path.join(JNI, 'libsherpa-onnx-jni.so'))],
     ['engine Tts.kt', fs.existsSync(TTSKT)],
   ];
@@ -74,35 +80,40 @@ export function check() {
   return rows.every((r) => r[1]);
 }
 
+/** Removes everything this script put in the project (voice, engine) and the Android build folders that hold copies of it. */
+export function clean() {
+  const gone = [VOICE, JNI, K2DIR, path.join(ROOT, 'android/app/build'), path.join(ROOT, 'android/build'), path.join(ROOT, 'android/.gradle'), path.join(ROOT, 'voice-pack.zip')];
+  for (const d of gone) { const had = fs.existsSync(d); fs.rmSync(d, { recursive: true, force: true }); console.log(`${had ? 'removed ' : 'not there'} ${path.relative(ROOT, d)}`); }
+  try { fs.rmdirSync(path.join(A, 'main/jniLibs')); } catch {}
+}
+
 async function main() {
   if (process.argv.includes('--check')) { process.exit(check() ? 0 : 1); }
+  if (process.argv.includes('--clean')) { clean(); return; }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kira-voice-'));
   try {
-    console.log('1/3  Hindi voice model');
-    const ttsRel = await gh(`repos/${REPO}/releases/tags/tts-models`);
-    const ttsAssets = await assetsOf(ttsRel);
-    const name = pickModel(ttsAssets.map((a) => a.name));
-    if (!name) throw new Error('No Hindi voice found in the sherpa-onnx "tts-models" release. Open https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models, find a Hindi one and run:  KIRA_VOICE_MODEL=<name> npm run voice:setup');
+    console.log('1/3  KIRA voice (Kokoro: Hindi + English)');
+    // Direct links, no GitHub API (the API refuses many calls from shared networks with "403 rate limit").
+    const name = pickModel([DEFAULT_MODEL]) ?? (process.env.KIRA_VOICE_MODEL.endsWith('.tar.bz2') ? process.env.KIRA_VOICE_MODEL : process.env.KIRA_VOICE_MODEL + '.tar.bz2');
     console.log('   using', name);
     const mf = path.join(tmp, 'model.tar.bz2');
-    await download(ttsAssets.find((a) => a.name === name).browser_download_url, mf);
+    await download(`https://github.com/${REPO}/releases/download/tts-models/${name}`, mf);
     untar(mf, path.join(tmp, 'm'));
     const src = firstDir(path.join(tmp, 'm'));
     fs.rmSync(VOICE, { recursive: true, force: true });
-    fs.cpSync(src, VOICE, { recursive: true, filter: (s) => !/(^|[\\/])(test_wavs|MODEL_CARD|README\.md)$/i.test(s) });
+    const kokoro = fs.existsSync(path.join(src, 'voices.bin'));
+    fs.cpSync(src, VOICE, { recursive: true, filter: (s) => { const rel = path.relative(src, s); return rel === '' || keepVoiceFile(rel, kokoro); } });
     if (!fs.readdirSync(VOICE).some((f) => f.endsWith('.onnx'))) throw new Error('The voice pack has no .onnx model');
     const mb = size(VOICE) / 1e6;
     console.log(`   voice folder: ${mb.toFixed(0)} MB`);
-    const big = fs.readdirSync(VOICE).filter((f) => fs.statSync(path.join(VOICE, f)).size > 95e6);
-    if (big.length) console.log(`   NOTE: ${big.join(', ')} is over GitHub's 100 MB file limit. If you build with GitHub Actions run once:\n         git lfs install && git lfs track "android/app/src/main/assets/voice/*.onnx" && git add .gitattributes\n         (or build the APK on your PC with Android Studio instead).`);
+    console.log('   (these files are in .gitignore: do not commit them. GitHub Actions downloads them again for every APK build)');
 
     console.log('2/3  Engine (sherpa-onnx, Android arm64)');
-    let rel = null, asset = null;
-    const releases = [];
-    for (let page = 1; page <= 8; page++) { const p = await gh(`repos/${REPO}/releases?per_page=50&page=${page}`); releases.push(...p); if (p.length < 50) break; }
-    for (const r of releases) { if (r.draft || r.prerelease || !engineTagOk(r.tag_name)) continue; const all = await assetsOf(r); const n = pickAndroid(all.map((a) => a.name)); if (n) { rel = r; asset = all.find((a) => a.name === n); break; } }
-    if (!rel) throw new Error('No 1.x Android engine file found in sherpa-onnx releases (2.x cannot run Piper voices). Try KIRA_ENGINE_TAG=v1.13.8. See https://github.com/k2-fsa/sherpa-onnx/releases');
-    console.log('   using', asset.name, `(${rel.tag_name})`);
+    const tag = process.env.KIRA_ENGINE_TAG || ENGINE_TAG;
+    if (!engineTagOk(tag)) throw new Error(`Engine ${tag} is not accepted: use a 1.x tag (2.x has no espeak-ng, the Hindi voice would stay silent). Try KIRA_ENGINE_TAG=${ENGINE_TAG}`);
+    const asset = { name: `sherpa-onnx-${tag}-android.tar.bz2`, browser_download_url: `https://github.com/${REPO}/releases/download/${tag}/sherpa-onnx-${tag}-android.tar.bz2` };
+    const rel = { tag_name: tag };
+    console.log('   using', asset.name);
     const ef = path.join(tmp, 'engine.tar.bz2');
     await download(asset.browser_download_url, ef);
     untar(ef, path.join(tmp, 'e'));
@@ -110,7 +121,7 @@ async function main() {
     const arm = jni && path.join(jni, 'arm64-v8a');
     if (!arm || !fs.existsSync(arm)) throw new Error('arm64-v8a libraries not found inside the engine file');
     fs.rmSync(JNI, { recursive: true, force: true });
-    fs.cpSync(arm, JNI, { recursive: true });
+    fs.cpSync(arm, JNI, { recursive: true, filter: (f) => !/README\.md$/i.test(f) });
     console.log('   libs:', fs.readdirSync(JNI).join(', '));
 
     console.log('3/3  Engine Kotlin API (Tts.kt)');
@@ -119,7 +130,7 @@ async function main() {
 
     console.log('\nFinal check:');
     const ok = check();
-    console.log(ok ? '\nAll set. Next: npm run deploy  (server) and build/push the APK (see docs/OWN_VOICE.md).' : '\nSomething is missing, see above.');
+    console.log(ok ? '\nAll set. Build the APK on this PC (Android Studio) or just push the code: GitHub Actions downloads the voice by itself (see docs/OWN_VOICE.md).' : '\nSomething is missing, see above.');
     process.exit(ok ? 0 : 1);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

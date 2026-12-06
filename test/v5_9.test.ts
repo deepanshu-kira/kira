@@ -94,7 +94,7 @@ test('android v5.9: voice is picked per language, saved, and used sentence by se
   assert.match(store, /fun kindOf\(id: String\)/);
   assert.match(speaker, /val pick = store\.voiceFor\(hindi\)/); // the sentence's own language decides the voice
   assert.match(speaker, /put\("engine", pick\.substringBefore/); // the picked engine + voice go to /tts
-  assert.match(speaker, /fun previewPick\(id: String, hindi: Boolean, result: \(String\?\) -> Unit\)/);
+  assert.match(speaker, /fun previewPick\(id: String, hindi: Boolean, voice: String\? = null, result: \(String\?\) -> Unit\)/);
   assert.match(speaker, /store\.cacheTag\(hasHindi\(text\)\)/); // a saved copy is per voice: changing the voice never replays the old one
   assert.match(speaker, /job\.own \|\| job\.dev/); // a chosen phone/own voice is still spoken under Voice lock
   assert.match(speaker, /if \(store\.phrasesAllowed\(\)\) VoicePhrases\.get/); // fixed server recordings are not played over a picked offline voice

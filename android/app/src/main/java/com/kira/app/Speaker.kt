@@ -81,7 +81,7 @@ class Speaker private constructor(private val ctx: Context) {
         if (!store.voiceOn) return
         ++gen; stopAudio(); tts?.stop()
         synchronized(this) { pending = 0; streamOpen = true }
-        ownStream = ownMode()
+        ownStream = ownMode(); ownFirst = true
         srvStream = server || ownStream || store.needsRemote(); srvDown = false
         speaking = true
     }
@@ -89,7 +89,12 @@ class Speaker private constructor(private val ctx: Context) {
     fun streamAdd(text: String) {
         val clean = speakable(text)
         if (!store.voiceOn || clean.isBlank()) return
-        if (srvStream) { serverAdd(clean); return }
+        if (srvStream) {
+            // v5.12: KIRA's own voice makes short pieces, one after the other, so the first words start early and no piece waits long for the model
+            if (ownStream || store.voiceFor(hasHindi(clean)) == "own") { val first = ownFirst; ownFirst = false; OwnVoice.chunks(clean, first).forEach { serverAdd(it) } }
+            else serverAdd(clean)
+            return
+        }
         if (!ready) return
         val g = gen
         synchronized(this) { pending++ }
@@ -110,25 +115,26 @@ class Speaker private constructor(private val ctx: Context) {
     private val player = Executors.newSingleThreadExecutor { r -> Thread(r, "kira-voice").apply { isDaemon = true } } // one thread: sentences play in the order they were written
     @Volatile private var srvStream = false
     @Volatile private var ownStream = false // v5.8.2: this answer is spoken by KIRA's own offline voice
+    @Volatile private var ownFirst = true // v5.12: the first piece of an answer is cut short so the first words come out quickly
     private fun ownMode() = store.ownVoice && OwnVoice.ready(ctx)
     @Volatile private var srvDown = false // the server voice failed once in this answer: the rest of it goes straight to the phone voice
     @Volatile private var fallbackLatch: CountDownLatch? = null
 
     // ---- v5.8.1: saved copies of the server voice. A sentence KIRA has said once is kept on the phone, so it sounds the same later even with no internet, no token left or the daily limit reached.
-    private fun cacheFile(text: String): java.io.File {
+    private fun cacheFile(text: String, tag: String = ""): java.io.File {
         val d = java.io.File(ctx.filesDir, "voicecache"); d.mkdirs()
-        return java.io.File(d, VoicePhrases.key(store.persona + store.cacheTag(hasHindi(text)), text))
+        return java.io.File(d, VoicePhrases.key(store.persona + store.cacheTag(hasHindi(text)) + tag, text))
     }
-    private fun cacheGet(text: String): Pair<ByteArray, Int>? = try {
-        val f = cacheFile(text)
+    private fun cacheGet(text: String, tag: String = ""): Pair<ByteArray, Int>? = try {
+        val f = cacheFile(text, tag)
         if (!f.exists()) null else {
             val b = f.readBytes()
             if (b.size <= 4) null else { f.setLastModified(System.currentTimeMillis()); Pair(b.copyOfRange(4, b.size), java.nio.ByteBuffer.wrap(b, 0, 4).int) }
         }
     } catch (e: Exception) { null }
-    private fun cachePut(text: String, pcm: ByteArray, rate: Int) {
+    private fun cachePut(text: String, pcm: ByteArray, rate: Int, tag: String = "") {
         try {
-            val f = cacheFile(text)
+            val f = cacheFile(text, tag)
             f.writeBytes(java.nio.ByteBuffer.allocate(4).putInt(rate).array() + pcm)
             val all = f.parentFile?.listFiles() ?: return
             if (all.size > VOICE_CACHE_MAX) all.sortedBy { it.lastModified() }.take(all.size - VOICE_CACHE_MAX).forEach { it.delete() }
@@ -146,15 +152,16 @@ class Speaker private constructor(private val ctx: Context) {
         synchronized(this) { pending++ }
         bg { // fetched now, so the next sentence is already here when the current one ends
             try {
-                val hit = if (own || dev) null else cacheGet(job.text)
+                val ownTag = if (own) OwnVoice.cacheTag(ctx, job.text) else ""
+                val hit = if (dev) null else cacheGet(job.text, ownTag) // v5.12: a sentence KIRA's own voice has said once is kept too (per voice and speed): the next time it is instant
                 if (dev) {
                     // a phone voice: nothing to fetch, playJob speaks it on the device
                 }
+                else if (hit != null) { job.pcm = hit.first; job.rate = hit.second }
                 else if (own) {
                     val o = OwnVoice.synth(ctx, job.text) // v5.8.2: made on the phone itself
-                    if (o != null) { job.pcm = o.first; job.rate = o.second }
+                    if (o != null) { job.pcm = o.first; job.rate = o.second; if (g == gen && job.text.length <= 160) cachePut(job.text, o.first, o.second, ownTag) }
                 }
-                else if (hit != null) { job.pcm = hit.first; job.rate = hit.second }
                 else if (!srvDown) {
                     val body = JSONObject().put("text", job.text)
                     if (kind == "srv") body.put("engine", pick.substringBefore(':')).put("voice", pick.substringAfter(':')).put("lang", if (hindi) "hi" else "en")
@@ -179,7 +186,7 @@ class Speaker private constructor(private val ctx: Context) {
             while (g == gen && !job.ready.await(100, TimeUnit.MILLISECONDS) && waited < limit) waited += 100
             if (g != gen) return
             val data = job.pcm
-            if (data != null) play(data, job.rate, g, finish = false)
+            if (data != null) { if (job.own) playOwn(data, job.rate, g) else play(data, job.rate, g, finish = false) }
             else { if (!job.own && waited >= SERVER_VOICE_WAIT_MS) srvDown = true; if (!store.voiceLock || job.own || job.dev) speakOnDevice(job.text, g) } // too slow or refused: the phone's voice says this sentence (not with Voice lock: one voice only)
         } catch (e: Exception) { /* a failed sentence must not stop the next ones */ }
         finally { jobFinished(g) }
@@ -187,6 +194,7 @@ class Speaker private constructor(private val ctx: Context) {
 
     /** Speaks one sentence with the phone's own voice and waits (on the player thread) until it is finished, so the next sentence never overlaps it. */
     private fun speakOnDevice(text: String, g: Int) {
+        drainOwn(g) // v5.12: what KIRA's own voice has queued is finished first, so the two voices never talk over each other
         if (!ready) return
         val latch = CountDownLatch(1)
         fallbackLatch = latch
@@ -203,13 +211,19 @@ class Speaker private constructor(private val ctx: Context) {
     private fun jobFinished(g: Int) {
         if (g != gen) return
         val finished = synchronized(this) { pending--; if (pending <= 0) { pending = 0; !streamOpen } else false }
-        if (finished) done()
+        if (finished) finishStream(g)
     }
 
     /** No more chunks will come. When the last one has been spoken, onDone fires. */
     fun streamEnd() {
         val finished = synchronized(this) { streamOpen = false; pending <= 0 }
-        if (finished) done()
+        if (finished) finishStream(gen)
+    }
+
+    /** v5.12: KIRA's own voice queues its sentences on one open AudioTrack; onDone fires only after the last sound has really played (the mic must not hear her). */
+    private fun finishStream(g: Int) {
+        if (track == null) { done(); return }
+        bg { drainOwn(g); if (g == gen) done() }
     }
 
     private val RX_SPLIT = Regex("(?<=[।.!?])\\s+|\\n+")
@@ -292,7 +306,7 @@ class Speaker private constructor(private val ctx: Context) {
      * v5.9: plays a short sample of ONE voice from the picker (any engine), so Boss can listen before choosing.
      * result(null) = it is playing; otherwise a short reason why it could not be played (shown to Boss).
      */
-    fun previewPick(id: String, hindi: Boolean, result: (String?) -> Unit) {
+    fun previewPick(id: String, hindi: Boolean, voice: String? = null, result: (String?) -> Unit) {
         val g = ++gen
         stopAudio(); tts?.stop()
         synchronized(this) { pending = 0; streamOpen = false }
@@ -310,7 +324,7 @@ class Speaker private constructor(private val ctx: Context) {
                 result(null)
             }
             "own" -> bg {
-                val o = try { OwnVoice.synth(ctx, sample) } catch (e: Exception) { null }
+                val o = try { OwnVoice.synth(ctx, sample, voice?.let { KokoroVoices.byId(it) }) } catch (e: Exception) { null }
                 if (g != gen) return@bg
                 if (o == null) { done(); main.post { result("KIRA ki apni awaaz taiyaar nahi (engine/pack)" + (if (OwnVoice.err().isNotEmpty()) " | " + OwnVoice.err() else "") + if (!hindi) ", ya ye model sirf Hindi bolta hai" else "") }; return@bg }
                 main.post { result(null) }
@@ -396,7 +410,43 @@ class Speaker private constructor(private val ctx: Context) {
     }
 
     /** Plays 16-bit mono PCM and blocks this (background) thread until it has finished or was cancelled. */
+    // ---- v5.12: gapless playback for KIRA's own voice. One AudioTrack stays open for the whole answer; each sentence is just written behind the one before.
+    @Volatile private var ownRate = 0
+    @Volatile private var ownFrames = 0L
+
+    private fun playOwn(data: ByteArray, rate: Int, g: Int) {
+        val cur = track
+        val t: AudioTrack
+        if (cur != null && ownRate == rate && cur.state == AudioTrack.STATE_INITIALIZED && ownFrames > 0L) t = cur
+        else {
+            drainOwn(g)
+            if (g != gen) return
+            val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            t = AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(maxOf(min, rate)).setTransferMode(AudioTrack.MODE_STREAM).build() // about half a second of sound
+            track = t; ownRate = rate; ownFrames = 0L
+            t.play()
+        }
+        var off = 0
+        while (off < data.size && g == gen) { val n = t.write(data, off, minOf(16384, data.size - off)); if (n <= 0) break; off += n }
+        ownFrames += (data.size / 2).toLong()
+    }
+
+    /** Waits until everything written to KIRA's own-voice track has been played, then closes it. Does nothing when no track is open. */
+    private fun drainOwn(g: Int) {
+        val t = track ?: return
+        var guard = 0
+        while (g == gen && ownFrames > 0L && t.playbackHeadPosition.toLong() < ownFrames && guard++ < 1500) Thread.sleep(40)
+        try { t.stop() } catch (e: Exception) {}
+        try { t.release() } catch (e: Exception) {}
+        if (track === t) track = null
+        ownFrames = 0L
+    }
+
     private fun play(data: ByteArray, rate: Int, g: Int, finish: Boolean = true) {
+        drainOwn(g)
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -414,7 +464,7 @@ class Speaker private constructor(private val ctx: Context) {
         if (g == gen && finish) done()
     }
 
-    private fun stopAudio() { val t = track; track = null; try { t?.pause(); t?.flush(); t?.release() } catch (e: Exception) {} }
+    private fun stopAudio() { val t = track; track = null; ownFrames = 0L; try { t?.pause(); t?.flush(); t?.release() } catch (e: Exception) {} }
 
     /** Silences KIRA right now (does not call onDone, so continuous mode does not restart by itself). */
     fun stop() { gen++; speaking = false; synchronized(this) { pending = 0; streamOpen = false }; stopAudio(); tts?.stop() }

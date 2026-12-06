@@ -15,3 +15,11 @@ android/app/src/main/assets/*.ppn
 
 # eval run reports (local)
 evals/results/*.json
+
+# KIRA own voice (Kokoro model + sherpa-onnx engine): downloaded by `npm run voice:setup` / by the APK build, never committed (repo = code only)
+android/app/src/main/assets/voice/
+android/app/src/main/jniLibs/
+android/app/src/sherpa/kotlin/com/k2fsa/
+android/app/build/
+android/.gradle/
+voice-pack.zip

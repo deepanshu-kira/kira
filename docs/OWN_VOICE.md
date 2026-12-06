@@ -1,31 +1,26 @@
-# KIRA's own permanent voice (v5.8.2)
+# KIRA's own permanent voice (v5.12: Kokoro)
 
-One voice that never changes. It runs on the phone itself (neural Hindi text-to-speech, sherpa-onnx): no token, no server, no daily limit, no internet.
+One offline voice that runs on the phone itself (Kokoro-82M int8 with sherpa-onnx): no token, no server, no daily limit, no internet.
+It has **4 Hindi voices** (hf_alpha, hf_beta, hm_omega, hm_psi) and English voices (af_heart, af_bella, bf_emma, am_michael, bm_george, ...). Pick them in Settings > KIRA ki awaaz: Hindi / English > KIRA ki apni awaaz. A Devanagari sentence is spoken with the Hindi pick, an English sentence with the English pick. Each AI persona (KIRA, Friday, Jarvis, Edith) has its own default pair until you pick yourself.
 
-## Set it up (VS Code terminal, in the project folder)
-```
-npm install
-npm run voice:setup      # downloads the Hindi voice + engine and puts them in place (needs internet, Node 18+, tar)
-npm run voice:check      # shows OK/MISSING for the 4 pieces
-npm run deploy           # server (adds TTS_DAILY_CAP support)
-```
-Then build the APK (the voice is built into it, so there is no link or download step on the phone):
-- GitHub Actions: `git add -A && git commit -m "own voice" && git push`, then download the APK from the Actions run (workflow "Build KIRA APK"). If `voice:setup` warned about a file over 100 MB, run the `git lfs` lines it printed first.
-- or Android Studio: open `android/`, Build > Build APK.
+## The repository holds code only
+The voice (about 150 MB), the engine libraries and Tts.kt are git-ignored. They are downloaded by `node scripts/setup-voice.mjs`:
+- GitHub Actions does it by itself before every APK build (cached after the first one). Just push the code.
+- Local build (Android Studio): `npm run voice:setup` once, then Build APK.
+- `npm run voice:check` shows OK/MISSING, `npm run voice:clean` removes the voice, the engine and the Android build folders again.
 
-Install the APK. On the first start KIRA copies the voice to the phone and switches "KIRA ki apni awaaz (offline)" ON by herself (Settings can turn it off). Test: Settings > "Apni awaaz: pack download / status" > "Chalu + test".
-
-## IMPORTANT: engine must be 1.x (v1.13.8 or older)
-sherpa-onnx 2.x removed espeak-ng, so a Piper voice (Priyamvada, Pratham, Rohan) cannot speak with a 2.x engine: it fails with "phoneme_codepoints is empty, no lexicon, and no frontend available". `npm run voice:setup` now picks the newest 1.x engine by itself. If you set up the voice earlier and KIRA says "apni awaaz taiyaar nahi", run `npm run voice:setup` again (or the GitHub workflow "Voice setup (engine 1.x)") and build a new APK.
+## Engine must be 1.x
+sherpa-onnx 2.x removed espeak-ng, which Hindi needs. The script is pinned to v1.13.8 (last 1.x). Do not change it unless you know why.
 
 ## How it works
-- `scripts/setup-voice.mjs` picks a Hindi voice (female Piper voice if the sherpa-onnx release has one, else Meta MMS Hindi), the Android arm64 engine, and the matching `Tts.kt`.
-- `OwnVoice.kt` copies `assets/voice` to `Android/data/com.kira.app/files/voice/` on first start (never over a voice that is already there), makes each sentence on the phone and plays it.
-- Light emotion per sentence: question = a little higher, "!" and happy words = brighter and quicker, "..." and sorry words = softer and slower, plus short pauses.
-- `SherpaBridge` is the only file that touches the engine. Gradle builds the real one if the engine files exist, otherwise a stub, so the app always builds. A voice pack can still be downloaded from a .zip link in Settings.
+- `OwnVoice.kt`: copies `assets/voice` to `Android/data/com.kira.app/files/voice/` on first start. An old single-voice pack (Piper/MMS) is replaced once by the built-in Kokoro pack; a Kokoro pack already there is never overwritten. Loads the model and warms it up in the background at app start.
+- `SpeechPrep.kt`: numbers become words (Hindi/English, lakh/crore, times, OTP digit by digit), NSE/SIP/UPI are spelled, "Kira" is said "Keera" in English. Long answers are cut into short pieces (first piece shortest) so the first words come out early.
+- `Speaker.kt`: pieces are made one after another on the phone while the one before plays, all written to ONE open AudioTrack (no gap between sentences); onDone fires only after the last sound has played. Said sentences are saved per voice and speed (150 files), so a repeated sentence is instant.
+- `KokoroVoices.kt`: voice list and the persona pairing. `SherpaBridge` is the only file that touches the engine (stub when the engine is missing, so the app always builds).
 
 ## Limits (honest)
-- Emotion is light; real emotion needs the cloud voice (which can change when quota ends).
-- A Devanagari-only model (MMS) is silent on English words: an English-only sentence goes to the phone's voice. A Piper Hindi pack has espeak data and handles it.
+- Not run on a phone by the author. "Chalu + test" shows the real speed: a number below 1 means a sentence is made faster than it is spoken. Above 1 the voice stops between sentences on that phone; then use a phone voice or the server voice.
+- Kokoro's own voice chart rates its Hindi voices lower than the best English ones. Listen to all four.
+- English words inside a Hindi sentence are spoken by the Hindi voice. Unknown English words in an English sentence follow Hindi spelling rules (names like Zerodha are fine, odd words may sound Indian).
+- Needs a few hundred MB of RAM while loaded (not measured).
 - Live (Gemini Live conversation) has its own voice and is not covered.
-- Not run on a device by the author: engine API names follow sherpa-onnx's Kotlin API. If the build fails on `OfflineTts...`, adjust only `SherpaBridge.kt`.

@@ -66,6 +66,17 @@ class Store(ctx: Context) {
     var voiceEn: String
         get() = p.getString("voiceEn", "") ?: ""
         set(v) { p.edit().putString("voiceEn", v).apply() }
+    /** v5.12: which Kokoro voice KIRA's own voice uses for Hindi / English sentences. "" = KIRA's pairing for the AI persona (see KokoroVoices). */
+    var kokoroHi: String
+        get() = p.getString("kokoroHi", "") ?: ""
+        set(v) { p.edit().putString("kokoroHi", v).apply() }
+    var kokoroEn: String
+        get() = p.getString("kokoroEn", "") ?: ""
+        set(v) { p.edit().putString("kokoroEn", v).apply() }
+    /** v5.12: speaking speed of KIRA's own voice (1.0 = normal). */
+    var ownSpeed: Float
+        get() = p.getFloat("ownSpeed", 1.0f).coerceIn(0.8f, 1.3f)
+        set(v) { p.edit().putFloat("ownSpeed", v.coerceIn(0.8f, 1.3f)).apply() }
     fun voiceFor(hindi: Boolean): String = if (hindi) voiceHi else voiceEn
     fun setVoiceFor(hindi: Boolean, id: String) { if (hindi) voiceHi = id else voiceEn = id }
     /** A voice that must come from the server or from KIRA's own model (so the answer is spoken sentence by sentence). */

@@ -4,7 +4,7 @@ package com.kira.app
 object SherpaBridge {
     const val available = false
     @Volatile var lastError: String = ""
-    fun load(model: String, tokens: String, lexicon: String, dataDir: String): Boolean = false
-    fun generate(text: String, speed: Float): Pair<FloatArray, Int>? = null
+    fun load(model: String, tokens: String, lexicon: String, dataDir: String, voices: String = "", threads: Int = 2): Boolean = false
+    fun generate(text: String, sid: Int, speed: Float): Pair<FloatArray, Int>? = null
     fun release() {}
 }

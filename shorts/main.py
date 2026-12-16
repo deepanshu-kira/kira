@@ -6,6 +6,7 @@
     python main.py --topic "..."    # same as --idea (older flag)
     python main.py --day thu        # use Thursday's theme today (testing)
     python main.py --force          # post even if today's Short already exists
+    python main.py --trending       # EXTRA Short on a live trending topic, any time (does not count as the daily Short)
 
 Where the idea comes from, in order: --idea / --topic (manual) > the next idea queued in KIRA > the weekday plan picks one.
 Every idea goes through a production brief, a script draft, an editor pass and a length check (a Short must be <= 60 s).
@@ -56,20 +57,24 @@ def save_state(state: dict) -> None:
 
 
 def already_posted(state: dict, day_key: str) -> bool:
-    return any(v.get("ist_day") == day_key and not v.get("dry_run") for v in state.get("videos", []))
+    # extra trending Shorts never count as the day's Short, so they cannot block the daily one
+    return any(v.get("ist_day") == day_key and not v.get("dry_run") and not v.get("extra") for v in state.get("videos", []))
 
 
-def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = None, force: bool = False, idea_id: int | None = None) -> dict | None:
+def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = None, force: bool = False, idea_id: int | None = None, trending: bool = False) -> dict | None:
     settings = load_settings()
     niche_config = topic_generator.load_niche_config(settings["niche"], CONFIG_DIR / "niches.json")
     state = load_json(STATE_PATH, {"videos": []})
     day_key = planner.ist_day_key()
 
-    if not dry_run and not force and already_posted(state, day_key):
+    if not dry_run and not force and not trending and already_posted(state, day_key):
         print(f"Today's Short ({day_key}) already exists. Nothing to do (use --force to post another).")
         return None
 
-    plan_entry = planner.todays_plan(planner.load_plan(CONFIG_DIR / "weekly_plan.json"), override_day=override_day)
+    if trending:  # on-demand extra: a live trending topic, any time, as many as you like
+        plan_entry = planner.trending_plan(CONFIG_DIR / "weekly_plan.json")
+    else:
+        plan_entry = planner.todays_plan(planner.load_plan(CONFIG_DIR / "weekly_plan.json"), override_day=override_day)
     theme = (plan_entry or {}).get("theme", "General")
     print(f"[0/7] {day_key} ({(plan_entry or {}).get('day', planner.day_name())}): {theme}")
 
@@ -77,11 +82,11 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     gemini_key = os.environ["GEMINI_API_KEY"]
 
     target_seconds = settings.get("video_length_seconds_target", 45)
-    source = "auto"
+    source = "trending" if trending else "auto"
     if manual_topic:
         source, idea_text = ("queue" if idea_id else "manual"), manual_topic
     else:
-        queued = kira_sync.next_idea()
+        queued = None if trending else kira_sync.next_idea()  # a trending Short never uses up a queued idea
         if queued:
             source, idea_text, idea_id = "queue", queued["text"], queued["id"]
         else:
@@ -147,7 +152,7 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     record = {
         "run_id": run_id, "ist_day": day_key, "theme": theme, "topic": topic_data["topic"], "title": script["title"],
         "video_id": video_id, "privacy_status": actual_privacy, "safety": safety, "dry_run": dry_run,
-        "source": source, "idea_id": idea_id, "seconds": round(total, 1),
+        "source": source, "extra": trending, "idea_id": idea_id, "seconds": round(total, 1),
         "created_at": datetime.now(timezone.utc).isoformat(), "quality": score, "notes": notes,
     }
     state["videos"].append(record)
@@ -164,8 +169,9 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
                     else "\nPrivate rahi: YouTube API project ka audit pass nahi hua hoga. YouTube Studio se public karo.")
         if review and safety["safe"]:
             note = f"\nReview ke liye private hai (quality {score}). Public karne ke liye /short review."
-        src = {"manual": "aapke idea se", "queue": "aapke queue wale idea se", "auto": "theme se"}[source]
-        notify.telegram(f"Aaj ka Short ({theme}, {src}): {script['title']}\n{link}\nPrivacy: {actual_privacy}{note}")
+        src = {"manual": "aapke idea se", "queue": "aapke queue wale idea se", "auto": "theme se", "trending": "live trending topic se"}[source]
+        head = "Extra Short" if trending else "Aaj ka Short"
+        notify.telegram(f"{head} ({theme}, {src}): {script['title']}\n{link}\nPrivacy: {actual_privacy}{note}")
     return record
 
 
@@ -177,6 +183,7 @@ def main() -> None:
     parser.add_argument("--topic", default=None, help="same as --idea (older flag)")
     parser.add_argument("--day", default=None, help="mon..sun: use that day's theme")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--trending", action="store_true", help="extra Short on a live trending topic (any time; does not count as the daily Short)")
     parser.add_argument("--publish", default=None, help="video id of a reviewed private Short to make public")
     args = parser.parse_args()
     if args.publish:
@@ -186,7 +193,7 @@ def main() -> None:
         notify.telegram(f"Short ab {actual} hai: https://youtu.be/{args.publish}" + ("" if actual == "public" else "\nYouTube ne public nahi hone diya (API project audit)."))
         return
     try:
-        record = run(dry_run=args.dry_run, manual_topic=(args.idea or args.topic or "").strip()[:1500] or None, override_day=args.day or None, force=args.force, idea_id=args.idea_id)
+        record = run(dry_run=args.dry_run, manual_topic=(args.idea or args.topic or "").strip()[:1500] or None, override_day=args.day or None, force=args.force, idea_id=args.idea_id, trending=args.trending)
     except Exception as e:
         notify.telegram(f"Aaj ka Short nahi ban paya, Boss: {type(e).__name__}: {str(e)[:300]}\nGitHub > Actions mein log dekho.")
         raise

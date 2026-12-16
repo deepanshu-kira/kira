@@ -28,7 +28,8 @@ Check specifically for:
 3. Impersonation or defamation of a real, named person or company.
 4. Spam/clickbait patterns that misrepresent the content (title promises
    something the video doesn't deliver).
-5. Anything else that plausibly violates YouTube's Community Guidelines.
+5. Fan theories, rumors or leaks presented as confirmed facts (theories must be clearly labelled as theories), or lines copied from films/comics.
+6. Anything else that plausibly violates YouTube's Community Guidelines.
 
 Respond with ONLY a JSON object, no markdown fences, no commentary:
 {{

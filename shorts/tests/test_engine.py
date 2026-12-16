@@ -372,3 +372,69 @@ def test_pipeline_one_short_per_day_unless_forced(pipeline):
     assert main.run(dry_run=False, manual_topic="first") is not None
     assert main.run(dry_run=False, manual_topic="second") is None
     assert main.run(dry_run=False, manual_topic="third", force=True) is not None
+
+
+# ---------------------------------------------------------------- HeroVerse: trend search
+def test_search_adds_the_google_search_tool_and_json_mode_does_not():
+    seen = []
+
+    def post(url, body, key, timeout):
+        seen.append(body)
+        return {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+
+    llm.generate_text("hi", "k", search=True, post=post, sleep=lambda s: None)
+    llm.generate_text("hi", "k", json_mode=True, post=post, sleep=lambda s: None)
+    assert seen[0]["tools"] == [{"google_search": {}}] and "tools" not in seen[1]
+
+
+def test_scout_trends_is_off_by_default_and_never_raises(monkeypatch):
+    from engine import topic_generator as tg
+    assert tg.scout_trends(niche_config={"description": "d", "topic_pools": ["p"]}, plan_entry={}, api_key="k") == ""
+    monkeypatch.setattr(tg.llm, "generate_text", lambda *a, **k: (_ for _ in ()).throw(llm.LLMError("down")))
+    cfg = {"description": "d", "topic_pools": ["p"], "trend_search": True}
+    assert tg.scout_trends(niche_config=cfg, plan_entry={"theme": "T"}, api_key="k") == ""
+    monkeypatch.setattr(tg.llm, "generate_text", lambda *a, **k: "- Big trailer dropped, fans are debating the villain reveal")
+    assert "trailer" in tg.scout_trends(niche_config=cfg, plan_entry={"theme": "T"}, api_key="k")
+
+
+def test_pick_topic_puts_trends_and_rules_into_the_prompt(monkeypatch):
+    from engine import topic_generator as tg
+    seen = {}
+    monkeypatch.setattr(tg, "scout_trends", lambda **k: "- Trailer drop")
+    monkeypatch.setattr(tg.llm, "generate_json", lambda prompt, *a, **k: seen.setdefault("p", prompt) and {"topic": "t", "angle": "a", "pool": "p"})
+    cfg = {"description": "d", "audience": "a", "tone": "t", "topic_pools": ["p"], "rules": "LABEL THEORIES"}
+    tg.pick_topic(niche_config=cfg, recent_topics=[], api_key="k", plan_entry={"theme": "T"})
+    assert "Trailer drop" in seen["p"] and "LABEL THEORIES" in seen["p"]
+
+
+def test_heroverse_niche_and_settings_are_wired():
+    import json
+    niches = json.loads((ROOT / "config" / "niches.json").read_text())
+    assert niches["heroverse"]["rules"] and niches["heroverse"]["trend_search"] is True
+    assert json.loads((ROOT / "config" / "settings.example.json").read_text())["niche"] == "heroverse"
+
+
+# ---------------------------------------------------------------- extra trending Shorts
+def test_trending_plan_is_always_usable_and_not_a_weekday(tmp_path):
+    from engine import planner
+    real = planner.trending_plan(ROOT / "config" / "weekly_plan.json")
+    assert real["trend_focus"] is True and real["theme"] == "Trending Now" and real["day"] == "trending"
+    assert "trending" not in planner.load_plan(ROOT / "config" / "weekly_plan.json")  # never picked as a weekday
+    missing = planner.trending_plan(tmp_path / "nope.json")
+    assert missing["trend_focus"] is True and missing["pools"]
+
+
+def test_trending_pick_requires_live_trends(monkeypatch):
+    from engine import topic_generator as tg
+    import pytest
+    monkeypatch.setattr(tg, "scout_trends", lambda **k: "")
+    with pytest.raises(RuntimeError):
+        tg.pick_topic(niche_config={"description": "d", "audience": "a", "tone": "t", "topic_pools": ["p"]}, recent_topics=[], api_key="k", plan_entry={"theme": "Trending Now", "trend_focus": True})
+
+
+def test_extra_shorts_do_not_block_the_daily_one():
+    import main
+    state = {"videos": [{"ist_day": "2026-12-16", "dry_run": False, "extra": True}]}
+    assert main.already_posted(state, "2026-12-16") is False
+    state["videos"].append({"ist_day": "2026-12-16", "dry_run": False})
+    assert main.already_posted(state, "2026-12-16") is True

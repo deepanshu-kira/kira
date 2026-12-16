@@ -4,13 +4,15 @@ Aapka YouTube automation ab KIRA ke andar `shorts/` folder mein hai. Har din ek 
 
 | Din | Theme |
 |---|---|
-| Mon | Monday .NET Gotcha |
-| Tue | AI Coding Tuesday |
-| Wed | System Design Wednesday |
-| Thu | ASP.NET Core Thursday |
-| Fri | Bug Hunt Friday |
-| Sat | Career Saturday |
-| Sun | Sunday Explained Simply |
+| Mon | Marvel Theory Monday |
+| Tue | Secret Details Tuesday |
+| Wed | DC Lore Wednesday |
+| Thu | Trending Thursday |
+| Fri | Power Scaling Friday |
+| Sat | Secret Objects Saturday |
+| Sun | Origin Story Sunday |
+
+Channel: **HeroVerse** (`shorts/config/settings.example.json` + `niches.json` ka `heroverse`). Auto topic chunne se pehle Gemini Google Search se dekhta hai ki abhi superhero duniya mein kya trend kar raha hai (fail ho to pools se topic banta hai).
 
 Theme, topics ke pools aur scene ka mix badalna ho to `shorts/config/weekly_plan.json` edit karo (agar theme ka naam badalte ho to `src/shorts/plan.ts` mein bhi wahi naam; `npm test` pakad leta hai agar dono alag hon).
 
@@ -46,3 +48,15 @@ Short ka topic teen jagah se aa sakta hai, is order mein: **manual idea** > **qu
 
 ## Pehli baar test
 GitHub > Actions > "Daily YouTube Short" > Run workflow > `dry_run = true`. Poora video banta hai, upload nahi hota.
+
+
+## Extra Shorts on a trending topic (kabhi bhi)
+
+Roz ke Short ke alawa, jab bhi chaho ek EXTRA Short live trending topic par bana sakte ho:
+
+- Telegram / dashboard command box: `/short trend` (dry run: `/short trend test`)
+- Dashboard > Shorts: **Trending Short (extra)** button
+- GitHub > Actions > Daily YouTube Short > Run workflow > `trending = true`
+- Command line: `python main.py --trending`
+
+Kaise kaam karta hai: Gemini Google Search se abhi ke superhero trends nikalta hai (har baar `weekly_plan.json` ke `trending.focus_areas` mein se ek alag angle: Marvel, DC, shows, theories, box office, leaks...). Topic usi list mein se chuna jaata hai; agar trends nahi mile to Short nahi banta (evergreen topic par nahi girta) aur Telegram par bata deta hai. Extra Short roz ke Short mein nahi ginta, queue ka idea use nahi karta, aur roz ke 7 baje wale Short ko rokta nahi. Theme, angles aur scene mix badalne ke liye `shorts/config/weekly_plan.json` ka `"trending"` entry edit karo.

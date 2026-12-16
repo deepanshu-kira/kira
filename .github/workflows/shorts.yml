@@ -38,6 +38,10 @@ on:
         description: 'Post even if today already has a Short'
         required: false
         default: 'false'
+      trending:
+        description: 'Extra Short on a live trending topic (any time, does not count as the daily Short)'
+        required: false
+        default: 'false'
 
 concurrency:
   group: daily-short
@@ -86,6 +90,7 @@ jobs:
           IN_DAY: ${{ github.event.inputs.day }}
           IN_DRY: ${{ github.event.inputs.dry_run }}
           IN_FORCE: ${{ github.event.inputs.force }}
+          IN_TRENDING: ${{ github.event.inputs.trending }}
         run: |
           if [ -n "$IN_PUBLISH" ]; then python main.py --publish "$IN_PUBLISH"; exit $?; fi
           args=()
@@ -95,6 +100,7 @@ jobs:
           [ -n "$IN_DAY" ] && args+=(--day "$IN_DAY")
           [ "$IN_DRY" = "true" ] && args+=(--dry-run)
           [ "$IN_FORCE" = "true" ] && args+=(--force)
+          [ "$IN_TRENDING" = "true" ] && args+=(--trending)
           python main.py "${args[@]}"
 
       - name: Save state (keeps the one-Short-per-day guard across runs)

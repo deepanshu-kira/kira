@@ -131,8 +131,11 @@ async function shortsTab(v) {
     if (done && !(await confirmDialog('Doosra Short?', 'Aaj ka Short ban chuka hai. Ek aur banayein?', 'Haan, banao', false))) return;
     const r = await plPost('/shorts/run', { force: true });
     toast(r.message, r.ok ? '' : 'bad');
-  }, 'pri', 'zap')),
-  el('p', { class: 'dim' }, 'Kabhi bhi dabao: queue ka agla idea, nahi to aaj ka theme. Banne ke baad pehle review ke liye aayegi.'),
+  }, 'pri', 'zap'), plButton('Trending Short (extra)', async () => {
+    const r = await plPost('/shorts/run', { trending: true });
+    toast(r.message, r.ok ? '' : 'bad');
+  }, '', 'trending')),
+  el('p', { class: 'dim' }, 'Pehla button: queue ka agla idea, nahi to aaj ka theme. "Trending Short": abhi superhero duniya mein jo trend kar raha hai us par EXTRA Short, kabhi bhi, kitne bhi; roz ke Short mein nahi ginta. Banne ke baad pehle review ke liye aayegi.'),
 ], null, 'hl'));
 
   for (const r of (d.list || []).filter((x) => x.privacy === 'private' && !x.dry_run && x.video_id)) {
@@ -146,7 +149,7 @@ async function shortsTab(v) {
   }
 
   // ---- your own idea: make it now, or save it in the queue (the daily Short takes the oldest queued idea first, then the weekday theme)
-  const idea = el('textarea', { rows: '4', maxlength: '1500', placeholder: 'Apna idea likho: ek line ya poora paragraph.\nJaise: "async void kyun dangerous hai, ek chhota code example ke saath, beginners ke liye"', 'aria-label': 'Short ka idea' });
+  const idea = el('textarea', { rows: '4', maxlength: '1500', placeholder: 'Apna idea likho: ek line ya poora paragraph.\nJaise: "Infinity Gauntlet ke 3 hidden details jo log miss karte hain, theory ke taur par"', 'aria-label': 'Short ka idea' });
   const day = plSelect([['', 'Aaj ka theme'], ...Object.entries(d.themes).map(([k, t]) => [k, `${k.toUpperCase()}: ${t}`])], '', 'Theme din');
   const second = async () => !done || await confirmDialog('Doosra Short?', 'Aaj ka Short pehle hi ban chuka hai. Yeh doosra Short bhi YouTube par jayega.', 'Haan, banao', false);
   const make = (dry) => async () => {

@@ -25,7 +25,7 @@ IDEA>>>
 
 Turn it into a production brief for ONE {target_seconds}-second Short. Keep the owner's intent and any specifics
 they asked for (names, versions, a code example, a comparison). Do not widen it into a series.
-Only use facts you are sure are correct and still true today.
+{rules}
 
 Respond with ONLY a JSON object, no markdown fences, no commentary:
 {{
@@ -45,7 +45,7 @@ def _clean(s: Any, limit: int) -> str:
 
 def fallback_brief(idea: str) -> dict[str, Any]:
     text = _clean(idea, MAX_IDEA_CHARS)
-    first = text.split(". ")[0][:110] or "Dev tip"
+    first = text.split(". ")[0][:110] or "HeroVerse Short"
     return {"topic": first, "angle": text[:240], "key_points": [], "hooks": [], "level": "intermediate", "needs_code": False, "source": "fallback"}
 
 
@@ -76,6 +76,7 @@ def make_brief(*, idea: str, niche_config: dict[str, Any], plan_entry: dict[str,
     prompt = PROMPT_TEMPLATE.format(
         description=niche_config["description"], audience=niche_config["audience"], tone=niche_config["tone"],
         theme=(plan_entry or {}).get("theme", "General"), idea=idea.replace("IDEA>>>", ""), target_seconds=target_seconds,
+        rules=niche_config.get("rules", "Only use facts you are sure are correct and still true today."),
     )
     try:
         return normalize_brief(llm.generate_json(prompt, api_key, temperature=0.6))

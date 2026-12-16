@@ -1,6 +1,7 @@
 import type { Env } from '../types.ts';
 import { istDateKey } from '../lib/time.ts';
 import { markIdeaUsed } from './ideas.ts';
+import { TRENDING_THEME } from './plan.ts';
 
 // v5.16 Shorts: history of the Shorts the GitHub pipeline made (it posts each one to /ingest/short).
 export interface ShortRow { id: number; ist_day: string; theme: string; topic: string; title: string; video_id: string; privacy: string; dry_run: number; ts: number }
@@ -28,9 +29,9 @@ export async function listShorts(env: Env, limit = 14): Promise<ShortRow[]> {
   return results;
 }
 
-/** Today's real (not dry-run) Short, if it was made. */
+/** Today's real (not dry-run) Short, if it was made. Extra trending Shorts do not count. */
 export async function todaysShort(env: Env, now = Date.now()): Promise<ShortRow | null> {
-  return env.DB.prepare('SELECT * FROM shorts WHERE ist_day=? AND dry_run=0 ORDER BY id DESC LIMIT 1').bind(istDateKey(new Date(now))).first<ShortRow>();
+  return env.DB.prepare('SELECT * FROM shorts WHERE ist_day=? AND dry_run=0 AND theme<>? ORDER BY id DESC LIMIT 1').bind(istDateKey(new Date(now)), TRENDING_THEME).first<ShortRow>();
 }
 
 /** Days in a row (ending today or yesterday) that have a real Short. */

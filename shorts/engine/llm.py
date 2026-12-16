@@ -58,6 +58,7 @@ def generate_text(
     api_key: str | None = None,
     *,
     json_mode: bool = False,
+    search: bool = False,
     temperature: float = 0.8,
     retries: int = 2,
     timeout: int = 90,
@@ -73,6 +74,8 @@ def generate_text(
     }
     if json_mode:
         body["generationConfig"]["responseMimeType"] = "application/json"
+    if search:  # live Google Search grounding (not allowed together with JSON mode)
+        body["tools"] = [{"google_search": {}}]
     errors: list[str] = []
     for model in model_chain():
         for attempt in range(retries + 1):

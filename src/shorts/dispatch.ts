@@ -3,7 +3,7 @@ import { DAYS, isDay } from './plan.ts';
 import { cleanIdea } from './ideas.ts';
 
 // v5.16 Shorts: start the "Daily YouTube Short" GitHub workflow from KIRA (the video itself is rendered on GitHub; a Worker cannot run Chromium/ffmpeg).
-export interface ShortRequest { topic?: string; idea?: string; idea_id?: number; day?: string; dry_run?: boolean; force?: boolean; publish_id?: string }
+export interface ShortRequest { topic?: string; idea?: string; idea_id?: number; day?: string; dry_run?: boolean; force?: boolean; trending?: boolean; publish_id?: string }
 export const WORKFLOW_FILE = 'shorts.yml';
 
 export function dispatchConfigured(env: Env): boolean { return !!env.GITHUB_TOKEN && /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPO ?? ''); }
@@ -14,7 +14,7 @@ export async function triggerShort(env: Env, req: ShortRequest = {}): Promise<{ 
   const day = (req.day ?? '').toLowerCase().slice(0, 3);
   if (day && !isDay(day)) return { ok: false, message: `Din galat hai. Inme se ek likho: ${DAYS.join(', ')}` };
   const idea = cleanIdea(req.idea ?? req.topic);
-  const inputs = { topic: '', idea, idea_id: Number.isInteger(req.idea_id) && (req.idea_id as number) > 0 ? String(req.idea_id) : '', day, dry_run: req.dry_run ? 'true' : 'false', force: req.force ? 'true' : 'false', ...(req.publish_id ? { publish_id: req.publish_id } : {}) };
+  const inputs = { topic: '', idea, idea_id: Number.isInteger(req.idea_id) && (req.idea_id as number) > 0 ? String(req.idea_id) : '', day, dry_run: req.dry_run ? 'true' : 'false', force: req.force ? 'true' : 'false', trending: req.trending ? 'true' : 'false', ...(req.publish_id ? { publish_id: req.publish_id } : {}) };
   try {
     const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`, {
       method: 'POST',

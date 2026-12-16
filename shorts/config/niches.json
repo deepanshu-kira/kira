@@ -15,5 +15,21 @@
     ],
     "tone": "practical, confident, no fluff, aimed at working developers and students learning to code",
     "audience": "software developers, CS students, people learning AI-assisted coding"
+  },
+  "heroverse": {
+    "description": "HeroVerse: superhero fan theories, hidden Easter eggs and secret objects in Marvel, DC and other superhero worlds, plus what is trending in superhero news.",
+    "topic_pools": [
+      "MCU fan theories about what could happen next",
+      "Hidden Easter eggs in superhero movies and shows",
+      "Legendary objects and artifacts: Infinity Stones, Mjolnir, vibranium, Mother Boxes",
+      "DC fan theories and untold lore",
+      "Trending superhero news: trailers, casting, release dates",
+      "Who would win: hero vs hero or hero vs villain",
+      "Superhero and villain origin stories explained in 45 seconds"
+    ],
+    "tone": "high-energy, curious, cinematic, like a fan who just spotted something wild; clear and fast, no filler",
+    "audience": "superhero movie, comic and TV fans, mostly 16 to 35, who love theories and hidden details",
+    "trend_search": true,
+    "rules": "This is a fan-theory and trivia channel. Label speculation honestly: say 'theory', 'fans think' or 'could', and never present a theory, rumor or leak as confirmed. Facts (release dates, casting, what happens on screen or in a comic issue) must be ones you are sure of; if unsure, leave them out. No invented quotes, no made-up numbers, no dialogue copied from films or comics. Talk ABOUT characters and stories (commentary); do not retell a whole plot scene by scene."
   }
 }

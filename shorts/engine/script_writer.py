@@ -39,7 +39,7 @@ Rules:
 - Write narration as natural spoken sentences, not bullet fragments. Narration is read by a
   text-to-speech voice: write code symbols as words ("dot Result", "async await"), no emojis.
 - Build the middle as a short story/argument, not a list of unrelated facts.
-- Only state things you are sure are correct. No invented statistics, no quotes from real people.
+- {rules}
 - End with one concrete CTA sentence worked into the outro_card naturally.
 - 4 to 7 scenes total. Each scene's narration takes roughly 4-9 seconds to speak (~2.5 words/second).
 - The WHOLE narration must stay under {max_words} words, so the video is under 60 seconds.
@@ -86,7 +86,7 @@ def normalize_script(data: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"script has only {len(scenes)} usable scenes")
     tags = [str(t).strip().lstrip("#")[:30] for t in (data["tags"] if isinstance(data["tags"], list) else []) if str(t).strip()][:8]
     return {
-        "title": " ".join(str(data["title"]).split())[:100] or "Dev tip",
+        "title": " ".join(str(data["title"]).split())[:100] or "HeroVerse Short",
         "description": str(data["description"]).strip()[:4000],
         "tags": tags,
         "scenes": scenes,
@@ -116,7 +116,7 @@ def write_script(*, topic: str, angle: str, niche_config: dict[str, Any], target
     prompt = PROMPT_TEMPLATE.format(
         topic=topic, angle=angle, audience=niche_config["audience"], tone=niche_config["tone"], target_seconds=target_seconds,
         theme=plan_entry.get("theme", "General"), scene_mix=", ".join(plan_entry.get("scene_mix", [])) or "your choice", scene_types=SCENE_TYPES,
-        brief_block=brief_block(brief), max_words=MAX_WORDS,
+        brief_block=brief_block(brief), max_words=MAX_WORDS, rules=niche_config.get("rules", "Only state things you are sure are correct. No invented statistics, no quotes from real people."),
     )
     last: Exception | None = None
     for _ in range(2):  # one fresh try if the first answer is unusable
@@ -136,7 +136,7 @@ Draft (JSON):
 
 Check and fix:
 1. HOOK: the first scene must make a viewer stay in 3 seconds. If it is generic, rewrite it.
-2. ACCURACY: every technical claim and every line of code must be correct. Remove or fix anything you are not sure of.
+2. ACCURACY: {rules} Remove or fix anything you are not sure of.
 3. FLOW: the middle must build one argument; cut filler and repeats.
 4. LENGTH: whole narration under {max_words} words (now {words}). Each scene 10-23 words.
 5. SPEECH: narration is read by a text-to-speech voice: symbols as words, no emojis, no hashtags.
@@ -156,7 +156,7 @@ def review_script(script: dict[str, Any], *, topic: str, niche_config: dict[str,
     words = sum(len(s["narration"].split()) for s in script["scenes"])
     prompt = REVIEW_TEMPLATE.format(
         topic=topic, audience=niche_config["audience"], level=(brief or {}).get("level", "intermediate"),
-        draft=json.dumps({k: script[k] for k in ("title", "description", "tags", "scenes")}, ensure_ascii=False), max_words=MAX_WORDS, words=words,
+        draft=json.dumps({k: script[k] for k in ("title", "description", "tags", "scenes")}, ensure_ascii=False), max_words=MAX_WORDS, words=words, rules=niche_config.get("rules", "Only state things you are sure are correct. No invented statistics, no quotes from real people."),
     )
     try:
         better = normalize_script(llm.generate_json(prompt, api_key, temperature=0.4))

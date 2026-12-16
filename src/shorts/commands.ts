@@ -18,6 +18,8 @@ export const SHORTS_HELP = `Roz ka YouTube Short (GitHub par banta hai, roz shaa
 /short now force <idea> - aaj ka Short ban chuka ho tab bhi doosra banao
 /short make <id> - queue ke idea number par abhi banao
 /short test - dry run: poora banega, YouTube par upload nahi hoga
+/short trend - EXTRA Short abhi, live trending topic par (kabhi bhi, kitne bhi; roz ke Short mein nahi ginta)
+/short trend test - trending dry run (upload nahi)
 /short day thu - aaj Thursday ka theme chalao
 /short watch on|off - raat 11:30 tak Short na bane to batane wala alert`;
 
@@ -69,6 +71,9 @@ export async function shortsCommand(env: Env, raw: string): Promise<string | nul
     const id = Number(args[0]), idea = Number.isInteger(id) ? await getIdea(env, id) : null;
     if (!idea || idea.status !== 'queued') return 'Is number ka idea queue mein nahi. /short ideas se dekho.';
     return guardSecond(env, args.slice(1), async (force) => (await triggerShort(env, { idea: idea.text, idea_id: idea.id, force })).message);
+  }
+  if (word === 'trend' || word === 'trending') {
+    return (await triggerShort(env, { trending: true, dry_run: (args[0] ?? '').toLowerCase() === 'test' })).message;
   }
   if (word === 'now' || word === 'test' || word === 'day') {
     if (word === 'day') {

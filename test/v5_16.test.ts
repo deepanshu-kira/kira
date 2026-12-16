@@ -7,7 +7,7 @@ import { alertMin, applyAll, cleanIncoming, jobKey, listJobs, jobCounts, setStat
 import { followUps, mailReplies, newJobAlert } from '../src/jobs/tick.ts';
 import { jobsCommand } from '../src/jobs/commands.ts';
 import { recordShort, listShorts, streak, todaysShort } from '../src/shorts/store.ts';
-import { dayOf, THEMES, DAYS } from '../src/shorts/plan.ts';
+import { dayOf, THEMES, DAYS, isDay, TRENDING_THEME } from '../src/shorts/plan.ts';
 import { triggerShort } from '../src/shorts/dispatch.ts';
 import { shortsTick } from '../src/shorts/tick.ts';
 import { shortsCommand } from '../src/shorts/commands.ts';
@@ -197,6 +197,28 @@ test('plan: Kira\'s theme table matches shorts/config/weekly_plan.json, and dayO
   assert.equal(dayOf('2026-12-16'), 'wed'); assert.equal(dayOf('2026-12-14'), 'mon'); assert.equal(dayOf('2026-12-20'), 'sun');
 });
 
+test('plan: the trending entry matches TRENDING_THEME and is not a weekday', () => {
+  const plan = JSON.parse(readFileSync(new URL('../shorts/config/weekly_plan.json', import.meta.url), 'utf8'));
+  assert.equal(plan.trending.theme, TRENDING_THEME); assert.equal(isDay('trending'), false);
+});
+
+test('extra trending Shorts never count as today\'s Short, and /short trend dispatches trending', async () => {
+  const { env } = setup();
+  const t = Date.parse('2026-12-16T14:00:00+05:30');
+  await recordShort(env, { ist_day: '2026-12-16', theme: TRENDING_THEME, topic: 't', title: 'Extra trailer buzz', video_id: 'trend12345X', privacy: 'public' }, t);
+  assert.equal(await todaysShort(env, t), null);
+  await recordShort(env, { ist_day: '2026-12-16', theme: 'DC Lore Wednesday', topic: 't', title: 'Daily', video_id: 'daily12345X', privacy: 'public' }, t);
+  assert.equal((await todaysShort(env, t))?.title, 'Daily');
+  const calls: any[] = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (_u: any, init: any) => { calls.push(JSON.parse(init.body)); return new Response(null, { status: 204 }); }) as any;
+  try {
+    const e = { ...env, GITHUB_TOKEN: 't', GITHUB_REPO: 'a/b' } as any;
+    assert.match((await shortsCommand(e, '/short trend'))!, /shuru ho gaya/);
+    assert.equal(calls[0].inputs.trending, 'true'); assert.equal(calls[0].inputs.force, 'false');
+  } finally { globalThis.fetch = orig; }
+});
+
 test('recordShort: validates, ignores the same video twice, keeps dry runs out of "today"', async () => {
   const { env } = setup();
   assert.equal(await recordShort(env, { title: '' }), null);
@@ -230,7 +252,7 @@ test('triggerShort: explains missing setup, sends the right GitHub call, explain
     const r = await triggerShort(e, { topic: 'Redis TTL', day: 'thu', dry_run: true });
     assert.equal(r.ok, true); assert.match(r.message, /dry run/);
     assert.equal(seen.url, 'https://api.github.com/repos/me/kira/actions/workflows/shorts.yml/dispatches');
-    assert.deepEqual(JSON.parse(seen.init.body), { ref: 'main', inputs: { topic: '', idea: 'Redis TTL', idea_id: '', day: 'thu', dry_run: 'true', force: 'false' } });
+    assert.deepEqual(JSON.parse(seen.init.body), { ref: 'main', inputs: { topic: '', idea: 'Redis TTL', idea_id: '', day: 'thu', dry_run: 'true', force: 'false', trending: 'false' } });
     assert.equal(seen.init.headers.authorization, 'Bearer ghp_x');
     globalThis.fetch = (async () => new Response('no', { status: 404 })) as typeof fetch;
     assert.match((await triggerShort(e)).message, /nahi mila/);
@@ -251,7 +273,7 @@ test('shortsTick: silent before 23:30 IST, silent until a first real Short exist
     await recordShort(env, { ist_day: '2026-12-15', title: 'Yesterday', video_id: 'vid11111111' }, at('10:00') - 86_400_000);
     await setSetting(env, 'shorts_miss_day', '');
     assert.equal(await shortsTick(env, at('23:40')), true);
-    assert.match(net.sent.at(-1)!.text, /System Design Wednesday/);
+    assert.match(net.sent.at(-1)!.text, /DC Lore Wednesday/);
     assert.equal(await shortsTick(env, at('23:45')), false, 'once a day');
     await setSetting(env, 'shorts_miss_day', ''); await setSetting(env, 'shorts_watch', 'off');
     assert.equal(await shortsTick(env, at('23:50')), false);
@@ -262,7 +284,7 @@ test('shortsCommand: status, plan, now (needs GitHub), watch, and ignores other 
   const { env } = setup();
   assert.equal(await shortsCommand(env, '/shopping'), null);
   assert.match((await shortsCommand(env, '/short'))!, /abhi nahi bana/);
-  assert.match((await shortsCommand(env, '/short plan'))!, /MON: Monday \.NET Gotcha/);
+  assert.match((await shortsCommand(env, '/short plan'))!, /MON: Marvel Theory Monday/);
   assert.match((await shortsCommand(env, '/short now'))!, /GITHUB_TOKEN/);
   assert.match((await shortsCommand(env, '/short day zzz'))!, /Aise likho/);
   assert.match((await shortsCommand(env, '/short watch off'))!, /band/);

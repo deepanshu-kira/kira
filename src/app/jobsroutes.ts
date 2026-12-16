@@ -86,7 +86,7 @@ export function mountShorts(app: App): void {
     const b = await json(c);
     let idea = typeof b.idea === 'string' ? b.idea : '', ideaId = Number(b.idea_id) || undefined;
     if (ideaId) { const q = await getIdea(c.env, ideaId); if (!q || q.status !== 'queued') return c.json({ ok: false, message: 'Yeh idea ab queue mein nahi hai.' }, 404); idea = q.text; }
-    const r = await triggerShort(c.env, { idea, idea_id: ideaId, day: typeof b.day === 'string' ? b.day : '', dry_run: !!b.dry_run, force: !!b.force });
+    const r = await triggerShort(c.env, { idea, idea_id: ideaId, day: typeof b.day === 'string' ? b.day : '', dry_run: !!b.dry_run, force: !!b.force, trending: !!b.trending });
     return c.json(r, r.ok ? 200 : 422);
   });
 

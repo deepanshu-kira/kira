@@ -127,7 +127,13 @@ async function shortsTab(v) {
       done.privacy && done.privacy !== 'public' ? el('p', { class: 'dim' }, `Privacy: ${done.privacy}`) : null,
       url ? el('a', { class: 'btn sm', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'YouTube par dekho') : null)
       : el('p', { class: 'dim' }, 'Roz shaam 7 baje (IST) apne-aap banta hai. 9 aur 11 baje do retry bhi hain, aur raat 11:30 tak na bane to KIRA Telegram par bata degi.'),
-  ], null, 'hl'));
+    el('div', { class: 'row' }, plButton('YouTube Short abhi banao', async () => {
+    if (done && !(await confirmDialog('Doosra Short?', 'Aaj ka Short ban chuka hai. Ek aur banayein?', 'Haan, banao', false))) return;
+    const r = await plPost('/shorts/run', { force: true });
+    toast(r.message, r.ok ? '' : 'bad');
+  }, 'pri', 'zap')),
+  el('p', { class: 'dim' }, 'Kabhi bhi dabao: queue ka agla idea, nahi to aaj ka theme. Banne ke baad pehle review ke liye aayegi.'),
+], null, 'hl'));
 
   for (const r of (d.list || []).filter((x) => x.privacy === 'private' && !x.dry_run && x.video_id)) {
     const act = (a) => async () => {

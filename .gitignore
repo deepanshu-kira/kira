@@ -24,3 +24,5 @@ jobs/input/search_profile.txt
 jobs/input/*.pdf
 jobs/input/*.docx
 .venv/
+
+client_secret*.json

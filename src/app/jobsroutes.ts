@@ -3,6 +3,7 @@ import type { Env } from '../types.ts';
 import { alertMin, applyAll, isStatus, jobCounts, listJobs, setStatus, setStatusMany } from '../jobs/store.ts';
 import { listShorts, streak, todaysShort } from '../shorts/store.ts';
 import { dispatchConfigured, triggerShort } from '../shorts/dispatch.ts';
+import { triggerJobFinder } from '../jobs/dispatch.ts';
 import { dayOf, THEMES } from '../shorts/plan.ts';
 import { istDateKey } from '../lib/time.ts';
 import { ToolRefusal } from '../tools/errors.ts';
@@ -49,6 +50,8 @@ export function mountJobs(app: App): void {
   app.post('/jobs/profile/reset', async (c) => { await clearProfile(c.env); return c.json({ ok: true, ...(await profileView(c.env)) }); });
 
   // One click: queue the best new jobs. The page then opens their links and offers "Sab applied".
+  app.post('/jobs/find', async (c) => c.json(await triggerJobFinder(c.env)));
+
   app.post('/jobs/apply-all', async (c) => {
     const b = await json(c);
     const queue = await applyAll(c.env, { minMatch: Number(b.min_match) || 60, limit: Number(b.limit) || 25 });

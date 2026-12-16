@@ -17,6 +17,8 @@ TARGET = Path(__file__).resolve().parent / "input" / "search_profile.txt"
 
 def from_kira() -> str | None:
     base, key = os.environ.get("KIRA_URL", "").rstrip("/"), os.environ.get("INGEST_KEY", "")
+    if base and "://" not in base:
+        base = "https://" + base  # secret saved without https://
     if not base or not key:
         return None
     try:

@@ -28,6 +28,8 @@ def to_payload(job: JobRecord) -> dict:
 def push(results_by_source: dict[str, list[JobRecord]]) -> tuple[int, str]:
     """Returns (jobs sent, short status text)."""
     base, key = os.environ.get("KIRA_URL", "").rstrip("/"), os.environ.get("INGEST_KEY", "")
+    if base and "://" not in base:
+        base = "https://" + base  # secret saved without https://
     if not base or not key:
         return 0, "KIRA sync skipped (KIRA_URL / INGEST_KEY not set)"
     jobs = [to_payload(j) for js in results_by_source.values() for j in js if j.title and j.company]

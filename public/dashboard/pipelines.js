@@ -38,6 +38,10 @@ async function jobsTab(v) {
   v.append(card('briefcase', 'Job tracker', [
     el('div', { class: 'row' }, JOB_STATUS.map(([k, label]) => el('button', { type: 'button', class: 'pill' + (jobsState.status === k ? ' ok' : ''), onclick: () => { jobsState.status = k; refresh(); } }, `${label}: ${c[k] || 0}`))),
     el('p', { class: 'dim' }, 'Job finder roz 2 baar chalta hai (7:30 subah, 7 shaam). Naye acche jobs Telegram par aate hain, aur applied jobs par company ka mail aaye to KIRA status khud badal ke bata deti hai.'),
+    el('div', { class: 'row' }, plButton('Abhi dhoondo', async () => {
+      const r = await plPost('/jobs/find', {});
+      toast(r.message, r.ok ? undefined : 'bad');
+    }, 'pri', 'zap')),
   ], null, 'hl'));
 
   // ---- one-click apply

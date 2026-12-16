@@ -6,7 +6,7 @@ import { istDateKey } from '../lib/time.ts';
 import { isConnected } from '../google/client.ts';
 import { newMails, senderName } from '../google/gmail.ts';
 import { classifyMail, companyMatches, nextStatus, type MailKind } from './classify.ts';
-import { alertMin, jobLine, FOLLOWUP_DAYS } from './store.ts';
+import { setStatus, alertMin, jobLine, FOLLOWUP_DAYS } from './store.ts';
 
 // v5.16 Jobs: the three things KIRA does about jobs on its own, from the existing 5-minute cron (plain code, no AI call):
 //  1. tell Boss about NEW good matches, 2. remind about applications nobody answered, 3. notice a company's reply in Gmail.
@@ -64,7 +64,7 @@ const MSG: Record<MailKind, (company: string, title: string, subject: string) =>
 export async function mailReplies(env: Env, now = Date.now(), deps: { newMails: typeof newMails; isConnected: typeof isConnected } = { newMails, isConnected }): Promise<number> {
   if (now - Number((await getSetting(env, 'jobs_mail_at')) ?? 0) < MAIL_EVERY_MS) return 0;
   await setSetting(env, 'jobs_mail_at', String(now));
-  const { results: open } = await env.DB.prepare("SELECT id,title,company,status FROM jobs WHERE status IN ('applied','replied','interview') LIMIT 200").all<{ id: number; title: string; company: string; status: string }>();
+  const { results: open } = await env.DB.prepare("SELECT id,title,company,status FROM jobs WHERE status IN ('new','queued','applied','replied','interview') ORDER BY (status IN ('new','queued')), first_seen DESC LIMIT 500").all<{ id: number; title: string; company: string; status: string }>();
   if (!open.length || !(await deps.isConnected(env))) return 0;
 
   let seenList: string[] = [];
@@ -76,6 +76,14 @@ export async function mailReplies(env: Env, now = Date.now(), deps: { newMails: 
     const hay = `${mail.from} ${mail.subject} ${mail.snippet}`;
     const hit = open.find((j) => companyMatches(j.company, hay, mail.from));
     if (!hit) continue;
+    if (hit.status === 'new' || hit.status === 'queued') { // only a clear confirmation mail marks it applied
+      if (!/thank you for applying|application (was |has been )?(sent|received|submitted)|you(r)? applied/i.test(hay)) continue;
+      await setStatus(env, hit.id, 'applied', 'mail se pata chala', now);
+      hit.status = 'applied';
+      await proactive(env, 'jobs', `${hit.company} (${hit.title}) ko "applied" mark kar diya, confirmation mail aaya.`, 'normal');
+      changed++;
+      continue;
+    }
     const kind = classifyMail(mail.subject, mail.snippet);
     if (!kind) continue;
     const next = nextStatus(hit.status, kind);

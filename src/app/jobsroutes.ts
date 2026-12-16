@@ -8,6 +8,7 @@ import { dayOf, THEMES } from '../shorts/plan.ts';
 import { istDateKey } from '../lib/time.ts';
 import { ToolRefusal } from '../tools/errors.ts';
 import { clearProfile, clearResumeText, profileView, saveEdits } from '../jobs/profile.ts';
+import { saveResumeFile } from '../jobs/resumefile.ts';
 import { processResume } from '../jobs/resume.ts';
 import { reviewShort } from '../shorts/review.ts';
 import { addIdea, dropIdea, getIdea, listIdeas } from '../shorts/ideas.ts';
@@ -36,6 +37,7 @@ export function mountJobs(app: App): void {
     const b = await json(c);
     try {
       const r = await processResume(c.env, { name: String(b.name ?? 'resume').slice(0, 120), mime: typeof b.mime === 'string' ? b.mime : '', text: typeof b.text === 'string' ? b.text : undefined, b64: typeof b.b64 === 'string' ? b.b64 : undefined });
+      if (typeof b.b64 === 'string' && /\.pdf$/i.test(String(b.name))) await saveResumeFile(c.env, b.b64);
       return c.json({ ok: true, method: r.method, ...(await profileView(c.env)) });
     } catch (e) {
       if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400);
@@ -46,8 +48,8 @@ export function mountJobs(app: App): void {
 
   // Boss's own answers/corrections. Fields sent here are remembered as "his": a later resume never overwrites them.
   app.post('/jobs/profile', async (c) => { await saveEdits(c.env, await json(c)); return c.json({ ok: true, ...(await profileView(c.env)) }); });
-  app.post('/jobs/resume/delete', async (c) => { await clearResumeText(c.env); return c.json({ ok: true, ...(await profileView(c.env)) }); });
-  app.post('/jobs/profile/reset', async (c) => { await clearProfile(c.env); return c.json({ ok: true, ...(await profileView(c.env)) }); });
+  app.post('/jobs/resume/delete', async (c) => { await clearResumeText(c.env); await saveResumeFile(c.env, ''); return c.json({ ok: true, ...(await profileView(c.env)) }); });
+  app.post('/jobs/profile/reset', async (c) => { await clearProfile(c.env); await saveResumeFile(c.env, ''); return c.json({ ok: true, ...(await profileView(c.env)) }); });
 
   // One click: queue the best new jobs. The page then opens their links and offers "Sab applied".
   app.post('/jobs/find', async (c) => c.json(await triggerJobFinder(c.env)));

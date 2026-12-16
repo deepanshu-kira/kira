@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import content_safety_check, notify, planner, script_writer, thumbnail_generator  # noqa: E402
 from engine import idea_brief, kira_sync, pacing, topic_generator, voice_generator  # noqa: E402
-from engine import music, quality  # noqa: E402
+from engine import images, music, quality, tts  # noqa: E402
 from engine.scene_renderer import render_video  # noqa: E402
 from engine.youtube_uploader import publish_video, upload_video  # noqa: E402
 
@@ -61,7 +62,7 @@ def already_posted(state: dict, day_key: str) -> bool:
     return any(v.get("ist_day") == day_key and not v.get("dry_run") and not v.get("extra") for v in state.get("videos", []))
 
 
-def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = None, force: bool = False, idea_id: int | None = None, trending: bool = False) -> dict | None:
+def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = None, force: bool = False, idea_id: int | None = None, trending: bool = False, prepare: bool = False) -> dict | None:
     settings = load_settings()
     niche_config = topic_generator.load_niche_config(settings["niche"], CONFIG_DIR / "niches.json")
     state = load_json(STATE_PATH, {"videos": []})
@@ -70,6 +71,17 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     if not dry_run and not force and not trending and already_posted(state, day_key):
         print(f"Today's Short ({day_key}) already exists. Nothing to do (use --force to post another).")
         return None
+
+    ready = OUTPUT_DIR / "ready" / "meta.json"
+    pkg = load_json(ready, {})
+    fresh = pkg.get("day_key") == day_key and Path(pkg.get("final_mp4", "")).is_file()
+    if prepare and (fresh or already_posted(state, day_key)):
+        return None
+    if fresh and not (dry_run or manual_topic or trending or override_day):
+        print("Using the Short prepared earlier today.")
+        record = _finish(pkg, settings, state, dry_run)
+        ready.unlink()
+        return record
 
     if trending:  # on-demand extra: a live trending topic, any time, as many as you like
         plan_entry = planner.trending_plan(CONFIG_DIR / "weekly_plan.json")
@@ -110,12 +122,16 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     work_dir = OUTPUT_DIR / run_id
-    voice_generator.generate_all_scene_audio(
-        scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=work_dir / "audio", rate=settings.get("voice_rate", "+0%"),
+    tts.narrate(
+        api_key=gemini_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=work_dir / "audio", rate=settings.get("voice_rate", "+0%"),
     )
     script["scenes"], dropped, total = pacing.trim_to_fit(script["scenes"])
     print(f"[3/7] Voice generated: {total:.1f}s" + (f" (dropped {dropped} filler scene(s) to stay under 60s)" if dropped else ""))
     too_long = total > 60
+
+    credits = images.add_images(script["scenes"], work_dir / "images", gemini_key)
+    if credits:
+        script["description"] = (script["description"] + "\n\nImages:\n" + "\n".join(credits))[:4900]
 
     final_mp4 = render_video(
         scenes=script["scenes"], work_dir=work_dir / "render", out_mp4=work_dir / "final.mp4",
@@ -136,6 +152,20 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     )
     print(f"[6/7] Safety: safe={safety['safe']} concerns={safety['concerns']}")
 
+    pkg = {"day_key": day_key, "theme": theme, "topic_data": topic_data, "script": script, "run_id": run_id, "final_mp4": final_mp4, "thumbnail_path": thumbnail_path, "safety": safety, "source": source, "idea_id": idea_id, "total": total, "score": score, "notes": notes, "trending": trending}
+    if prepare:
+        ready.parent.mkdir(parents=True, exist_ok=True)
+        pkg["final_mp4"] = shutil.copy(final_mp4, ready.parent / "final.mp4")
+        pkg["thumbnail_path"] = shutil.copy(thumbnail_path, ready.parent / "thumb.png") if thumbnail_path else None
+        ready.write_text(json.dumps(pkg, default=str), encoding="utf-8")
+        print("Prepared. It will be uploaded at the usual time.")
+        return None
+    return _finish(pkg, settings, state, dry_run)
+
+
+def _finish(pkg: dict, settings: dict, state: dict, dry_run: bool) -> dict:
+    day_key, theme, topic_data, script, run_id, final_mp4, thumbnail_path, safety, source, idea_id, total, score, notes, trending = (pkg[k] for k in ['day_key', 'theme', 'topic_data', 'script', 'run_id', 'final_mp4', 'thumbnail_path', 'safety', 'source', 'idea_id', 'total', 'score', 'notes', 'trending'])
+    too_long = total > 60
     privacy_status = settings.get("privacy_status_on_upload", "public")
     review = settings.get("review_before_publish", True)
     if review:
@@ -144,6 +174,7 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
         privacy_status = "private"
         print(f"    -> not public (uploading private): {safety['reasoning']}")
 
+    final_mp4, thumbnail_path = Path(final_mp4), Path(thumbnail_path) if thumbnail_path else None
     result = upload_video(
         client_id=os.environ["YOUTUBE_CLIENT_ID"], client_secret=os.environ["YOUTUBE_CLIENT_SECRET"],
         refresh_token=os.environ["YOUTUBE_REFRESH_TOKEN"], video_path=final_mp4, thumbnail_path=thumbnail_path,
@@ -187,6 +218,7 @@ def main() -> None:
     parser.add_argument("--topic", default=None, help="same as --idea (older flag)")
     parser.add_argument("--day", default=None, help="mon..sun: use that day's theme")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--prepare", action="store_true", help="make today's Short now, upload later")
     parser.add_argument("--trending", action="store_true", help="extra Short on a live trending topic (any time; does not count as the daily Short)")
     parser.add_argument("--publish", default=None, help="video id of a reviewed private Short to make public")
     args = parser.parse_args()
@@ -197,7 +229,7 @@ def main() -> None:
         notify.telegram(f"Short ab {actual} hai: https://youtu.be/{args.publish}" + ("" if actual == "public" else "\nYouTube ne public nahi hone diya (API project audit)."))
         return
     try:
-        record = run(dry_run=args.dry_run, manual_topic=(args.idea or args.topic or "").strip()[:1500] or None, override_day=args.day or None, force=args.force, idea_id=args.idea_id, trending=args.trending)
+        record = run(dry_run=args.dry_run, manual_topic=(args.idea or args.topic or "").strip()[:1500] or None, override_day=args.day or None, force=args.force, idea_id=args.idea_id, trending=args.trending, prepare=args.prepare)
     except Exception as e:
         notify.telegram(f"Aaj ka Short nahi ban paya, Boss: {type(e).__name__}: {str(e)[:300]}\nGitHub > Actions mein log dekho.")
         raise

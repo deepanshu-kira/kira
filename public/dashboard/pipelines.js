@@ -114,6 +114,7 @@ function jobRow(j, refresh, compact) {
       el('div', { class: 'faint' }, `${j.match_pct}% match · ${j.source || 'job site'}${j.skills ? ' · ' + j.skills : ''}${j.note ? ' · ' + j.note : ''}`)),
     jobPill(j.status),
     url ? el('a', { class: 'btn sm', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Apply') : el('span', { class: 'faint' }, 'link nahi'),
+    j.status === 'new' || j.status === 'queued' ? plButton('Mark as applied', async () => { await plPost(`/jobs/${j.id}/status`, { status: 'applied' }); toast(`${j.company}: Applied`); refresh(); }, 'sm') : null,
     compact ? null : sel);
 }
 

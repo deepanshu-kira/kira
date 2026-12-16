@@ -9,7 +9,7 @@ KEYS = ("hook", "clarity", "accuracy", "value")
 def critique(script, api_key=None):
     d = llm.generate_json("You are a strict YouTube Shorts editor. Score this script 0-10 for hook, clarity, accuracy, value "
         "(7 good, 9 excellent). Reply ONLY JSON {\"hook\":0,\"clarity\":0,\"accuracy\":0,\"value\":0,\"fixes\":[\"...\"]}\n"
-        + json.dumps(script, ensure_ascii=False), api_key, temperature=0.2)
+        + json.dumps(script, ensure_ascii=False), api_key, temperature=0.2, prefer_other=True)
     scores = [min(10.0, max(0.0, float(d[k]))) for k in KEYS]
     return round(sum(scores) / len(scores), 1), [str(f)[:150] for f in d.get("fixes", [])][:4]
 

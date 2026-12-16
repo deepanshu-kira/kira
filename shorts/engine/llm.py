@@ -53,12 +53,38 @@ def _text_of(data: dict[str, Any]) -> str:
     return text
 
 
+PROVIDERS = (  # OpenAI-style APIs; each is used only when its key is set
+    ("GROQ", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+    ("CEREBRAS", "https://api.cerebras.ai/v1", "llama-3.3-70b"),
+    ("MISTRAL", "https://api.mistral.ai/v1", "mistral-small-latest"),
+    ("OPENROUTER", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free"),
+)
+
+
+def _others(prompt, json_mode, temperature, errors):
+    for name, base, model in PROVIDERS:
+        key = os.environ.get(f"{name}_API_KEY")
+        if not key:
+            continue
+        body = {"model": os.environ.get(f"{name}_MODEL", model), "temperature": temperature, "messages": [{"role": "user", "content": prompt}]}
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        try:
+            req = urllib.request.Request(f"{base}/chat/completions", json.dumps(body).encode(), {"content-type": "application/json", "authorization": f"Bearer {key}", "user-agent": "KIRA-pipeline/1.0"})
+            with urllib.request.urlopen(req, timeout=90) as r:
+                return json.loads(r.read())["choices"][0]["message"]["content"]
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{name}: {type(e).__name__}")
+    return None
+
+
 def generate_text(
     prompt: str,
     api_key: str | None = None,
     *,
     json_mode: bool = False,
     search: bool = False,
+    prefer_other: bool = False,  # reviewer jobs go to a second provider first
     temperature: float = 0.8,
     retries: int = 2,
     timeout: int = 90,
@@ -77,27 +103,36 @@ def generate_text(
     if search:  # live Google Search grounding (not allowed together with JSON mode)
         body["tools"] = [{"google_search": {}}]
     errors: list[str] = []
-    for model in model_chain():
-        for attempt in range(retries + 1):
-            try:
-                return _text_of(post(f"{API_ROOT}/{model}:generateContent", body, api_key, timeout))
-            except urllib.error.HTTPError as e:
-                if e.code in (401, 403):
-                    raise LLMError(f"Gemini key refused (HTTP {e.code}). Check GEMINI_API_KEY.") from None
-                errors.append(f"{model}: HTTP {e.code}")
-                if e.code in RETRYABLE and attempt < retries:
-                    sleep(min(2 ** attempt * 3, 20))
-                    continue
-                break  # 404 (retired model), 400, or retries used up: next model
-            except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as e:
-                errors.append(f"{model}: {type(e).__name__}")
-                if attempt < retries:
-                    sleep(min(2 ** attempt * 3, 20))
-                    continue
+    if prefer_other and not search and (text := _others(prompt, json_mode, temperature, errors)):
+        return text
+    for round_no in range(3):  # cooldown rounds: quotas and overloads usually clear
+        if round_no:
+            if not any(c in e for e in errors[-8:] for c in ("429", "500", "502", "503", "504", "Error")):
                 break
-            except LLMError as e:  # empty/blocked answer: another model may answer
-                errors.append(f"{model}: {e}")
-                break
+            sleep(25 * round_no)
+        for model in model_chain():
+            for attempt in range(retries + 1):
+                try:
+                    return _text_of(post(f"{API_ROOT}/{model}:generateContent", body, api_key, timeout))
+                except urllib.error.HTTPError as e:
+                    if e.code in (401, 403):
+                        raise LLMError(f"Gemini key refused (HTTP {e.code}). Check GEMINI_API_KEY.") from None
+                    errors.append(f"{model}: HTTP {e.code}")
+                    if e.code in RETRYABLE and attempt < retries:
+                        sleep(min(2 ** attempt * 3, 20))
+                        continue
+                    break  # 404 (retired model), 400, or retries used up: next model
+                except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as e:
+                    errors.append(f"{model}: {type(e).__name__}")
+                    if attempt < retries:
+                        sleep(min(2 ** attempt * 3, 20))
+                        continue
+                    break
+                except LLMError as e:  # empty/blocked answer: another model may answer
+                    errors.append(f"{model}: {e}")
+                    break
+        if not search and (text := _others(prompt, json_mode, temperature, errors)):
+            return text
     raise LLMError("All Gemini models failed: " + "; ".join(errors)[-400:])
 
 

@@ -61,10 +61,26 @@ def scout_trends(*, niche_config: dict[str, Any], plan_entry: dict[str, Any], ap
     return " ".join(text.split())[:1500] if len(text.strip()) > 20 else ""
 
 
+def news_trends() -> str:
+    """Backup live source when Google Search grounding fails: Google News RSS, last 7 days."""
+    import urllib.request
+    import xml.etree.ElementTree as ET
+    try:
+        url = "https://news.google.com/rss/search?q=(Marvel+OR+DC)+superhero+when:7d&hl=en-US&gl=US&ceid=US:en"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0"}), timeout=30) as r:
+            titles = [i.findtext("title", "") for i in ET.fromstring(r.read()).iter("item")]
+        return " | ".join(titles[:15])[:1500]
+    except Exception as e:  # noqa: BLE001
+        print(f"    news feed skipped ({type(e).__name__})")
+        return ""
+
+
 def pick_topic(*, niche_config: dict[str, Any], recent_topics: list[str], api_key: str | None = None, plan_entry: dict[str, Any] | None = None) -> dict[str, str]:
     plan_entry = plan_entry or {}
     pools = plan_entry.get("pools") or niche_config["topic_pools"]
     trends = scout_trends(niche_config=niche_config, plan_entry=plan_entry, api_key=api_key)
+    if not trends and plan_entry.get("trend_focus"):
+        trends = news_trends()
     if plan_entry.get("trend_focus"):
         if not trends:  # an on-demand trending Short must never silently fall back to an evergreen topic
             raise RuntimeError("Trending topics nahi mil paye (Gemini Google Search ne jawab nahi diya). Thodi der baad dobara try karo.")

@@ -45,4 +45,6 @@ jobs:
           KIRA_URL: ${{ secrets.KIRA_URL }}
           INGEST_KEY: ${{ secrets.INGEST_KEY }}
           JOBS_LOOKBACK_DAYS: '3'
+          AUTO_APPLY: ${{ vars.AUTO_APPLY }}
+          AUTO_APPLY_MIN: ${{ vars.AUTO_APPLY_MIN }}
         run: python run.py

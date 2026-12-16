@@ -5,6 +5,7 @@ name: Daily YouTube Short
 # shorts/main.py exits quietly when today's Short already exists, so the extra tries cost nothing.
 on:
   schedule:
+    - cron: '30 20 * * *'   # 02:00 IST: prepare today's Short while idle
     - cron: '30 13 * * *'   # 19:00 IST
     - cron: '30 15 * * *'   # 21:00 IST (retry)
     - cron: '30 17 * * *'   # 23:00 IST (retry)
@@ -73,6 +74,12 @@ jobs:
           pip install -r requirements.txt
           playwright install --with-deps chromium
 
+      - uses: actions/cache/restore@v4
+        with:
+          path: shorts/output/ready
+          key: ready-${{ github.run_id }}
+          restore-keys: ready-
+
       - name: Run pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -81,12 +88,17 @@ jobs:
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           KIRA_URL: ${{ secrets.KIRA_URL }}
           INGEST_KEY: ${{ secrets.INGEST_KEY }}
           IN_IDEA: ${{ github.event.inputs.idea }}
           IN_IDEA_ID: ${{ github.event.inputs.idea_id }}
           IN_PUBLISH: ${{ github.event.inputs.publish_id }}
           IN_TOPIC: ${{ github.event.inputs.topic }}
+          IN_PREPARE: ${{ github.event.schedule == '30 20 * * *' }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           IN_DAY: ${{ github.event.inputs.day }}
           IN_DRY: ${{ github.event.inputs.dry_run }}
           IN_FORCE: ${{ github.event.inputs.force }}
@@ -101,7 +113,14 @@ jobs:
           [ "$IN_DRY" = "true" ] && args+=(--dry-run)
           [ "$IN_FORCE" = "true" ] && args+=(--force)
           [ "$IN_TRENDING" = "true" ] && args+=(--trending)
+          [ "$IN_PREPARE" = "true" ] && args+=(--prepare)
           python main.py "${args[@]}"
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: shorts/output/ready
+          key: ready-${{ github.run_id }}
 
       - name: Save state (keeps the one-Short-per-day guard across runs)
         if: always()

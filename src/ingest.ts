@@ -1,9 +1,10 @@
 import type { Hono } from 'hono';
 import type { Env } from './types.ts';
 import { safeEqual } from './security/auth.ts';
-import { upsertJobs, MAX_INGEST } from './jobs/store.ts';
+import { upsertJobs, MAX_INGEST, jobKey, setStatus } from './jobs/store.ts';
 import { sendReview } from './shorts/review.ts';
 import { recordShort } from './shorts/store.ts';
+import { loadResumeFile } from './jobs/resumefile.ts';
 import { nextIdea } from './shorts/ideas.ts';
 import { isReady, loadProfile, toSearchProfile } from './jobs/profile.ts';
 
@@ -27,6 +28,26 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     let data: any; try { data = JSON.parse(body); } catch { return c.json({ ok: false, error: 'bad json' }, 400); }
     if (!Array.isArray(data?.jobs) || data.jobs.length > MAX_INGEST) return c.json({ ok: false, error: `jobs must be a list of at most ${MAX_INGEST}` }, 400);
     return c.json({ ok: true, ...(await upsertJobs(c.env, data.jobs)) });
+  });
+
+  // Auto apply: 'claim' takes a NEW job once; it waits in the manual queue unless the pipeline confirms 'applied'.
+  app.post('/ingest/jobs/apply', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    const b: any = (await c.req.json().catch(() => null)) ?? {};
+    const row = await c.env.DB.prepare('SELECT id,status FROM jobs WHERE key=?').bind(jobKey(String(b.company ?? ''), String(b.title ?? ''))).first<{ id: number; status: string }>();
+    if (!row || row.status !== (b.state === 'claim' ? 'new' : 'queued')) return c.json({ ok: false });
+    await setStatus(c.env, row.id, b.state === 'applied' ? 'applied' : 'queued', b.state === 'applied' ? 'auto applied' : 'manual apply karo (auto check)');
+    return c.json({ ok: true });
+  });
+
+  app.get('/ingest/job-resume', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    const { profile } = await loadProfile(c.env);
+    return c.json({ b64: await loadResumeFile(c.env), name: profile.name, email: profile.email, phone: profile.phone });
   });
 
   // The daily pipeline asks: "has Boss queued an idea for me?" It is NOT marked used here; it is marked when that Short is recorded,

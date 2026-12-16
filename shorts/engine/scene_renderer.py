@@ -32,6 +32,7 @@ def _render_scene_frames(
 ) -> int:
     frames_dir.mkdir(parents=True, exist_ok=True)
     page.evaluate("setScene", scene)
+    page.evaluate("document.getElementById('photo').decode().catch(() => {})")
     duration = float(scene["duration_seconds"]) + TAIL_PAD_SECONDS
     num_frames = max(1, math.ceil(duration * fps))
     for i in range(num_frames):

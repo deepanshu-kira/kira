@@ -32,6 +32,7 @@
 <body>
 <div id="stage">
   <svg id="bg" viewBox="0 0 1080 1920"></svg>
+  <img id="photo" alt="" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover;display:none">
   <div id="progress"><div></div></div>
   <div class="center" id="content"></div>
   <div id="beat"></div>
@@ -124,7 +125,11 @@ function renderArt(t) {
   const m = document.getElementById("mascot");
   m.innerHTML = mascotSVG(t, speaking ? 0.25 + 0.75 * Math.abs(Math.sin(t * 17)) : 0, mood);
   const enter = easeOut(Math.min(1, t / 0.45));
-  m.style.transform = `translate(${(1 - enter) * (i % 2 ? 500 : -500)}px, ${Math.sin(t * 3) * 12}px)`;
+  const beat = (SCENE.beats || []).filter(x => x.at <= t).pop();
+  const h = beat ? Math.min(1, (t - beat.at) / 0.45) : 1;  // hop with squash on each beat
+  const hop = Math.sin(h * Math.PI);
+  m.style.transformOrigin = "50% 100%";
+  m.style.transform = `translate(${(1 - enter) * (i % 2 ? 500 : -500) + Math.sin(t * 0.9) * 60}px, ${Math.sin(t * 3) * 10 - hop * 70}px) rotate(${Math.sin(t * 1.8) * 3}deg) scale(${1 - hop * 0.05}, ${1 + hop * 0.08})`;
 }
 
 // Tiny syntax colouring (no libraries, works for C#, Python, JS, SQL, JSON). Input is escaped FIRST; only our own <span>s are added.
@@ -154,8 +159,19 @@ function escapeHtml(s) {
     .replaceAll(">", "&gt;");
 }
 
+function renderPhoto(t) {
+  const p = document.getElementById("photo");
+  p.style.display = SCENE.image ? "block" : "none";
+  if (!SCENE.image) return;
+  if (p.getAttribute("src") !== SCENE.image) p.src = SCENE.image;
+  p.style.opacity = String(0.55 * Math.min(1, t / 0.3));
+  const k = t / (SCENE.duration_seconds || 1);
+  p.style.transform = `scale(${1.06 + 0.12 * k}) translateX(${(SCENE.index % 2 ? 1 : -1) * 25 * k}px)`;
+}
+
 function renderFrame(t) {
   if (!SCENE) return;
+  renderPhoto(t);
   renderContentForType(document.getElementById("content"), SCENE, t);
   renderBeat(t);
   renderArt(t);

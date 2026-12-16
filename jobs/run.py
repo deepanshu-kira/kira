@@ -20,6 +20,7 @@ import os
 import sys
 from datetime import datetime
 
+import auto_apply
 import config
 import excel_writer
 import kira_sync
@@ -199,6 +200,7 @@ def main() -> int:
     logger.log(f"Excel updated: {config.OUTPUT_FILE}")
     _sent, sync_note = kira_sync.push(results_by_source)
     logger.log(sync_note)
+    auto_apply.run([j for js in results_by_source.values() for j in js], logger.log)
     logger.save()
     _record_run_time()
 

@@ -179,6 +179,16 @@ def _role_core_words(role: str) -> set[str]:
     return core or words  # an all-generic role (rare) falls back to requiring every word
 
 
+_TECH_TITLE_WORDS = {"developer", "engineer", "programmer", "analyst", "consultant", "specialist", "administrator", "architect", "lead"}
+
+
+def skill_in_title(title_words: set[str], profile: Profile) -> bool:
+    """"Mainframe Developer" or "COBOL Programmer" fits someone with those skills, whatever the role phrase says."""
+    if not title_words & _TECH_TITLE_WORDS:
+        return False
+    return any(w and w <= title_words for w in (_words(s) for s in profile.skills))
+
+
 def role_matches(text: str, profile: Profile, title: str = "") -> bool:
     """
     True if the job's core domain words overlap with at least one of the
@@ -196,6 +206,8 @@ def role_matches(text: str, profile: Profile, title: str = "") -> bool:
     """
     if title:
         title_words = _words(title)
+        if skill_in_title(title_words, profile):
+            return True
         for role in profile.roles:
             core = _role_core_words(role)
             if core and core.issubset(title_words):

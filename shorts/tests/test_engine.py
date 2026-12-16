@@ -438,3 +438,20 @@ def test_extra_shorts_do_not_block_the_daily_one():
     assert main.already_posted(state, "2026-12-16") is False
     state["videos"].append({"ist_day": "2026-12-16", "dry_run": False})
     assert main.already_posted(state, "2026-12-16") is True
+
+
+# ---------------------------------------------------------------- Hindi script, beats, music
+def test_beats_are_latin_only_and_timed_to_the_cue_word():
+    from engine import beats
+    cleaned = script_writer.clean_beats([{"text": "SECRET!", "cue": "राज़", "icon": "bolt"}, {"text": "राज़", "cue": "x"}, {"text": "A", "icon": "nope"}])
+    assert [b["text"] for b in cleaned] == ["SECRET!", "A"] and cleaned[1]["icon"] == "star"
+    scene = {"type": "title_card", "beats": cleaned[:1], "duration_seconds": 3.0,
+             "words": [{"text": "बड़ा", "start": 0.2, "end": 0.6}, {"text": "राज़", "start": 1.4, "end": 1.9}]}
+    assert beats.time_beats(scene)[0]["at"] == 1.4
+
+
+def test_hindi_narration_never_becomes_on_screen_text():
+    data = {"title": "t", "description": "d", "tags": [], "scenes": [
+        {"type": "text_point", "narration": "यह हिंदी है", "visual": {}}, {"type": "text_point", "narration": "यह भी", "visual": {}}, {"type": "text_point", "narration": "और यह", "visual": {}}]}
+    out = script_writer.normalize_script(data)
+    assert all(s["visual"]["text"] == "" for s in out["scenes"])

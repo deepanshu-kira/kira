@@ -7,9 +7,10 @@
     "width": 1080,
     "height": 1920
   },
-  "voice_rate": "+0%",
+  "voice_rate": "+8%",
+  "music_volume": 0.22,
   "voice": {
-    "en": "en-US-GuyNeural"
+    "hi": "hi-IN-MadhurNeural"
   },
   "privacy_status_on_upload": "public",
   "category_id": "24"

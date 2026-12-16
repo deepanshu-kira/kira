@@ -4,10 +4,11 @@
 <meta charset="utf-8" />
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: 1280px; height: 720px; overflow: hidden; font-family: -apple-system, "Segoe UI", Arial, sans-serif; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; font-family: Shout, Impact, sans-serif; }
+  @font-face { font-family: Shout; src: url("fonts/Anton-Regular.ttf"); }
   #stage {
     width: 1280px; height: 720px; position: relative;
-    background: radial-gradient(circle at 70% 30%, #1a2040 0%, #0b1020 70%);
+    background: repeating-conic-gradient(from 0deg at 78% 55%, rgba(255,255,255,.07) 0 10deg, transparent 10deg 30deg), radial-gradient(circle at 70% 40%, #6c3bf0 0%, #1b0b52 75%);
     display: flex; align-items: center; padding: 0 80px;
   }
   #badge {
@@ -17,7 +18,7 @@
   }
   #title {
     font-size: 92px; font-weight: 900; color: #f4f6ff; line-height: 1.1;
-    max-width: 760px; text-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    max-width: 760px; text-shadow: 0 9px 0 #140b33;
   }
   #title .accent { color: #ffd166; }
   #corner {
@@ -29,11 +30,14 @@
 <body>
   <div id="stage">
     <div id="corner"></div>
+    <div id="mascot" style="position:absolute;right:40px;bottom:50px;width:390px;height:410px"></div>
     <div id="badge">HeroVerse</div>
     <div id="title"></div>
   </div>
+<script src="mascot.js"></script>
 <script>
 function setThumbnail(data) {
+  document.getElementById("mascot").innerHTML = mascotSVG(1, 0.6, "wave");
   document.getElementById("title").innerHTML = (data.text || "")
     .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }

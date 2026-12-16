@@ -12,20 +12,20 @@ import sys
 import urllib.request
 from pathlib import Path
 
+from kira_http import HEADERS, base_url, explain
+
 TARGET = Path(__file__).resolve().parent / "input" / "search_profile.txt"
 
 
 def from_kira() -> str | None:
-    base, key = os.environ.get("KIRA_URL", "").rstrip("/"), os.environ.get("INGEST_KEY", "")
-    if base and "://" not in base:
-        base = "https://" + base  # secret saved without https://
+    base, key = base_url(), os.environ.get("INGEST_KEY", "").strip()
     if not base or not key:
         return None
     try:
-        req = urllib.request.Request(f"{base}/ingest/job-profile", headers={"x-ingest-key": key})
+        req = urllib.request.Request(f"{base}/ingest/job-profile", headers={**HEADERS, "x-ingest-key": key})
         data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
     except Exception as e:  # noqa: BLE001
-        print(f"KIRA profile not reachable ({type(e).__name__}); trying the JOB_SEARCH_PROFILE secret")
+        print(f"KIRA profile not reachable ({explain(e)}); trying the JOB_SEARCH_PROFILE secret")
         return None
     if isinstance(data, dict) and data.get("ready") is True and isinstance(data.get("search_profile"), str) and "roles:" in data["search_profile"]:
         return data["search_profile"]

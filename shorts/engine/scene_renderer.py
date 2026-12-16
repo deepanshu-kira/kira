@@ -15,6 +15,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from .beats import time_beats
+
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "templates" / "scene.html"
 TAIL_PAD_SECONDS = 0.35
 
@@ -97,8 +99,10 @@ def render_video(
         page = browser.new_page(viewport={"width": resolution[0], "height": resolution[1]})
         page.goto(TEMPLATE_PATH.as_uri())
         page.wait_for_function("window.renderFrame !== undefined")
+        page.evaluate("document.fonts.load('90px Shout')")
 
         for i, scene in enumerate(scenes):
+            scene = {**scene, "index": i, "total": len(scenes), "beats": time_beats(scene)}
             scene_dir = work_dir / f"scene_{i:02d}"
             frames_dir = scene_dir / "frames"
             _render_scene_frames(page, scene, frames_dir, fps)

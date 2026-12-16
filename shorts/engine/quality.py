@@ -2,7 +2,7 @@
 from __future__ import annotations
 import json
 from . import llm
-from .script_writer import normalize_script
+from .script_writer import LANGUAGE_RULE, normalize_script
 
 KEYS = ("hook", "clarity", "accuracy", "value")
 
@@ -24,8 +24,8 @@ def improve(script, *, api_key=None, minimum=7.5, rounds=2):
         if best[1] >= minimum:
             break
         try:
-            new = normalize_script(llm.generate_json("Rewrite this YouTube Short script applying the fixes. Keep topic, JSON keys and scene types; "
-                "narration under 135 words; only correct facts. Reply ONLY the JSON.\nFixes: " + " | ".join(best[2])
+            new = normalize_script(llm.generate_json(LANGUAGE_RULE + "\nRewrite this YouTube Short script applying the fixes. Keep topic, JSON keys and scene types; "
+                "narration under 125 words; only correct facts. Reply ONLY the JSON.\nFixes: " + " | ".join(best[2])
                 + "\n" + json.dumps(best[0], ensure_ascii=False), api_key))
             score, fixes = critique(new, api_key)
         except Exception:

@@ -40,3 +40,19 @@ def test_kira_down_uses_secret(monkeypatch, tmp_path):
 def test_neither_fails(monkeypatch, tmp_path):
     assert run(monkeypatch, tmp_path, kira={"ready": False}) == 1
     assert run(monkeypatch, tmp_path, env=False) == 1
+
+
+def test_mainframe_titles_pass_the_role_filter_for_mainframe_skills():
+    import job_utils
+    from profile import Profile
+    p = Profile(roles=["Backend Engineer", "Software Developer"], locations=["Noida"], skills=["JAVA", "COBOL", "MAINFRAME", "JCL", "DB2"])
+    assert job_utils.role_matches("Mainframe Developer Noida", p, title="Mainframe Developer")
+    assert job_utils.role_matches("x", p, title="COBOL Programmer")
+    assert not job_utils.role_matches("x", p, title="Marketing Manager")
+
+
+def test_kira_url_is_cleaned(monkeypatch):
+    import kira_http
+    for raw in ("kira.x.workers.dev/dashboard", "https://kira.x.workers.dev/", " https://kira.x.workers.dev/dashboard "):
+        monkeypatch.setenv("KIRA_URL", raw)
+        assert kira_http.base_url() == ("https://kira.x.workers.dev")

@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import content_safety_check, notify, planner, script_writer, thumbnail_generator  # noqa: E402
 from engine import idea_brief, kira_sync, pacing, topic_generator, voice_generator  # noqa: E402
-from engine import quality  # noqa: E402
+from engine import music, quality  # noqa: E402
 from engine.scene_renderer import render_video  # noqa: E402
 from engine.youtube_uploader import publish_video, upload_video  # noqa: E402
 
@@ -111,7 +111,7 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     work_dir = OUTPUT_DIR / run_id
     voice_generator.generate_all_scene_audio(
-        scenes=script["scenes"], voice=settings["voice"]["en"], work_dir=work_dir / "audio", rate=settings.get("voice_rate", "+0%"),
+        scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=work_dir / "audio", rate=settings.get("voice_rate", "+0%"),
     )
     script["scenes"], dropped, total = pacing.trim_to_fit(script["scenes"])
     print(f"[3/7] Voice generated: {total:.1f}s" + (f" (dropped {dropped} filler scene(s) to stay under 60s)" if dropped else ""))
@@ -121,6 +121,10 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
         scenes=script["scenes"], work_dir=work_dir / "render", out_mp4=work_dir / "final.mp4",
         fps=settings.get("fps", 30), resolution=(settings["resolution"]["width"], settings["resolution"]["height"]),
     )
+    try:  # a music problem must never stop the Short
+        final_mp4 = music.add_music(final_mp4, work_dir / "final_music.mp4", work_dir, volume=float(settings.get("music_volume", 0.22)), seed=int(run_id[-6:]))
+    except Exception as e:  # noqa: BLE001
+        print(f"      Music skipped ({type(e).__name__}: {str(e)[:200]})")
     print(f"[4/7] Rendered: {final_mp4}")
 
     thumbs = thumbnail_generator.generate_thumbnails(variant_texts=[script["title"]], out_dir=work_dir / "thumbnails")

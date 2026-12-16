@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from . import llm
@@ -24,7 +25,32 @@ SCENE_TYPES = """
 - "outro_card": closing CTA. visual: {"title": str, "subtitle": str}
 """
 
-PROMPT_TEMPLATE = """Write a {target_seconds}-second YouTube Short script.
+LANGUAGE_RULE = (
+    "LANGUAGE (mandatory): every narration is natural conversational Hindi (as young Indians speak) in Devanagari script. "
+    "All on-screen text (visual fields, beats text), title, description and tags are Hinglish or English in Latin script, never Devanagari. "
+    "Each scene also has \"beats\": 1-3 punchy on-screen words that are NOT subtitles, e.g. "
+    "[{\"text\": \"SECRET!\", \"cue\": \"<exact word copied from that narration, where it should appear>\", \"icon\": \"bolt|star|question|fire|shield\"}]. "
+    "Beat text is at most 3 words and matches what is being said at that moment."
+)
+DEVANAGARI = re.compile("[\u0900-\u097f]")
+ICONS = ("bolt", "star", "question", "fire", "shield")
+
+
+def clean_beats(raw: Any) -> list[dict[str, str]]:
+    out = []
+    for b in raw if isinstance(raw, list) else []:
+        if not isinstance(b, dict):
+            continue
+        text = " ".join(str(b.get("text", "")).split())[:28]
+        if text and not DEVANAGARI.search(text):
+            icon = str(b.get("icon", ""))
+            out.append({"text": text, "cue": str(b.get("cue", ""))[:40], "icon": icon if icon in ICONS else "star"})
+    return out[:3]
+
+
+PROMPT_TEMPLATE = """{language}
+
+Write a {target_seconds}-second YouTube Short script.
 
 Series today: {theme}
 Topic: {topic}
@@ -53,7 +79,7 @@ Respond with ONLY a JSON object, no markdown fences, no commentary:
   "description": "2-3 sentence YouTube description",
   "tags": ["5 to 8 relevant tags"],
   "scenes": [
-    {{"type": "title_card", "narration": "...", "visual": {{...fields for this type...}}}}
+    {{"type": "title_card", "narration": "...", "visual": {{...fields for this type...}}, "beats": [{{"text": "...", "cue": "...", "icon": "bolt"}}]}}
   ]
 }}
 """
@@ -80,8 +106,8 @@ def normalize_script(data: dict[str, Any]) -> dict[str, Any]:
         if stype == "code_snippet":  # the renderer shows 6 lines; never cut a line in the middle, drop whole extra lines instead
             visual["code"] = "\n".join(visual["code"].replace("\r", "").split("\n")[:6])
         if stype == "text_point" and not visual["text"]:
-            visual["text"] = narration[:120]
-        scenes.append({"type": stype, "narration": narration[:600], "visual": visual})
+            visual["text"] = "" if DEVANAGARI.search(narration) else narration[:120]
+        scenes.append({"type": stype, "narration": narration[:600], "visual": visual, "beats": clean_beats(s.get("beats"))})
     if len(scenes) < 3:
         raise ValueError(f"script has only {len(scenes)} usable scenes")
     tags = [str(t).strip().lstrip("#")[:30] for t in (data["tags"] if isinstance(data["tags"], list) else []) if str(t).strip()][:8]
@@ -93,7 +119,7 @@ def normalize_script(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-MAX_WORDS = 135  # about 54 seconds of speech
+MAX_WORDS = 125  # about 54 seconds of speech
 
 
 def brief_block(brief: dict[str, Any] | None) -> str:
@@ -114,7 +140,7 @@ def write_script(*, topic: str, angle: str, niche_config: dict[str, Any], target
                  plan_entry: dict[str, Any] | None = None, brief: dict[str, Any] | None = None) -> dict[str, Any]:
     plan_entry = plan_entry or {}
     prompt = PROMPT_TEMPLATE.format(
-        topic=topic, angle=angle, audience=niche_config["audience"], tone=niche_config["tone"], target_seconds=target_seconds,
+        language=LANGUAGE_RULE, topic=topic, angle=angle, audience=niche_config["audience"], tone=niche_config["tone"], target_seconds=target_seconds,
         theme=plan_entry.get("theme", "General"), scene_mix=", ".join(plan_entry.get("scene_mix", [])) or "your choice", scene_types=SCENE_TYPES,
         brief_block=brief_block(brief), max_words=MAX_WORDS, rules=niche_config.get("rules", "Only state things you are sure are correct. No invented statistics, no quotes from real people."),
     )
@@ -127,7 +153,9 @@ def write_script(*, topic: str, angle: str, niche_config: dict[str, Any], target
     raise ValueError(f"Gemini script unusable twice: {last}")
 
 
-REVIEW_TEMPLATE = """You are a strict editor for YouTube Shorts. Improve this draft script. Keep the topic and the JSON shape.
+REVIEW_TEMPLATE = """{language}
+
+You are a strict editor for YouTube Shorts. Improve this draft script. Keep the topic and the JSON shape.
 
 Topic: {topic}
 Audience: {audience} (level: {level})
@@ -155,7 +183,7 @@ def review_script(script: dict[str, Any], *, topic: str, niche_config: dict[str,
 
     words = sum(len(s["narration"].split()) for s in script["scenes"])
     prompt = REVIEW_TEMPLATE.format(
-        topic=topic, audience=niche_config["audience"], level=(brief or {}).get("level", "intermediate"),
+        language=LANGUAGE_RULE, topic=topic, audience=niche_config["audience"], level=(brief or {}).get("level", "intermediate"),
         draft=json.dumps({k: script[k] for k in ("title", "description", "tags", "scenes")}, ensure_ascii=False), max_words=MAX_WORDS, words=words, rules=niche_config.get("rules", "Only state things you are sure are correct. No invented statistics, no quotes from real people."),
     )
     try:

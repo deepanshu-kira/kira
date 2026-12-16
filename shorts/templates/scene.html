@@ -3,71 +3,41 @@
 <head>
 <meta charset="utf-8" />
 <style>
+  @font-face { font-family: Shout; src: url("fonts/Anton-Regular.ttf"); }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body {
-    width: 1080px; height: 1920px; overflow: hidden;
-    background: #0b1020;
-    font-family: -apple-system, "Segoe UI", Arial, sans-serif;
-  }
-  #stage {
-    position: relative; width: 1080px; height: 1920px;
-    background: radial-gradient(circle at 50% 30%, #1a2040 0%, #0b1020 70%);
-    color: #f4f6ff;
-  }
-  .center {
-    position: absolute; left: 60px; right: 60px; top: 0; bottom: 0;
-    display: flex; flex-direction: column; justify-content: center; align-items: center;
-    text-align: center;
-  }
-  .title { font-size: 86px; font-weight: 800; line-height: 1.15; }
-  .subtitle { font-size: 44px; font-weight: 400; margin-top: 28px; color: #b9c2ff; }
-  .accent { color: #ffd166; }
-  .point-text { font-size: 72px; font-weight: 700; line-height: 1.25; }
-  .stat { font-size: 220px; font-weight: 900; color: #ffd166; }
-  .stat-label { font-size: 48px; margin-top: 16px; color: #d7dcff; }
-  .code-block {
-    font-family: "SFMono-Regular", Consolas, Menlo, monospace;
-    font-size: 40px; line-height: 1.6; text-align: left;
-    background: #11162c; border: 2px solid #2b3464; border-radius: 24px;
-    padding: 48px; white-space: pre-wrap; color: #e7eaff;
-    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
-  }
-  .code-block .k { color: #ff7ab2; font-weight: 700; }
-  .code-block .s { color: #9ff7c5; }
-  .code-block .n { color: #ffd166; }
-  .code-block .c { color: #7d86b8; font-style: italic; }
-  .code-block .f { color: #7cc4ff; }
-  .compare {
-    display: flex; width: 100%; gap: 32px; justify-content: center;
-  }
-  .compare-col {
-    flex: 1; max-width: 460px; border-radius: 24px; padding: 40px;
-    display: flex; flex-direction: column; gap: 16px;
-  }
-  .compare-left { background: rgba(255, 90, 90, 0.12); border: 2px solid #ff5a5a; }
-  .compare-right { background: rgba(90, 255, 140, 0.12); border: 2px solid #5aff8c; }
-  .compare-label { font-size: 38px; font-weight: 800; }
-  .compare-left .compare-label { color: #ff8a8a; }
-  .compare-right .compare-label { color: #8affb0; }
-  .compare-text { font-size: 36px; line-height: 1.4; }
-  .fade-up {
-    opacity: 0; transform: translateY(40px);
-    transition: none;
-  }
-  #caption-bar {
-    position: absolute; left: 60px; right: 60px; bottom: 140px;
-    text-align: center; font-size: 46px; font-weight: 700;
-    text-shadow: 0 4px 16px rgba(0,0,0,0.6);
-  }
-  #caption-bar .current { color: #ffd166; }
-  #caption-bar .pending { color: #e7eaff; opacity: 0.85; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; font-family: Shout, Impact, "Noto Sans", sans-serif; letter-spacing: 1px; }
+  #stage { position: relative; width: 1080px; height: 1920px; color: #fff; overflow: hidden; }
+  #bg { position: absolute; inset: 0; width: 1080px; height: 1920px; }
+  #progress { position: absolute; top: 40px; left: 60px; right: 60px; height: 14px; background: rgba(255,255,255,.22); border-radius: 7px; overflow: hidden; }
+  #progress div { height: 100%; background: #ffd93d; }
+  .center { position: absolute; left: 60px; right: 60px; top: 180px; height: 720px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+  .title, .stat { line-height: 1.2; text-shadow: 0 10px 0 #140b33, 4px 4px 0 #140b33, -4px -4px 0 #140b33, 4px -4px 0 #140b33, -4px 4px 0 #140b33; }
+  .title { font-size: 104px; }
+  .stat { font-size: 230px; color: var(--accent); }
+  .subtitle, .stat-label { font-size: 52px; margin-top: 40px; padding: 8px 36px; border-radius: 20px; background: var(--accent); color: #140b33; }
+  .code-block { font-family: Consolas, Menlo, monospace; letter-spacing: 0; font-size: 36px; line-height: 1.6; text-align: left; background: #11162c; border: 6px solid var(--accent); border-radius: 32px; padding: 44px; white-space: pre-wrap; }
+  .code-block .k { color: #ff7ab2; } .code-block .s { color: #9ff7c5; } .code-block .n { color: #ffd166; } .code-block .c { color: #8f98c8; } .code-block .f { color: #7cc4ff; }
+  .compare { display: flex; width: 100%; gap: 30px; }
+  .compare-col { flex: 1; border-radius: 36px; padding: 36px 28px; border: 7px solid #140b33; box-shadow: 0 14px 0 #140b33; }
+  .compare-left { background: #ff4d6d; } .compare-right { background: #00a884; }
+  .compare-label { font-size: 62px; } .compare-text { font-size: 46px; line-height: 1.4; margin-top: 18px; }
+  #beat { position: absolute; left: 60px; right: 60px; top: 920px; height: 240px; display: flex; justify-content: center; align-items: center; gap: 24px; text-align: center; }
+  #beat span { font-size: 80px; line-height: 1.25; padding: 12px 40px; background: var(--accent); color: #140b33; border: 7px solid #140b33; border-radius: 28px; box-shadow: 0 14px 0 #140b33; max-width: 800px; }
+  #beat svg { width: 130px; height: 130px; flex: none; fill: var(--accent); stroke: #140b33; stroke-width: 6; }
+  #stage.point #beat { top: 420px; height: 500px; flex-direction: column; }
+  #stage.point #beat span { font-size: 130px; }
+  #mascot { position: absolute; left: 290px; top: 1200px; width: 500px; height: 525px; }
 </style>
 </head>
 <body>
 <div id="stage">
+  <svg id="bg" viewBox="0 0 1080 1920"></svg>
+  <div id="progress"><div></div></div>
   <div class="center" id="content"></div>
-  <div id="caption-bar"></div>
+  <div id="beat"></div>
+  <div id="mascot"></div>
 </div>
+<script src="mascot.js"></script>
 <script>
 let SCENE = null;
 
@@ -94,8 +64,7 @@ function renderContentForType(container, scene, t) {
     applyEntrance(document.getElementById("el0"), t, 0.0);
     applyEntrance(document.getElementById("el1"), t, 0.15);
   } else if (scene.type === "text_point") {
-    container.innerHTML = `<div class="point-text fade-up" id="el0">${escapeHtml(v.text || "")}</div>`;
-    applyEntrance(document.getElementById("el0"), t, 0.0);
+    container.innerHTML = "";
   } else if (scene.type === "stat_card") {
     container.innerHTML = `
       <div class="stat fade-up" id="el0">${escapeHtml(v.stat || "")}</div>
@@ -119,26 +88,43 @@ function renderContentForType(container, scene, t) {
       </div>`;
     applyEntrance(document.getElementById("el0"), t, 0.0);
   } else {
-    container.innerHTML = `<div class="point-text">${escapeHtml(v.text || scene.narration || "")}</div>`;
+    container.innerHTML = "";
   }
 }
 
-function renderCaptions(t) {
-  const bar = document.getElementById("caption-bar");
-  const words = (SCENE && SCENE.words) || [];
-  if (!words.length) { bar.innerHTML = ""; return; }
-  let idx = words.findIndex(w => t >= w.start && t < w.end);
-  if (idx === -1) {
-    idx = words.reduce((acc, w, i) => (w.start <= t ? i : acc), 0);
-  }
-  const windowStart = Math.max(0, idx - 2);
-  const windowEnd = Math.min(words.length, idx + 4);
-  const parts = [];
-  for (let i = windowStart; i < windowEnd; i++) {
-    const cls = i === idx ? "current" : "pending";
-    parts.push(`<span class="${cls}">${escapeHtml(words[i].text)}</span>`);
-  }
-  bar.innerHTML = parts.join(" ");
+const ICON_PATHS = {
+  bolt: "M58 4 18 56h26l-8 40 46-58H54z", star: "M50 4l13 30 33 3-25 22 8 33-29-18-29 18 8-33L4 37l33-3z",
+  question: "M50 4a46 46 0 1 0 .1 0zM36 38c2-20 32-20 30 0 0 10-12 11-12 20h-9c0-15 12-14 12-21-1-8-12-8-12 1zm14 30a7 7 0 1 0 .1 0z",
+  fire: "M52 4c6 24 32 32 28 60-4 42-64 42-62 0 1-14 10-22 14-30 2 10 6 14 10 15-4-18 0-32 10-45z", shield: "M50 4l40 14v30c0 26-20 40-40 48C30 88 10 74 10 48V18z"
+};
+function renderBeat(t) {
+  const box = document.getElementById("beat");
+  const b = ((SCENE && SCENE.beats) || []).filter(x => x.at <= t).pop();
+  if (!b) { box.innerHTML = ""; return; }
+  const p = Math.min(1, (t - b.at) / 0.25);
+  const pop = 1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2);
+  box.innerHTML = `<svg viewBox="0 0 100 100"><path fill-rule="evenodd" d="${ICON_PATHS[b.icon] || ICON_PATHS.star}"/></svg><span>${escapeHtml(b.text)}</span>`;
+  box.style.transform = `scale(${pop}) rotate(${(SCENE.index % 2 ? 2 : -2)}deg)`;
+}
+
+const PALETTES = [["#5b2bd9", "#1b0b52", "#ffd93d"], ["#d92f66", "#420b37", "#7dffea"], ["#0a72c8", "#051b52", "#ffd93d"], ["#c95412", "#431004", "#8ff7ff"], ["#077565", "#022a33", "#ffe66d"]];
+function renderArt(t) {
+  const i = SCENE.index || 0, total = SCENE.total || 1;
+  const [c1, c2, accent] = PALETTES[i % PALETTES.length];
+  const stage = document.getElementById("stage");
+  stage.style.setProperty("--accent", accent);
+  stage.className = SCENE.type === "text_point" ? "point" : "";
+  let rays = "", bits = "";
+  for (let k = 0; k < 12; k++) rays += `<path d="M0 0L-170 -1600H170Z" transform="rotate(${k * 30 + t * 6})"/>`;
+  for (let k = 0; k < 22; k++) bits += `<circle cx="${(k * 397) % 1080}" cy="${1960 - ((k * 263 + t * (40 + k % 5 * 18)) % 2000)}" r="${8 + k % 4 * 6}"/>`;
+  document.getElementById("bg").innerHTML = `<defs><radialGradient id="g" cx=".5" cy=".38" r=".75"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></radialGradient></defs><rect width="1080" height="1920" fill="url(#g)"/><g transform="translate(540 620)" fill="#fff" opacity=".07">${rays}</g><g fill="${accent}" opacity=".3">${bits}</g>`;
+  document.querySelector("#progress div").style.width = `${100 * (i + Math.min(1, t / (SCENE.duration_seconds || 1))) / total}%`;
+  const speaking = (SCENE.words || []).some(w => t >= w.start && t < w.end);
+  const mood = SCENE.type === "title_card" || SCENE.type === "outro_card" ? "wave" : SCENE.type === "stat_card" ? "wow" : "talk";
+  const m = document.getElementById("mascot");
+  m.innerHTML = mascotSVG(t, speaking ? 0.25 + 0.75 * Math.abs(Math.sin(t * 17)) : 0, mood);
+  const enter = easeOut(Math.min(1, t / 0.45));
+  m.style.transform = `translate(${(1 - enter) * (i % 2 ? 500 : -500)}px, ${Math.sin(t * 3) * 12}px)`;
 }
 
 // Tiny syntax colouring (no libraries, works for C#, Python, JS, SQL, JSON). Input is escaped FIRST; only our own <span>s are added.
@@ -171,7 +157,8 @@ function escapeHtml(s) {
 function renderFrame(t) {
   if (!SCENE) return;
   renderContentForType(document.getElementById("content"), SCENE, t);
-  renderCaptions(t);
+  renderBeat(t);
+  renderArt(t);
 }
 window.setScene = setScene;
 window.renderFrame = renderFrame;

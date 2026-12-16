@@ -1,3 +1,12 @@
+# v5.16.1 (sabse upar): Shorts idea-driven + Jobs resume profile
+- Naya DB: `npm run db:remote` (tables `short_ideas`, `job_profile`), phir `npx wrangler deploy`.
+- Naya secret koi nahi. `JOB_SEARCH_PROFILE` ab optional.
+- Abhi tak asli Gemini/edge-tts/YouTube/Gmail ke saath nahi chala (sandbox mein network nahi tha): pehle `/short test` aur Jobs "Run workflow" chala ke dekho.
+
+# v5.16 (sabse upar): Shorts + Jobs KIRA ke andar
+Poori detail `docs/SHORTS.md` aur `docs/JOBS.md`. Naye secrets: GitHub mein `KIRA_URL`, `INGEST_KEY`, `JOB_SEARCH_PROFILE`; Worker mein `INGEST_KEY` (aur optional `GITHUB_TOKEN`, `GITHUB_REPO`). Deploy se pehle `npm run db:remote` (naye tables `shorts`, `jobs`).
+Abhi bacha: Shorts ka asli dry-run GitHub par, job sites ka GitHub IP par chalna (LinkedIn/Naukri kabhi block karte hain), Gmail se company-reply ka asli account par verify.
+
 # v5.0 (sabse upar)
 Poori detail `docs/V5.md` me. Bhejna (mail/SMS/call/WhatsApp), chat me approval card, Autopilot (default OFF), Settings app me, SETUP_KEY se pairing, persona Live voice, Android streaming: ho gaya.
 Sirf aap kar sakte ho: deploy, naya Android build, Settings me SMS/Call permission + Accessibility ON, "Google jodo" dobara, `scripts/android-check.sh` (yahan kotlinc nahi tha, to Kotlin compile-check nahi hua).

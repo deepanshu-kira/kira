@@ -10,6 +10,7 @@ import { appRoutes } from './app/routes.ts';
 import { VERSION } from './version.ts';
 import { alertBoss } from './alert.ts';
 import { getSetting } from './db.ts';
+import { mountIngest } from './ingest.ts';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -31,6 +32,7 @@ app.get('/health/deep', async (c) => {
 });
 
 app.route('/app', appRoutes);
+mountIngest(app); // v5.16: /ingest/jobs and /ingest/short for the GitHub pipelines (INGEST_KEY)
 
 // v5.14: any crash inside a route is reported to Boss on Telegram (same problem: once every 30 minutes) and answered with a plain 500.
 app.onError((e, c) => {

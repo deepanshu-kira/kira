@@ -5,6 +5,8 @@ import { fridayTick } from './friday/tick.ts';
 import { materializeRecurring } from './life/store.ts';
 import { lifeTick } from './life/tick.ts';
 import { fitTick } from './fitness/tick.ts';
+import { jobsTick } from './jobs/tick.ts';
+import { shortsTick } from './shorts/tick.ts';
 import { expirePending } from './tools/exec.ts';
 import { getSetting, setSetting } from './db.ts';
 import { healthCheck } from './stockky/client.ts';
@@ -31,6 +33,10 @@ export async function dispatch(env: Env): Promise<void> {
 
   // Phase 16: one gentle evening fitness nudge (only 17:00-22:30 IST, one D1 read; plain code).
   await fitTick(env).catch((e) => console.error('fit tick failed', String(e).slice(0, 160)));
+
+  // v5.16: new job matches, 7-day follow-ups and company replies in Gmail (one D1 read per tick when idle), and the "no Short by 23:30" check (no database work before 23:30).
+  await jobsTick(env).catch((e) => console.error('jobs tick failed', String(e).slice(0, 160)));
+  await shortsTick(env).catch((e) => console.error('shorts tick failed', String(e).slice(0, 160)));
 
   // Reminders first: they are time-critical and always audible, even in quiet hours (Boss asked for that exact time).
   // At most 8 per tick (the rest follow 5 minutes later) so reminders can never eat the free 50-subrequest budget that briefs need.

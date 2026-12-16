@@ -1,0 +1,48 @@
+name: Job finder
+
+# Searches the job sites twice a day and pushes the matches to KIRA (Jobs tab + Telegram).
+# KIRA keeps each job's status (new / queued / applied / interview ...), so a job that shows up again is never reset.
+on:
+  schedule:
+    - cron: '0 2 * * *'     # 07:30 IST
+    - cron: '30 13 * * *'   # 19:00 IST
+  workflow_dispatch:
+
+concurrency:
+  group: job-finder
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: jobs
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: jobs/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Get search profile (from your resume in KIRA, else the JOB_SEARCH_PROFILE secret)
+        env:
+          KIRA_URL: ${{ secrets.KIRA_URL }}
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}
+          JOB_SEARCH_PROFILE: ${{ secrets.JOB_SEARCH_PROFILE }}
+        run: python fetch_profile.py
+
+      - name: Search and push to KIRA
+        env:
+          KIRA_URL: ${{ secrets.KIRA_URL }}
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}
+          JOBS_LOOKBACK_DAYS: '3'
+        run: python run.py

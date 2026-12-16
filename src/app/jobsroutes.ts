@@ -1,0 +1,104 @@
+import type { Hono } from 'hono';
+import type { Env } from '../types.ts';
+import { alertMin, applyAll, isStatus, jobCounts, listJobs, setStatus, setStatusMany } from '../jobs/store.ts';
+import { listShorts, streak, todaysShort } from '../shorts/store.ts';
+import { dispatchConfigured, triggerShort } from '../shorts/dispatch.ts';
+import { dayOf, THEMES } from '../shorts/plan.ts';
+import { istDateKey } from '../lib/time.ts';
+import { ToolRefusal } from '../tools/errors.ts';
+import { clearProfile, clearResumeText, profileView, saveEdits } from '../jobs/profile.ts';
+import { processResume } from '../jobs/resume.ts';
+import { reviewShort } from '../shorts/review.ts';
+import { addIdea, dropIdea, getIdea, listIdeas } from '../shorts/ideas.ts';
+
+// v5.16 dashboard routes for the Jobs and Shorts tabs. Every route needs the device token (set in routes.ts, same as /yt/*).
+type App = Hono<{ Bindings: Env; Variables: { dev: string } }>;
+const json = async (c: any): Promise<any> => (await c.req.json().catch(() => null)) ?? {};
+
+export function mountJobs(app: App): void {
+  app.get('/jobs', async (c) => {
+    const status = c.req.query('status') ?? 'new';
+    const minMatch = Number(c.req.query('min')) || 0;
+    const [jobs, counts, alert] = await Promise.all([
+      listJobs(c.env, { status, minMatch, q: (c.req.query('q') ?? '').slice(0, 60) || undefined, limit: Number(c.req.query('limit')) || 80 }),
+      jobCounts(c.env), alertMin(c.env),
+    ]);
+    return c.json({ jobs, counts, alert_min: alert });
+  });
+
+  // ---- resume + profile (v5.16.1)
+  app.get('/jobs/profile', async (c) => c.json(await profileView(c.env)));
+
+  // Body: { name, mime?, b64 } for pdf/docx/txt files, or { name, text } for pasted text. 8 MB cap (a 4 MB file is ~5.4 MB as base64).
+  app.post('/jobs/resume', async (c) => {
+    if (Number(c.req.header('content-length')) > 8_000_000) return c.json({ error: 'Resume bahut bada hai (4 MB tak chalega).' }, 413);
+    const b = await json(c);
+    try {
+      const r = await processResume(c.env, { name: String(b.name ?? 'resume').slice(0, 120), mime: typeof b.mime === 'string' ? b.mime : '', text: typeof b.text === 'string' ? b.text : undefined, b64: typeof b.b64 === 'string' ? b.b64 : undefined });
+      return c.json({ ok: true, method: r.method, ...(await profileView(c.env)) });
+    } catch (e) {
+      if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400);
+      console.error('resume failed', String(e).slice(0, 160));
+      return c.json({ error: 'Resume padh nahi paayi. Thodi der baad try karo.' }, 500);
+    }
+  });
+
+  // Boss's own answers/corrections. Fields sent here are remembered as "his": a later resume never overwrites them.
+  app.post('/jobs/profile', async (c) => { await saveEdits(c.env, await json(c)); return c.json({ ok: true, ...(await profileView(c.env)) }); });
+  app.post('/jobs/resume/delete', async (c) => { await clearResumeText(c.env); return c.json({ ok: true, ...(await profileView(c.env)) }); });
+  app.post('/jobs/profile/reset', async (c) => { await clearProfile(c.env); return c.json({ ok: true, ...(await profileView(c.env)) }); });
+
+  // One click: queue the best new jobs. The page then opens their links and offers "Sab applied".
+  app.post('/jobs/apply-all', async (c) => {
+    const b = await json(c);
+    const queue = await applyAll(c.env, { minMatch: Number(b.min_match) || 60, limit: Number(b.limit) || 25 });
+    return c.json({ ok: true, queue, counts: await jobCounts(c.env) });
+  });
+
+  app.post('/jobs/mark', async (c) => {
+    const b = await json(c);
+    if (!isStatus(b.status)) return c.json({ error: 'status galat hai' }, 400);
+    const ids = Array.isArray(b.ids) ? b.ids.map(Number) : [];
+    return c.json({ ok: true, changed: await setStatusMany(c.env, ids, b.status), counts: await jobCounts(c.env) });
+  });
+
+  app.post('/jobs/:id/status', async (c) => {
+    const b = await json(c);
+    if (!isStatus(b.status)) return c.json({ error: 'status galat hai' }, 400);
+    const j = await setStatus(c.env, Number(c.req.param('id')), b.status, typeof b.note === 'string' ? b.note : undefined);
+    return j ? c.json({ ok: true, job: j, counts: await jobCounts(c.env) }) : c.json({ error: 'job nahi mila' }, 404);
+  });
+}
+
+export function mountShorts(app: App): void {
+  app.get('/shorts', async (c) => {
+    const today = istDateKey();
+    const [done, list, all, ideas] = await Promise.all([todaysShort(c.env), listShorts(c.env, 20), listShorts(c.env, 60), listIdeas(c.env, 'queued')]);
+    return c.json({
+      today, theme: THEMES[dayOf(today)], done, list, streak: streak([...new Set(all.filter((s) => !s.dry_run).map((s) => s.ist_day))], today),
+      can_trigger: dispatchConfigured(c.env), themes: THEMES, ideas,
+    });
+  });
+
+  // Make a Short now. `idea` = any text; `idea_id` = a queued idea (marked used when its Short is recorded). With an idea, a second Short
+  // on the same day is allowed only when the page says so (`force`).
+  app.post('/shorts/run', async (c) => {
+    const b = await json(c);
+    let idea = typeof b.idea === 'string' ? b.idea : '', ideaId = Number(b.idea_id) || undefined;
+    if (ideaId) { const q = await getIdea(c.env, ideaId); if (!q || q.status !== 'queued') return c.json({ ok: false, message: 'Yeh idea ab queue mein nahi hai.' }, 404); idea = q.text; }
+    const r = await triggerShort(c.env, { idea, idea_id: ideaId, day: typeof b.day === 'string' ? b.day : '', dry_run: !!b.dry_run, force: !!b.force });
+    return c.json(r, r.ok ? 200 : 422);
+  });
+
+  app.post('/shorts/:id/review/:action', async (c) => c.json({ message: await reviewShort(c.env, c.req.param('action'), Number(c.req.param('id'))) }));
+
+  app.post('/shorts/ideas', async (c) => {
+    const r = await addIdea(c.env, (await json(c)).text);
+    return r.ok ? c.json({ ok: true, idea: r.idea, duplicate: r.duplicate, ideas: await listIdeas(c.env, 'queued') }) : c.json({ ok: false, error: r.error }, 400);
+  });
+
+  app.post('/shorts/ideas/:id/drop', async (c) => {
+    const ok = await dropIdea(c.env, Number(c.req.param('id')));
+    return c.json({ ok, ideas: await listIdeas(c.env, 'queued') }, ok ? 200 : 404);
+  });
+}

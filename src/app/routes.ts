@@ -47,6 +47,7 @@ import { parsePersona } from '../brain/persona.ts';
 import { evalHistory, judgeAnswer } from './judge.ts';
 import { turnEventToSse } from './sse.ts';
 import { mountYoutube } from './ytroutes.ts';
+import { mountJobs, mountShorts } from './jobsroutes.ts';
 import { addFeedback, deleteFeedback, evalExport, feedbackCounts, listFeedback, setFeedbackStatus } from './feedback.ts';
 
 type Vars = { Bindings: Env; Variables: { dev: string } };
@@ -510,6 +511,8 @@ appRoutes.post('/yt/draft', async (c) => {
 
 // ---- v5.2 YouTube tab (overview, analyze, SEO, thumbnail, comments, approval buttons): see ytroutes.ts
 mountYoutube(appRoutes);
+mountJobs(appRoutes);
+mountShorts(appRoutes);
 
 // ---- Offline sync: entries the phone wrote with no internet (max 50 per call; see offline.ts)
 appRoutes.post('/offline/sync', async (c) => {

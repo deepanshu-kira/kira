@@ -262,3 +262,65 @@ CREATE INDEX IF NOT EXISTS idx_yt_thumbs_video ON yt_thumbs(video_id);
 
 -- v5.10: short-lived copy of web answers (6 h) so the same question does not cost another search + AI call. Trimmed by housekeeping.
 CREATE TABLE IF NOT EXISTS web_cache (q TEXT PRIMARY KEY, answer TEXT NOT NULL, sources TEXT NOT NULL DEFAULT '[]', ts INTEGER NOT NULL);
+
+-- v5.16 Shorts: one row per Short the GitHub pipeline made (pushed by shorts/engine/kira_sync.py). Newest 200 kept.
+CREATE TABLE IF NOT EXISTS shorts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ist_day TEXT NOT NULL DEFAULT '',
+  theme TEXT NOT NULL DEFAULT '',
+  topic TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  video_id TEXT NOT NULL DEFAULT '',
+  privacy TEXT NOT NULL DEFAULT '',
+  dry_run INTEGER NOT NULL DEFAULT 0,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shorts_day ON shorts(ist_day);
+
+-- v5.16 Jobs: every job the finder sends (jobs/kira_sync.py). key = company+title, so a repeat never resets the status.
+-- status: new | queued | applied | replied | interview | offer | rejected | ignored
+CREATE TABLE IF NOT EXISTS jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  key TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  company TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT '',
+  salary TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  apply_link TEXT NOT NULL DEFAULT '',
+  posted TEXT NOT NULL DEFAULT '',
+  match_pct INTEGER NOT NULL DEFAULT 0,
+  skills TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  note TEXT NOT NULL DEFAULT '',
+  notified INTEGER NOT NULL DEFAULT 0,
+  first_seen INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  applied_at INTEGER,
+  followup_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status, match_pct);
+CREATE INDEX IF NOT EXISTS idx_jobs_notified ON jobs(notified, first_seen);
+
+-- v5.16.1 Short ideas: Boss's own ideas for the daily Short. The pipeline takes the oldest queued one (GET /ingest/short/idea)
+-- and KIRA marks it used when that Short is recorded. status: queued | used | dropped
+CREATE TABLE IF NOT EXISTS short_ideas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  created_at INTEGER NOT NULL,
+  used_day TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_short_ideas_status ON short_ideas(status, id);
+
+-- v5.16.1 Job profile: ONE row (id=1). The resume text Boss uploaded in the dashboard and the profile read from it
+-- (roles, locations, skills, years, plus answers like notice period). `edited` lists the fields Boss typed himself: a new resume never overwrites those.
+CREATE TABLE IF NOT EXISTS job_profile (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  data TEXT NOT NULL DEFAULT '{}',
+  edited TEXT NOT NULL DEFAULT '[]',
+  resume_text TEXT NOT NULL DEFAULT '',
+  resume_name TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);

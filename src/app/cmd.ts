@@ -20,6 +20,8 @@ import { autopilotCommand } from './autopilot.ts';
 import { locationLine } from '../lib/location.ts';
 import { feedbackSummary, galatCommand } from './feedback.ts';
 import { docsCommand } from '../memory/doccmd.ts';
+import { jobsCommand } from '../jobs/commands.ts';
+import { shortsCommand } from '../shorts/commands.ts';
 
 export interface CmdResult { text: string; pending?: PendingInfo[] }
 
@@ -30,6 +32,8 @@ LIFE: /life (poori list) /plan /task /tasks /habit /spend /udhaar /journal /note
 FITNESS: /fit (aaj ka plan) /fit week /fit progress /workout /meals /water 2 /weight 73.5 96 /ate 300 paneer p20 /fdone wa /ftask ... /fitnudge 19:30 (poora app: /fitness/)
 VOICE: /access /voice_open on|off /portfolio_ai on|off /autopilot on|off /location
 DOCUMENTS: /docs (list) /docs find <shabd> /docs ask <sawaal> /docs add <naam> | <text> /docs del <id>
+JOBS: /jobs /jobs new /jobs apply all /jobs done all /jobs track /job <id> interview (poori list: /jobs help)
+SHORTS: /short /short plan /short now /short test (poori list: /short help)
 SYSTEM: /galat [kya galat tha] (aakhri jawab galat) /feedback /status /health /ai /facts /forget 3 /audit /automations /devices /revoke <id> /wa list /backup /connect_google /disconnect_google
 Sab kuch app mein hota hai (Settings mein Google, WhatsApp, Autopilot, naya device). Telegram ab sirf optional backup channel hai.`;
 
@@ -45,6 +49,8 @@ export async function dashCommand(env: Env, raw: string): Promise<CmdResult | nu
   if (cmd === '/feedback') return { text: await feedbackSummary(env) };
   if (cmd === '/docs' || cmd === '/doc') return { text: (await docsCommand(env, text)) ?? DASH_HELP };
   if (cmd === '/location') return { text: (await locationLine(env, true)) ?? 'Location abhi nahi mili. Phone app kholo ya dashboard mein location button dabao.' };
+  { const j = await jobsCommand(env, text); if (j !== null) return { text: j }; }
+  { const sh = await shortsCommand(env, text); if (sh !== null) return { text: sh }; }
   { const f = await flagCommand(env, text); if (f !== null) return { text: f }; }
   { const f = await autopilotCommand(env, text); if (f !== null) return { text: f }; }
 

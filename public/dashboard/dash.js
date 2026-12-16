@@ -101,6 +101,7 @@ const ICONS = {
   sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
   users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   zap: 'M13 2 3 14h9l-1 8 10-12h-9z',
+  briefcase: 'M3 7h18v13H3zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18',
   eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
 };
 function icon(name, extra) {
@@ -1371,6 +1372,8 @@ const TABS = {
     v.append(openApp);
   },
   YouTube: (v) => youtubeTab(v), // youtube.js
+  Shorts: (v) => shortsTab(v), // pipelines.js (v5.16)
+  Jobs: (v) => jobsTab(v), // pipelines.js (v5.16)
   IdeaLab: (v) => ideaLabTab(v), // youtube.js (v5.5)
   Meetings: async (v) => {
     const { items } = await getJson('/meetings');
@@ -1452,7 +1455,7 @@ const TABS = {
 
 // ================= shell: navigation, palette, router =================
 const NAV = [
-  ['Main', [['Home', 'home', 'Home'], ['Chat', 'chat', 'Chat'], ['Results', 'archive', 'Nateeje'], ['Life', 'heart', 'Life'], ['Fitness', 'flame', 'Fitness'], ['YouTube', 'video', 'YouTube'], ['IdeaLab', 'bulb', 'Idea Lab'], ['Commands', 'terminal', 'Commands']]],
+  ['Main', [['Home', 'home', 'Home'], ['Chat', 'chat', 'Chat'], ['Results', 'archive', 'Nateeje'], ['Life', 'heart', 'Life'], ['Fitness', 'flame', 'Fitness'], ['YouTube', 'video', 'YouTube'], ['Shorts', 'zap', 'Roz ka Short'], ['Jobs', 'briefcase', 'Jobs'], ['IdeaLab', 'bulb', 'Idea Lab'], ['Commands', 'terminal', 'Commands']]],
   ['Inbox', [['Approvals', 'shield', 'Approvals'], ['Mail', 'mail', 'Mail'], ['Feed', 'inbox', 'Feed'], ['Meetings', 'video', 'Meetings']]],
   ['Money', [['Portfolio', 'trending', 'Portfolio']]],
   ['Brain', [['AI', 'cpu', 'AI engines'], ['Memory', 'database', 'Memory']]],

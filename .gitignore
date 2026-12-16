@@ -15,3 +15,12 @@ android/app/src/main/assets/*.ppn
 
 # eval run reports (local)
 evals/results/*.json
+
+# merged tools (v5.16)
+shorts/output/
+jobs/output/*.xlsx
+jobs/logs/
+jobs/input/search_profile.txt
+jobs/input/*.pdf
+jobs/input/*.docx
+.venv/

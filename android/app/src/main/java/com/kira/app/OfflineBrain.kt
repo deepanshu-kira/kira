@@ -163,7 +163,7 @@ object OfflineBrain {
     private fun say(dev: Boolean, roman: String, hindi: String) = OReply(if (dev) hindi else roman, hindi)
 
     // ------------------------------------------------------------------ entry points
-    private val WAKE = Regex("^(?:(?:hey|hello|hi|ok|okay|suno|sunna|हे|हेलो|हैलो|सुनो)\\s+)*(?:kira|keera|kiraa|kiara|kiyara|किरा|कीरा|किआरा)(?=[\\s,.:!?-]|$)[\\s,.:!-]*", I)
+    private val WAKE = Regex("^(?:(?:hey|hay|hei|hello|hallo|helo|hi|oye|arre|ok|okay|suno|sunna|हे|हेलो|हैलो|सुनो)\\s+)*(?:kira|keera|kiraa|kirah|kyra|keira|kiera|kiara|kiyara|kyara|कियारा|किरा|कीरा|किआरा)(?=[\\s,.:!?-]|$)[\\s,.:!-]*", I)
 
     /** Removes the wake word ("Hey Kira, ...") and end punctuation; normalises "wi-fi" and "flash light". */
     private val WIFI = Regex("wi[- ]?fi", I)

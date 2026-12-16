@@ -1,0 +1,273 @@
+'use strict';
+// Jobs + Shorts tabs (v5.16). Loaded before dash.js; runs only when a tab is opened, so it can use dash.js helpers (el, card, btn, field, toast, getJson, send ...).
+// Same safety rule as dash.js: job text comes from web scrapers, so it goes in with textContent / .value only, never as markup. Links are opened only if they start with https://.
+
+const plBusy = (button, fn) => async () => {
+  button.disabled = true;
+  const old = [...button.childNodes]; button.replaceChildren('Ruko...');
+  try { await fn(); } catch (e) { toast(String((e && e.message) || e), 'bad'); }
+  button.replaceChildren(...old); button.disabled = false;
+};
+const plButton = (label, fn, cls = '', ic) => { const b = btn(label, null, cls, ic); b.addEventListener('click', plBusy(b, fn)); return b; };
+const plPost = async (path, body) => { const r = await send(path, 'POST', body); if (r.error) throw new Error(r.error); return r; };
+const plSelect = (pairs, value, label) => { const s = el('select', { 'aria-label': label }, pairs.map(([v, t]) => el('option', { value: v }, t))); s.value = value; return s; };
+const plSafeUrl = (u) => (/^https:\/\//i.test(String(u || '')) ? String(u) : '');
+
+// ================================================================= JOBS
+const JOB_STATUS = [['new', 'Naya'], ['queued', 'Queue mein'], ['applied', 'Applied'], ['replied', 'Jawab aaya'], ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Reject'], ['ignored', 'Chhoda']];
+const JOB_LABEL = Object.fromEntries(JOB_STATUS);
+const jobsState = { status: 'new', min: 0, q: '', applyMin: 60, opened: 0, queue: [] };
+
+function jobPill(status) {
+  const good = status === 'interview' || status === 'offer', bad = status === 'rejected';
+  return el('span', { class: 'pill ' + (good ? 'ok' : bad ? 'bad' : '') }, JOB_LABEL[status] || status);
+}
+
+async function jobsTab(v) {
+  const qs = new URLSearchParams({ status: jobsState.status, min: String(jobsState.min || 0), q: jobsState.q || '', limit: '80' });
+  const [d, pv] = await Promise.all([getJson('/jobs?' + qs), getJson('/jobs/profile')]);
+  if (d.error) return v.append(card('briefcase', 'Jobs', el('p', { class: 'dim' }, d.error)));
+  const c = d.counts || {};
+  const refresh = () => openTab('Jobs', true);
+
+  // Resume first while the profile is not ready: the finder cannot search until it knows roles, cities, skills and experience.
+  const profileCardNode = pv.error ? null : profileCard(pv, refresh);
+  if (profileCardNode && !pv.ready) v.append(profileCardNode);
+
+  // ---- tracker numbers
+  v.append(card('briefcase', 'Job tracker', [
+    el('div', { class: 'row' }, JOB_STATUS.map(([k, label]) => el('button', { type: 'button', class: 'pill' + (jobsState.status === k ? ' ok' : ''), onclick: () => { jobsState.status = k; refresh(); } }, `${label}: ${c[k] || 0}`))),
+    el('p', { class: 'dim' }, 'Job finder roz 2 baar chalta hai (7:30 subah, 7 shaam). Naye acche jobs Telegram par aate hain, aur applied jobs par company ka mail aaye to KIRA status khud badal ke bata deti hai.'),
+  ], null, 'hl'));
+
+  // ---- one-click apply
+  const minInput = plSelect([['80', '80%+ (sabse acche)'], ['70', '70%+'], ['60', '60%+'], ['50', '50%+'], ['40', '40%+']], String(jobsState.applyMin), 'Kam se kam match');
+  minInput.addEventListener('change', () => { jobsState.applyMin = Number(minInput.value); });
+  const queueBox = el('div', { class: 'stack' });
+  const paintQueue = (queue) => {
+    jobsState.queue = queue;
+    queueBox.replaceChildren();
+    if (!queue.length) return;
+    const withLink = queue.filter((j) => plSafeUrl(j.apply_link));
+    const status = el('span', { class: 'dim' }, `${jobsState.opened}/${withLink.length} link khule`);
+    const openNext = btn('Agle 5 links kholo', () => {
+      const next = withLink.slice(jobsState.opened, jobsState.opened + 5);
+      if (!next.length) { toast('Saare links khul chuke'); return; }
+      for (const j of next) window.open(plSafeUrl(j.apply_link), '_blank', 'noopener');
+      jobsState.opened += next.length;
+      status.textContent = `${jobsState.opened}/${withLink.length} link khule`;
+      if (jobsState.opened < withLink.length && next.length < 5) toast('Browser ne popup roka: address bar mein "popups allow" karo', 'bad');
+    }, 'pri', 'external');
+    const done = plButton('Sab applied mark karo', async () => {
+      const r = await plPost('/jobs/mark', { ids: queue.map((j) => j.id), status: 'applied' });
+      toast(`${r.changed} job applied mark ho gaye`);
+      jobsState.opened = 0; jobsState.queue = []; jobsState.status = 'applied'; refresh();
+    }, '', 'check');
+    queueBox.append(
+      el('div', { class: 'lbl' }, `${queue.length} job queue mein`),
+      el('p', { class: 'dim' }, 'Har link naye tab mein khulta hai. Login ya captcha wali site par apply aapko khud karna hota hai (KIRA aapki jagah login nahi kar sakti). Sab ho jaye to "Sab applied mark karo" dabao.'),
+      el('div', { class: 'row' }, openNext, done, status),
+      el('div', { class: 'list' }, queue.map((j) => jobRow(j, refresh, true))));
+  };
+  v.append(card('zap', 'Ek click mein apply', [
+    el('p', { class: 'dim' }, 'Sabse acche naye jobs ek saath queue ho jate hain, phir saare apply links batch mein khulte hain.'),
+    field('Kam se kam match', minInput),
+    el('div', { class: 'row' }, plButton('Sab acche jobs apply queue karo', async () => {
+      const r = await plPost('/jobs/apply-all', { min_match: jobsState.applyMin, limit: 25 });
+      jobsState.opened = 0;
+      if (!r.queue.length) toast(`${jobsState.applyMin}%+ ka koi naya job nahi mila`, 'bad');
+      paintQueue(r.queue);
+    }, 'pri', 'zap')),
+    queueBox,
+  ]));
+  if (jobsState.queue.length) paintQueue(jobsState.queue);
+
+  if (profileCardNode && pv.ready) v.append(profileCardNode);
+
+  // ---- filters + list
+  const statusSel = plSelect([...JOB_STATUS, ['active', 'Apply ho chuke (sab)'], ['all', 'Sab']], jobsState.status, 'Status');
+  const minSel = plSelect([['0', 'Koi bhi match'], ['40', '40%+'], ['60', '60%+'], ['80', '80%+']], String(jobsState.min || 0), 'Match');
+  const q = el('input', { placeholder: 'Title ya company dhoondo', value: jobsState.q, 'aria-label': 'Search' });
+  const apply = () => { jobsState.status = statusSel.value; jobsState.min = Number(minSel.value); jobsState.q = q.value.trim(); refresh(); };
+  statusSel.addEventListener('change', apply); minSel.addEventListener('change', apply);
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
+  v.append(card('search', 'Jobs', [
+    el('div', { class: 'two' }, field('Status', statusSel), field('Match', minSel)), field('Dhoondo', q),
+    d.jobs.length ? el('div', { class: 'list' }, d.jobs.map((j) => jobRow(j, refresh, false)))
+      : empty('briefcase', 'Is filter mein koi job nahi', 'Naye jobs finder ke agle run ke baad aayenge. GitHub > Actions > "Job finder" se abhi bhi chala sakte ho.'),
+  ]));
+}
+
+function jobRow(j, refresh, compact) {
+  const url = plSafeUrl(j.apply_link);
+  const sel = plSelect(JOB_STATUS, j.status, 'Status badlo');
+  sel.addEventListener('change', async () => {
+    try { await plPost(`/jobs/${j.id}/status`, { status: sel.value }); toast(`${j.company}: ${JOB_LABEL[sel.value]}`); refresh(); } catch (e) { toast(String(e.message || e), 'bad'); sel.value = j.status; }
+  });
+  return el('div', { class: 'li', style: 'flex-wrap:wrap' },
+    el('div', { class: 'body grow' },
+      el('b', {}, j.title), el('div', { class: 'dim' }, [j.company, j.location, j.salary].filter(Boolean).join(' · ')),
+      el('div', { class: 'faint' }, `${j.match_pct}% match · ${j.source || 'job site'}${j.skills ? ' · ' + j.skills : ''}${j.note ? ' · ' + j.note : ''}`)),
+    jobPill(j.status),
+    url ? el('a', { class: 'btn sm', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Apply') : el('span', { class: 'faint' }, 'link nahi'),
+    compact ? null : sel);
+}
+
+// ================================================================= SHORTS
+async function shortsTab(v) {
+  const d = await getJson('/shorts');
+  if (d.error) return v.append(card('video', 'Roz ka Short', el('p', { class: 'dim' }, d.error)));
+  const done = d.done;
+  const url = done && /^[\w-]{6,20}$/.test(done.video_id) ? 'https://youtu.be/' + done.video_id : '';
+  v.append(card('video', 'Aaj ka Short', [
+    el('div', { class: 'row' },
+      el('span', { class: 'pill ' + (done ? 'ok' : '') }, el('i', { class: 'dot' }), done ? 'Ban gaya' : 'Abhi nahi bana'),
+      el('span', { class: 'pill' }, 'Theme: ' + d.theme), d.streak ? el('span', { class: 'pill' }, `Lagataar ${d.streak} din`) : null),
+    done ? el('div', { class: 'stack' }, el('b', {}, done.title), el('div', { class: 'dim' }, done.topic),
+      done.privacy && done.privacy !== 'public' ? el('p', { class: 'dim' }, `Privacy: ${done.privacy}`) : null,
+      url ? el('a', { class: 'btn sm', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'YouTube par dekho') : null)
+      : el('p', { class: 'dim' }, 'Roz shaam 7 baje (IST) apne-aap banta hai. 9 aur 11 baje do retry bhi hain, aur raat 11:30 tak na bane to KIRA Telegram par bata degi.'),
+  ], null, 'hl'));
+
+  for (const r of (d.list || []).filter((x) => x.privacy === 'private' && !x.dry_run && x.video_id)) {
+    const act = (a) => async () => {
+      if (a === 'ok' && !(await confirmDialog('Public karein?', r.title, 'Haan, public karo', false))) return;
+      toast((await plPost(`/shorts/${r.id}/review/${a}`, {})).message); if (a !== 'redo') openTab('Shorts', true);
+    };
+    v.append(card('video', 'Review karo', [el('b', {}, r.title),
+      el('a', { class: 'btn sm', href: 'https://youtu.be/' + encodeURIComponent(r.video_id), target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Video dekho'),
+      el('div', { class: 'row' }, plButton('Public karo', act('ok'), 'pri', 'check'), plButton('Dobara banao', act('redo'), '', 'refresh'), plButton('Reject', act('no'), 'ghost', 'x'))]));
+  }
+
+  // ---- your own idea: make it now, or save it in the queue (the daily Short takes the oldest queued idea first, then the weekday theme)
+  const idea = el('textarea', { rows: '4', maxlength: '1500', placeholder: 'Apna idea likho: ek line ya poora paragraph.\nJaise: "async void kyun dangerous hai, ek chhota code example ke saath, beginners ke liye"', 'aria-label': 'Short ka idea' });
+  const day = plSelect([['', 'Aaj ka theme'], ...Object.entries(d.themes).map(([k, t]) => [k, `${k.toUpperCase()}: ${t}`])], '', 'Theme din');
+  const second = async () => !done || await confirmDialog('Doosra Short?', 'Aaj ka Short pehle hi ban chuka hai. Yeh doosra Short bhi YouTube par jayega.', 'Haan, banao', false);
+  const make = (dry) => async () => {
+    if (!dry && !(await second())) return;
+    const r = await plPost('/shorts/run', { idea: idea.value.trim(), day: day.value, dry_run: dry, force: !!done });
+    toast(r.message);
+  };
+  const queueIdea = async () => {
+    const r = await plPost('/shorts/ideas', { text: idea.value });
+    toast(r.duplicate ? 'Yeh idea pehle se queue mein hai' : `Queue mein gaya (${r.ideas.length} idea)`); idea.value = ''; openTab('Shorts', true);
+  };
+  v.append(card('bulb', 'Apna idea do', d.can_trigger ? [
+    el('p', { class: 'dim' }, 'Idea likhte hi KIRA usse brief, script, editor-pass aur 60 second ki jaanch se guzar ke Short banati hai. Khali chhodo to queue ka agla idea (nahi to aaj ka theme) use hota hai.'),
+    field('Idea', idea), field('Theme (optional)', day),
+    el('div', { class: 'row' }, plButton('Abhi banao', make(false), 'pri', 'zap'), plButton('Queue mein daalo', queueIdea, '', 'plus'), plButton('Test (upload nahi)', make(true), 'ghost', 'check')),
+  ] : [
+    el('p', { class: 'dim' }, 'Idea queue mein daal sakte ho: roz ka Short pehle queue ka idea lega. "Abhi banao" button tab chalega jab Worker mein GITHUB_TOKEN aur GITHUB_REPO set honge (docs/SHORTS.md).'),
+    field('Idea', idea), el('div', { class: 'row' }, plButton('Queue mein daalo', queueIdea, 'pri', 'plus')),
+  ]));
+
+  v.append(card('archive', `Idea queue (${d.ideas.length})`, d.ideas.length ? el('div', { class: 'list' }, d.ideas.map((i, n) =>
+    el('div', { class: 'li', style: 'flex-wrap:wrap' },
+      el('div', { class: 'body grow', style: 'flex:1 1 14rem' }, el('b', {}, n === 0 ? `#${i.id} · agla Short` : `#${i.id}`), el('div', { class: 'dim', style: 'white-space:pre-wrap' }, i.text.length > 240 ? i.text.slice(0, 240) + '...' : i.text)),
+      d.can_trigger ? plButton('Abhi banao', async () => {
+        if (!(await second())) return;
+        const r = await plPost('/shorts/run', { idea_id: i.id, force: !!done }); toast(r.message);
+      }, 'sm', 'zap') : null,
+      plButton('Hatao', async () => { await plPost(`/shorts/ideas/${i.id}/drop`, {}); openTab('Shorts', true); }, 'sm ghost', 'x'))))
+    : empty('bulb', 'Queue khali hai', 'Ideas daalte jao: roz ka Short unhe ek-ek karke banayega. Queue khali ho to theme se banega.')));
+
+  v.append(card('calendar', 'Hafte ka plan', el('div', { class: 'list' }, Object.entries(d.themes).map(([k, t]) =>
+    el('div', { class: 'li' }, el('b', { style: 'width:3rem' }, k.toUpperCase()), el('div', { class: 'body grow' }, t), k === dayKeyOf(d.today) ? el('span', { class: 'pill ok' }, 'Aaj') : null))),
+    btn('Theme badalne ka tareeka', () => toast('GitHub repo mein shorts/config/weekly_plan.json edit karo'), 'sm ghost')));
+
+  v.append(card('history', 'Pichhle Shorts', d.list.length ? el('div', { class: 'list' }, d.list.map((s) => {
+    const u = /^[\w-]{6,20}$/.test(s.video_id) ? 'https://youtu.be/' + s.video_id : '';
+    return el('div', { class: 'li' }, el('div', { class: 'body grow' }, el('b', {}, s.title), el('div', { class: 'faint' }, `${when(s.ts)} · ${s.theme || ''}${s.dry_run ? ' · dry run' : ''}${s.privacy && s.privacy !== 'public' && !s.dry_run ? ' · ' + s.privacy : ''}`)),
+      u ? el('a', { class: 'btn sm', href: u, target: '_blank', rel: 'noopener noreferrer' }, icon('external')) : null);
+  })) : empty('video', 'Abhi koi Short record nahi', 'Pehla Short banne ke baad yahan dikhega.')));
+}
+function dayKeyOf(istDay) { return ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(istDay + 'T12:00:00+05:30').getUTCDay()]; }
+
+// ================================================================= RESUME + PROFILE
+const PROFILE_FIELDS = [
+  ['Search ke liye', [['roles', 'Roles', 'list'], ['locations', 'Shehar', 'list'], ['skills', 'Skills', 'list'], ['experience_years', 'Experience (saal)', 'number'], ['work_mode', 'Kaisa kaam', 'choice']]],
+  ['Apply karte waqt kaam aane wale jawab', [['expected_ctc', 'Expected salary', 'text'], ['current_ctc', 'Abhi ki salary', 'text'], ['notice_period', 'Notice period', 'text']]],
+  ['Aapki details', [['name', 'Naam', 'text'], ['headline', 'Ek line mein parichay', 'text'], ['email', 'Email', 'text'], ['phone', 'Phone', 'text'], ['linkedin', 'LinkedIn', 'text'], ['github', 'GitHub', 'text'], ['portfolio', 'Portfolio', 'text'], ['education', 'Padhai', 'text'], ['summary', 'Summary', 'text']]],
+];
+const WORK_LABEL = { onsite: 'Office se', hybrid: 'Hybrid', remote: 'Remote', any: 'Koi bhi' };
+const plShow = (p, k) => (Array.isArray(p[k]) ? p[k].join(', ') : p[k] == null ? '' : String(p[k]));
+
+const plReadFile = (file) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onerror = () => reject(new Error('File padh nahi paayi.'));
+  r.onload = () => resolve(String(r.result));
+  if (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/')) r.readAsText(file); else r.readAsDataURL(file);
+});
+
+function profileCard(pv, refresh) {
+  const p = pv.profile, missing = new Map(pv.questions.map((q) => [q.key, q]));
+  const must = pv.questions.filter((q) => q.required);
+  const inputs = {};
+  const inputFor = (key, kind) => {
+    const q = missing.get(key);
+    let i;
+    if (kind === 'choice') { i = plSelect([['', '-'], ...Object.entries(WORK_LABEL)], p.work_mode || '', 'Kaisa kaam'); }
+    else { i = el('input', { type: kind === 'number' ? 'number' : 'text', step: kind === 'number' ? '0.5' : null, min: kind === 'number' ? '0' : null, value: plShow(p, key), placeholder: (q && q.hint) || '' }); }
+    inputs[key] = { node: i, start: plShow(p, key) };
+    return i;
+  };
+  const fieldRow = ([key, label, kind]) => {
+    const q = missing.get(key);
+    return field(q ? `${label}${q.required ? ' (zaroori)' : ''}` : label, inputFor(key, kind));
+  };
+  const allFields = PROFILE_FIELDS.flatMap(([, fs]) => fs);
+  const askNow = allFields.filter(([k]) => missing.has(k) && missing.get(k).required);
+  const save = plButton('Save karo', async () => {
+    const patch = {};
+    for (const [k, { node, start }] of Object.entries(inputs)) if (node.value !== start) patch[k] = node.value;
+    if (!Object.keys(patch).length) { toast('Kuch badla nahi'); return; }
+    await plPost('/jobs/profile', patch); toast('Profile save ho gaya'); refresh();
+  }, 'pri', 'check');
+
+  const file = el('input', { type: 'file', accept: '.pdf,.docx,.txt,.md,application/pdf', 'aria-label': 'Resume file' });
+  const upload = plButton(pv.resume ? 'Naya resume upload karo' : 'Resume upload karo', async () => {
+    const f = file.files && file.files[0];
+    if (!f) { toast('Pehle resume file chuno', 'bad'); return; }
+    if (f.size > 4_000_000) { toast('Resume 4 MB se chhota hona chahiye', 'bad'); return; }
+    const raw = await plReadFile(f);
+    const body = /\.(txt|md)$/i.test(f.name) || f.type.startsWith('text/') ? { name: f.name, text: raw } : { name: f.name, mime: f.type, b64: raw.slice(raw.indexOf(',') + 1) };
+    const r = await plPost('/jobs/resume', body);
+    toast(r.method === 'ai' ? 'Resume padh li. Details neeche dekho aur jo kam hai bharo.' : 'Resume ka text mil gaya (AI abhi busy tha, isliye kuch details khud bharni hongi).');
+    refresh();
+  }, 'pri', 'upload');
+
+  const pasted = el('textarea', { rows: '5', placeholder: 'Ya resume ka text yahan paste karo', 'aria-label': 'Resume text' });
+  const usePasted = plButton('Paste kiya text padho', async () => {
+    if (pasted.value.trim().length < 80) { toast('Thoda aur text paste karo', 'bad'); return; }
+    await plPost('/jobs/resume', { name: 'pasted-resume.txt', text: pasted.value }); toast('Padh liya'); refresh();
+  }, 'sm', 'check');
+
+  const status = pv.ready
+    ? el('span', { class: 'pill ok' }, el('i', { class: 'dot' }), 'Job search ke liye profile taiyaar')
+    : el('span', { class: 'pill bad' }, el('i', { class: 'dot' }), `${must.length} zaroori cheez baaki`);
+
+  const ask = askNow.length ? el('div', { class: 'stack' },
+    el('div', { class: 'lbl' }, 'KIRA ko resume mein yeh nahi mila. Yahan bhar do:'), el('div', { class: 'two' }, askNow.map(fieldRow))) : null;
+
+  const rest = PROFILE_FIELDS.map(([title, fs]) => {
+    const shown = fs.filter(([k]) => !askNow.some(([a]) => a === k));
+    return shown.length ? el('div', { class: 'stack' }, el('div', { class: 'lbl' }, title), el('div', { class: 'two' }, shown.map(fieldRow))) : null;
+  });
+
+  const copies = ['expected_ctc', 'current_ctc', 'notice_period', 'email', 'phone', 'linkedin'].filter((k) => p[k]).map((k) =>
+    el('button', { type: 'button', class: 'pill', onclick: () => copyText(String(p[k])) }, `${(allFields.find(([a]) => a === k) || [0, k])[1]}: ${p[k]}`));
+
+  return card('upload', 'Resume aur profile', [
+    el('div', { class: 'row' }, status, pv.resume ? el('span', { class: 'pill' }, `Resume: ${pv.resume.name || 'uploaded'}`) : null),
+    el('p', { class: 'dim' }, 'Resume (PDF, DOCX ya TXT) upload karo. KIRA usse roles, shehar, skills aur experience nikaalti hai, aur job finder ab isi profile se dhoondhta hai. Jo resume mein nahi hota woh yahan se bhar sakte ho. Aapke bhare hue jawab naya resume dalne par bhi nahi badalte.'),
+    el('div', { class: 'row' }, el('div', { class: 'grow' }, file), upload),
+    el('details', {}, el('summary', { class: 'dim' }, 'Text paste karna chahte ho?'), pasted, usePasted),
+    ask,
+    el('details', { open: pv.ready ? null : '' }, el('summary', { class: 'dim' }, 'Poora profile dekho / badlo'), el('div', { class: 'stack' }, rest)),
+    el('div', { class: 'row' }, save, pv.resume ? plButton('Resume hatao', async () => {
+      if (!(await confirmDialog('Resume hatao?', 'Resume ka text mit jayega. Profile ki details rahengi.', 'Haan, hatao'))) return;
+      await plPost('/jobs/resume/delete', {}); refresh();
+    }, 'ghost sm', 'x') : null),
+    copies.length ? el('div', { class: 'stack' }, el('div', { class: 'lbl' }, 'Apply form mein chahiye? Dabao, copy ho jayega'), el('div', { class: 'row' }, copies)) : null,
+  ], null, pv.ready ? '' : 'hl');
+}

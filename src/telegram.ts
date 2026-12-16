@@ -1,3 +1,6 @@
+import { reviewShort } from './shorts/review.ts';
+import { jobsCommand, JOBS_DONE_MARKUP } from './jobs/commands.ts';
+import { shortsCommand } from './shorts/commands.ts';
 import type { Env } from './types.ts';
 import { getSetting, setSetting, audit, getUsage, isStopped } from './db.ts';
 import { handleText } from './brain/agent.ts';
@@ -90,6 +93,8 @@ Seedha likho ya VOICE MESSAGE bhejo (koi / command type karne ki zaroorat nahi):
 /pair - phone app jodne ka code, /devices, /revoke <id>
 /wa allow|deny <naam>, /wa list - WhatsApp mein kinke message padhun
 /health - system ki sehat aur free quota
+/jobs - job tracker, "/jobs apply all" se ek saath apply queue (poori list: /jobs help)
+/short - roz ka YouTube Short ka haal, "/short now" abhi banao (poori list: /short help)
 /automations - apne-aap chalne wale kaam
 /backup - abhi backup file maango (har Sunday apne-aap)
 /disconnect_google - Google hatao
@@ -107,10 +112,15 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
   if (uid) await setSetting(env, 'last_update_id', String(uid));
 
   if (cb) {
-    const [kind, id] = String(cb.data ?? '').split(':');
+    const [kind, id, id2] = String(cb.data ?? '').split(':');
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id });
     if (kind === 'ap') await sendMessage(env, chatId, await approvePending(env, id));
     else if (kind === 'rj') await sendMessage(env, chatId, await rejectPending(env, id));
+    else if (kind === 'sr') await sendMessage(env, chatId, await reviewShort(env, id, Number(id2)));
+    else if (kind === 'jb') { // v5.16: buttons under the new-jobs message: queue everything / mark the queue as applied
+      const r = await jobsCommand(env, id === 'all' ? '/jobs apply all' : '/jobs done all');
+      await sendMessage(env, chatId, r ?? 'Jobs command nahi chala.', id === 'all' && r && /jobs done all/.test(r) ? JOBS_DONE_MARKUP : undefined);
+    }
     else if (kind === 'seo') { // v5.7: "SEO sudharo" button under the new-video message: draft now, then an approval card (nothing is changed before Approve)
       try {
         const d = await executeTool(env, 'studio_seo_audit', { video_id: id }, 'owner', { locked: false });
@@ -241,6 +251,12 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
   if (text === '/location') { await sendMessage(env, chatId, (await locationLine(env, true)) ?? 'Location abhi nahi mili. Phone app kholo, ya Telegram mein Location share karo.'); return; }
   const flag = await flagCommand(env, text);
   if (flag !== null) { await sendMessage(env, chatId, flag); return; }
+
+  const jobs = await jobsCommand(env, text);
+  if (jobs !== null) { await sendMessage(env, chatId, jobs, /^\/jobs?\s+apply/i.test(text) && /jobs done all/.test(jobs) ? JOBS_DONE_MARKUP : undefined); return; }
+
+  const short = await shortsCommand(env, text);
+  if (short !== null) { await sendMessage(env, chatId, short); return; }
 
   const friday = await fridayCommand(env, text);
   if (friday !== null) { await sendMessage(env, chatId, friday); return; }

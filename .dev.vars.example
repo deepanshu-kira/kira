@@ -22,3 +22,10 @@ STOCK_WEBHOOK_SECRET=
 # Optional (v5.10): web search keys. Without them KIRA uses DuckDuckGo (no key). Tavily and Brave both have free plans.
 TAVILY_API_KEY=
 BRAVE_API_KEY=
+
+# v5.16: daily Shorts + job finder (see docs/SHORTS.md and docs/JOBS.md)
+# INGEST_KEY: any random 16+ character string. The GitHub workflows send it so they can hand results to KIRA. Use the SAME value as the GitHub secret INGEST_KEY.
+INGEST_KEY=
+# Only for the "Abhi Short banao" button and "/short now". Token = GitHub fine-grained token, repo access to this repo, permission "Actions: Read and write".
+GITHUB_TOKEN=
+GITHUB_REPO=owner/repo

@@ -1,0 +1,43 @@
+import type { Env } from '../types.ts';
+import { istDateKey } from '../lib/time.ts';
+import { markIdeaUsed } from './ideas.ts';
+
+// v5.16 Shorts: history of the Shorts the GitHub pipeline made (it posts each one to /ingest/short).
+export interface ShortRow { id: number; ist_day: string; theme: string; topic: string; title: string; video_id: string; privacy: string; dry_run: number; ts: number }
+const KEEP = 200;
+const t = (v: unknown, max: number) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+
+/** Saves one Short. A second record for the same day + video id is ignored (the workflow can retry). Returns null for junk. */
+export async function recordShort(env: Env, raw: any, now = Date.now()): Promise<ShortRow | null> {
+  if (!raw || typeof raw !== 'object') return null;
+  const day = t(raw.ist_day, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !t(raw.title, 200)) return null;
+  const videoId = /^[\w-]{6,20}$/.test(t(raw.video_id, 20)) ? t(raw.video_id, 20) : '';
+  const dup = videoId ? await env.DB.prepare('SELECT id FROM shorts WHERE ist_day=? AND video_id=?').bind(day, videoId).first<{ id: number }>() : null;
+  if (dup) return env.DB.prepare('SELECT * FROM shorts WHERE id=?').bind(dup.id).first<ShortRow>();
+  const r = await env.DB.prepare('INSERT INTO shorts(ist_day,theme,topic,title,video_id,privacy,dry_run,ts) VALUES(?,?,?,?,?,?,?,?)')
+    .bind(day, t(raw.theme, 80), t(raw.topic, 200), t(raw.title, 200), videoId, t(raw.privacy, 12), raw.dry_run ? 1 : 0, now).run();
+  await env.DB.prepare('DELETE FROM shorts WHERE id <= (SELECT MAX(id) - ? FROM shorts)').bind(KEEP).run();
+  const ideaId = Number(raw.idea_id);
+  if (!raw.dry_run && Number.isInteger(ideaId) && ideaId > 0) await markIdeaUsed(env, ideaId, day); // a dry run leaves the idea queued
+  return env.DB.prepare('SELECT * FROM shorts WHERE id=?').bind(Number(r.meta.last_row_id)).first<ShortRow>();
+}
+
+export async function listShorts(env: Env, limit = 14): Promise<ShortRow[]> {
+  const { results } = await env.DB.prepare('SELECT * FROM shorts ORDER BY id DESC LIMIT ?').bind(Math.max(1, Math.min(60, limit))).all<ShortRow>();
+  return results;
+}
+
+/** Today's real (not dry-run) Short, if it was made. */
+export async function todaysShort(env: Env, now = Date.now()): Promise<ShortRow | null> {
+  return env.DB.prepare('SELECT * FROM shorts WHERE ist_day=? AND dry_run=0 ORDER BY id DESC LIMIT 1').bind(istDateKey(new Date(now))).first<ShortRow>();
+}
+
+/** Days in a row (ending today or yesterday) that have a real Short. */
+export function streak(days: string[], today: string): number {
+  const have = new Set(days);
+  let n = 0, d = new Date(`${today}T12:00:00Z`);
+  if (!have.has(today)) d = new Date(d.getTime() - 86_400_000); // today may simply not be done yet
+  while (have.has(d.toISOString().slice(0, 10))) { n++; d = new Date(d.getTime() - 86_400_000); }
+  return n;
+}

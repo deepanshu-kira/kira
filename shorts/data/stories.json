@@ -1,0 +1,80 @@
+{
+  "series": [
+    {
+      "id": "20261217-karna-s-ultimate-sacrifice-the-unseen-tr",
+      "theme_key": "mahabharat",
+      "theme": "Mahabharat Ki Kahani",
+      "title": "Karna's Ultimate Sacrifice: The Unseen Truth",
+      "parts_total": 2,
+      "started_day": "2026-12-17",
+      "bible": {
+        "title": "Karna's Ultimate Sacrifice: The Unseen Truth",
+        "title_hi": "कर्ण का महादान: कवच-कुंडल का रहस्य",
+        "source": "Mahabharat, Vana Parva",
+        "variation_note": "विभिन्न पुराणों में इंद्र के छल और कर्ण की दानवीरता के विवरण अलग-अलग विस्तार में मिलते हैं।",
+        "moral": "सच्चा दान वही है जिसे जानकर भी किया जाए और बदले में कुछ न माँगा जाए।",
+        "parts_total": 2,
+        "art_style": "Epic Indian mythological illustration, dramatic cinematic lighting, rich saffron, crimson and gold palette, ancient Dwapara-era armour, jewellery and silk, painterly detail inspired by classical Raja Ravi Varma paintings.",
+        "characters": [
+          {
+            "id": "karna",
+            "name": "Karna",
+            "hindi": "कर्ण",
+            "look": "A young, valiant warrior in his late 20s, with a broad, muscular build and glowing sun-kissed skin. He has sharp, noble features, deep eyes, and long dark hair flowing from under a simple warrior's headband. He wears traditional golden kavach-kundal fused to his chest and ears, adorned in simple yet regal silk dhotis."
+          },
+          {
+            "id": "indra",
+            "name": "Indra",
+            "hindi": "देवराज इंद्र",
+            "look": "A powerful deity appearing as an elderly, frail Brahmin. He has a wise, wrinkled face, white flowing beard, and gentle eyes. He wears simple, faded saffron robes, carries a wooden staff, and holds a humble begging bowl, concealing his divine radiance under the guise of an old man."
+          }
+        ],
+        "parts": [
+          {
+            "part": 1,
+            "summary": "Karna, known for his morning charity, prepares to give alms after his daily sun worship. An old Brahmin approaches him with a strange request. Karna senses something unusual but remains committed to his vow of never turning away a seeker. The Brahmin asks for the kavach-kundal, the source of Karna's immortality.",
+            "beats": [
+              "Karna finishes his prayers to the rising sun.",
+              "He announces his readiness to grant any wish.",
+              "A weak, elderly Brahmin approaches him with a trembling voice.",
+              "Karna offers gold, jewels, and cattle, but the Brahmin refuses.",
+              "The Brahmin asks for the kavach-kundal that protects Karna's life.",
+              "Karna pauses, realizing the true identity of the seeker."
+            ],
+            "ending": "Karna smiles, knowing this is a trap to weaken him for Arjuna, but his word as a Danveer is at stake."
+          },
+          {
+            "part": 2,
+            "summary": "Karna decides to fulfill the Brahmin's wish despite knowing the danger it brings. With a steady hand, he uses a knife to peel the divine armor from his own body. Indra, revealed in his true form, is stunned by such an immense sacrifice. Karna blesses the king of gods, proving that his character is greater than his weapons.",
+            "beats": [
+              "Karna picks up his blade to fulfill the impossible demand.",
+              "He begins to cut the divine kavach from his skin without a flinch.",
+              "Blood flows, but Karna's face remains calm and radiant.",
+              "He removes the kundals from his ears and offers them to the Brahmin.",
+              "The Brahmin transforms into the majestic Lord Indra.",
+              "Indra offers a boon, but Karna refuses, saying charity is his duty.",
+              "Indra departs, humbled by the mortal's unmatched generosity."
+            ],
+            "ending": "Karna stands wounded but victorious in spirit, leaving behind a legacy of sacrifice that transcends the battlefield."
+          }
+        ],
+        "theme_key": "mahabharat",
+        "theme": "Mahabharat Ki Kahani"
+      },
+      "parts_done": [
+        {
+          "part": 1,
+          "video_id": "DNwjp8dJ2s8",
+          "day": "2026-12-17",
+          "title": "Karna's Ultimate Sacrifice: The Unseen Truth (Part 1/2)",
+          "summary": "Karna, known for his morning charity, prepares to give alms after his daily sun worship. An old Brahmin approaches him with a strange request. Karna senses something unusual but remains committed to his vow of never turning away a seeker. The Brahmin asks for the kavach-kundal, the source of Karna's immortality.",
+          "last_line": "क्या दानवीर कर्ण अपना प्राण त्याग देंगे? जानने के लिए अगला भाग देखिए।",
+          "privacy": "private"
+        }
+      ],
+      "status": "open",
+      "next_part": 2,
+      "due_day": "2026-12-18"
+    }
+  ]
+}

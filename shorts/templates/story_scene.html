@@ -1,0 +1,201 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: HindDev; font-weight: 700; src: url("fonts/hind-devanagari-700-normal.woff2") format("woff2"); unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+  @font-face { font-family: HindDev; font-weight: 600; src: url("fonts/hind-devanagari-600-normal.woff2") format("woff2"); unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+  @font-face { font-family: HindLat; font-weight: 700; src: url("fonts/hind-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: HindLat; font-weight: 600; src: url("fonts/hind-latin-600-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: TiroDev; font-weight: 400; src: url("fonts/tiro-devanagari-hindi-devanagari-400-normal.woff2") format("woff2"); unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+25CC, U+A830-A839, U+A8E0-A8FF; }
+  @font-face { font-family: TiroDev; font-weight: 400; src: url("fonts/tiro-devanagari-hindi-latin-400-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; font-family: HindLat, HindDev, sans-serif; font-weight: 700; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; color: #fff; background: #0b0614; }
+  .layer { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+  .img { object-fit: cover; will-change: transform, opacity; transform-origin: 50% 50%; }
+  #grade { mix-blend-mode: normal; }
+  #vignette { background: radial-gradient(ellipse 75% 62% at 50% 46%, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%); }
+  #shade { background: linear-gradient(to bottom, rgba(0,0,0,.45) 0, rgba(0,0,0,0) 17%, rgba(0,0,0,0) 56%, rgba(0,0,0,.62) 80%, rgba(0,0,0,.78) 100%); }
+  #fx { pointer-events: none; }
+  #seg { position: absolute; top: 34px; left: 48px; right: 48px; height: 9px; display: flex; gap: 8px; }
+  #seg i { flex: 1; background: rgba(255,255,255,.28); border-radius: 5px; overflow: hidden; }
+  #seg b { display: block; height: 100%; background: #ffd93d; width: 0; }
+  #badge { position: absolute; top: 70px; left: 48px; display: flex; align-items: center; gap: 14px; font-size: 34px; letter-spacing: 1px; padding: 8px 24px; border-radius: 30px; background: rgba(12,6,24,.55); border: 2.5px solid rgba(255,217,61,.85); color: #ffe9a8; }
+  #badge .dot { width: 12px; height: 12px; border-radius: 50%; background: #ffd93d; }
+  #badge .th { color: #fff; font-weight: 600; opacity: .92; }
+  #title { position: absolute; left: 60px; right: 60px; top: 250px; text-align: center; }
+  #title .hi { font-family: TiroDev, HindDev, serif; font-weight: 400; font-size: 112px; line-height: 1.18; color: #ffe9a8; text-shadow: 0 0 34px rgba(255,170,40,.75), 0 6px 0 #2a0f05, 0 12px 30px rgba(0,0,0,.7); }
+  #title .en { margin-top: 18px; font-size: 40px; letter-spacing: 7px; text-transform: uppercase; color: #fff; text-shadow: 0 4px 14px rgba(0,0,0,.85); }
+  #title svg { display: block; margin: 20px auto 0; }
+  #cap { position: absolute; left: 64px; right: 64px; top: 1250px; height: 300px; display: flex; align-items: center; justify-content: center; text-align: center; }
+  #cap .line { font-family: HindDev, HindLat, sans-serif; font-weight: 700; font-size: 86px; line-height: 1.3; color: #fff;
+    text-shadow: -5px -5px 0 #130a22, 5px -5px 0 #130a22, -5px 5px 0 #130a22, 5px 5px 0 #130a22, 0 -6px 0 #130a22, 0 7px 0 #130a22, -6px 0 0 #130a22, 6px 0 0 #130a22, 0 12px 26px rgba(0,0,0,.7); }
+  #cap .w { display: inline-block; margin: 0 .13em; }
+  #cap .w.on { color: #ffd93d; }
+  #end { position: absolute; left: 70px; right: 70px; top: 300px; text-align: center; padding: 34px 30px 38px; border-radius: 40px; background: linear-gradient(160deg, rgba(34,12,52,.82), rgba(12,6,24,.82)); border: 4px solid rgba(255,217,61,.9); box-shadow: 0 0 60px rgba(255,170,40,.35); }
+  #end .k { font-size: 36px; letter-spacing: 8px; color: #ffd93d; text-transform: uppercase; }
+  #end .big { margin-top: 10px; font-family: TiroDev, HindDev, serif; font-weight: 400; font-size: 100px; line-height: 1.2; color: #fff; text-shadow: 0 0 24px rgba(255,170,40,.6); }
+  #end .big.moral { font-size: 62px; line-height: 1.35; }
+  #end .sub { margin-top: 14px; font-size: 42px; color: #ffe9a8; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img id="prev" class="layer img" alt="" style="display:none" />
+  <img id="photo" class="layer img" alt="" />
+  <div id="grade" class="layer"></div>
+  <svg id="fx" class="layer" viewBox="0 0 1080 1920"></svg>
+  <div id="vignette" class="layer"></div>
+  <div id="shade" class="layer"></div>
+  <div id="seg"></div>
+  <div id="badge"></div>
+  <div id="title"></div>
+  <div id="end"></div>
+  <div id="cap"></div>
+</div>
+<script>
+let SCENE = null;
+const GRADE = { divine: "rgba(255,186,70,.16)", battle: "rgba(214,48,24,.17)", sorrow: "rgba(70,92,150,.24)", mystery: "rgba(80,44,140,.24)", joy: "rgba(255,160,64,.10)", suspense: "rgba(0,76,96,.24)", calm: "rgba(255,206,150,.08)" };
+
+function clamp01(x) { return Math.max(0, Math.min(1, x)); }
+function smooth(x) { x = clamp01(x); return x * x * (3 - 2 * x); }
+function esc(s) { return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"); }
+
+async function setScene(scene) {
+  SCENE = scene;
+  const photo = document.getElementById("photo"), prev = document.getElementById("prev");
+  photo.src = scene.image || "";
+  if (scene.prev_image) { prev.src = scene.prev_image; prev.style.display = "block"; } else { prev.removeAttribute("src"); prev.style.display = "none"; }
+  await Promise.all([photo.decode().catch(() => {}), scene.prev_image ? prev.decode().catch(() => {}) : Promise.resolve()]);
+  document.getElementById("end").innerHTML = ""; document.getElementById("end").dataset.kind = ""; document.getElementById("title").innerHTML = "";
+  document.getElementById("seg").innerHTML = Array.from({ length: scene.total }, () => "<i><b></b></i>").join("");
+  const badge = [];
+  if (scene.parts_total > 1) badge.push(`<span>भाग ${scene.part}/${scene.parts_total}</span><span class="dot"></span>`);
+  badge.push(`<span class="th">${esc(scene.theme_label || "")}</span>`);
+  document.getElementById("badge").innerHTML = badge.join("");
+  renderFrame(0);
+}
+
+// camera move: k runs 0..1 over the scene; every move keeps the scale >= 1.05 so no edge is ever revealed
+function cam(kind, k, t, battle) {
+  const e = smooth(k);
+  let s = 1.1, x = 0, y = 0;
+  if (kind === "zoom_in") s = 1.05 + 0.13 * e;
+  else if (kind === "zoom_out") s = 1.18 - 0.13 * e;
+  else if (kind === "pan_left") { s = 1.13; x = 46 - 92 * e; }
+  else if (kind === "pan_right") { s = 1.13; x = -46 + 92 * e; }
+  else if (kind === "tilt_up") { s = 1.13; y = 60 - 120 * e; }
+  else if (kind === "tilt_down") { s = 1.13; y = -60 + 120 * e; }
+  s += 0.004 * Math.sin(t * 1.6);
+  if (battle) { x += Math.sin(t * 23) * 3.2; y += Math.cos(t * 19) * 3.2; }
+  return `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${s.toFixed(4)})`;
+}
+
+function renderImages(t) {
+  const L = SCENE.length, k = t / L, photo = document.getElementById("photo"), prev = document.getElementById("prev");
+  const battle = SCENE.mood === "battle";
+  photo.style.transform = cam(SCENE.camera, k, t, battle);
+  const fade = SCENE.prev_image ? smooth(t / 0.45) : 1;
+  photo.style.opacity = String(SCENE.prev_image ? fade : Math.min(1, 0.35 + t / 0.3));
+  if (SCENE.prev_image) prev.style.transform = cam(SCENE.prev_camera || "zoom_in", 1, 0, false);
+  document.getElementById("grade").style.background = GRADE[SCENE.mood] || GRADE.calm;
+}
+
+// ---------------------------------------------------------------- mood particles (deterministic in t)
+function rnd(i, salt) { const v = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return v - Math.floor(v); }
+function renderFx(t) {
+  const m = SCENE.mood, parts = [];
+  if (m === "divine" || m === "calm") {
+    const n = m === "divine" ? 30 : 14;
+    for (let i = 0; i < n; i++) {
+      const x = rnd(i, 1) * 1080 + Math.sin(t * 0.7 + i) * 26, y = 1980 - ((rnd(i, 2) * 2100 + t * (30 + rnd(i, 3) * 55)) % 2100), r = 3 + rnd(i, 4) * 7;
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="#ffd77a" opacity="${(0.25 + 0.5 * Math.abs(Math.sin(t * 2 + i))).toFixed(2)}"/>`);
+    }
+  } else if (m === "battle") {
+    for (let i = 0; i < 34; i++) {
+      const x = rnd(i, 1) * 1080 + Math.sin(t * 2 + i) * 40, y = 1960 - ((rnd(i, 2) * 2000 + t * (120 + rnd(i, 3) * 160)) % 2000), r = 2 + rnd(i, 4) * 5;
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${rnd(i, 5) > 0.5 ? "#ff9a3d" : "#ff5a2a"}" opacity="${(0.35 + 0.5 * rnd(i, 6)).toFixed(2)}"/>`);
+    }
+  } else if (m === "joy") {
+    for (let i = 0; i < 18; i++) {
+      const x = rnd(i, 1) * 1080 + Math.sin(t * 1.2 + i) * 60, y = -60 + ((rnd(i, 2) * 2100 + t * (60 + rnd(i, 3) * 70)) % 2100), rot = (t * 90 + i * 40) % 360;
+      parts.push(`<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="9" ry="16" transform="rotate(${rot.toFixed(0)} ${x.toFixed(1)} ${y.toFixed(1)})" fill="${rnd(i, 5) > 0.5 ? "#ff9ec2" : "#ffb35c"}" opacity=".7"/>`);
+    }
+  } else if (m === "sorrow") {
+    for (let i = 0; i < 46; i++) {
+      const x = rnd(i, 1) * 1180 - 50, y = -80 + ((rnd(i, 2) * 2100 + t * (520 + rnd(i, 3) * 200)) % 2100);
+      parts.push(`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(x - 9).toFixed(1)}" y2="${(y + 44).toFixed(1)}" stroke="#cfdcff" stroke-width="2" opacity=".28"/>`);
+    }
+  } else {  // mystery, suspense: drifting mist and a few fireflies
+    for (let i = 0; i < 4; i++) {
+      const x = ((rnd(i, 1) * 1400 + t * (14 + i * 6)) % 1500) - 200, y = 1100 + rnd(i, 2) * 600;
+      parts.push(`<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="420" ry="90" fill="#cfe9ff" opacity="0.07"/>`);
+    }
+    for (let i = 0; i < 10; i++) {
+      const x = rnd(i, 1) * 1080 + Math.sin(t * 0.8 + i * 2) * 50, y = 600 + rnd(i, 2) * 1000 + Math.cos(t * 0.6 + i) * 40;
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#b9ffd9" opacity="${(0.2 + 0.7 * Math.abs(Math.sin(t * 1.5 + i * 3))).toFixed(2)}"/>`);
+    }
+  }
+  document.getElementById("fx").innerHTML = parts.join("");
+}
+
+// ---------------------------------------------------------------- UI: progress, title, captions, end banner
+function renderProgress(t) {
+  const bars = document.querySelectorAll("#seg b");
+  bars.forEach((b, i) => { b.style.width = i < SCENE.index ? "100%" : i === SCENE.index ? `${(100 * clamp01(t / SCENE.length)).toFixed(1)}%` : "0%"; });
+}
+
+const ORNAMENT = '<svg width="360" height="26" viewBox="0 0 360 26"><path d="M0 13H150M210 13H360" stroke="#ffd93d" stroke-width="3" opacity=".85"/><path d="M180 1l12 12-12 12-12-12z" fill="#ffd93d"/><circle cx="156" cy="13" r="4" fill="#ffd93d"/><circle cx="204" cy="13" r="4" fill="#ffd93d"/></svg>';
+function renderTitle(t) {
+  const box = document.getElementById("title");
+  if (SCENE.index !== 0 || !SCENE.title_hi) { box.innerHTML = ""; return; }
+  const a = smooth((t - 0.15) / 0.5) * (1 - smooth((t - 2.6) / 0.5));
+  if (a <= 0.01) { box.innerHTML = ""; return; }
+  if (!box.firstChild) box.innerHTML = `<div class="hi">${esc(SCENE.title_hi)}</div><div class="en">${esc(SCENE.title_en || "")}</div>${ORNAMENT}`;
+  box.style.opacity = a.toFixed(3);
+  box.style.transform = `translateY(${((1 - a) * 28).toFixed(1)}px)`;
+}
+
+function renderCaptions(t) {
+  const box = document.getElementById("cap");
+  const ch = (SCENE.captions || []).find(c => t >= c.start && t < c.end);
+  if (!ch) { box.innerHTML = ""; return; }
+  let cur = -1;
+  ch.words.forEach((w, i) => { if (t >= w.start - 0.02) cur = i; });
+  const age = clamp01((t - ch.start) / 0.14);
+  box.innerHTML = `<div class="line" style="opacity:${age.toFixed(2)};transform:translateY(${((1 - age) * 18).toFixed(1)}px) scale(${(0.96 + 0.04 * age).toFixed(3)})">` +
+    ch.words.map((w, i) => `<span class="w${i === cur ? " on" : ""}">${esc(w.text)}</span>`).join(" ") + "</div>";
+}
+
+function renderEnd(t) {
+  const box = document.getElementById("end");
+  const kind = SCENE.end_kind;
+  const start = SCENE.length - (SCENE.end_seconds || 3);
+  if (!kind || kind === "none" || t < start) { box.style.display = "none"; return; }
+  const a = smooth((t - start) / 0.4);
+  if (!box.firstChild || box.dataset.kind !== kind) {
+    box.dataset.kind = kind;
+    box.innerHTML = kind === "next"
+      ? `<div class="k">Cliffhanger</div><div class="big">भाग 2 कल</div><div class="sub">Follow करो: कहानी अधूरी मत छोड़ो</div>`
+      : `<div class="k">${SCENE.parts_total > 1 ? "Part " + SCENE.part + " Complete" : "सीख"}</div><div class="big moral">${esc(SCENE.moral || "")}</div><div class="sub">Follow करो: रोज़ एक नई कथा</div>`;
+  }
+  box.style.display = "block";
+  box.style.opacity = a.toFixed(3);
+  box.style.transform = `translateY(${((1 - a) * -36).toFixed(1)}px) scale(${(0.94 + 0.06 * a).toFixed(3)})`;
+}
+
+function renderFrame(t) {
+  if (!SCENE) return;
+  renderImages(t);
+  renderFx(t);
+  renderProgress(t);
+  renderTitle(t);
+  renderCaptions(t);
+  renderEnd(t);
+}
+window.setScene = setScene;
+window.renderFrame = renderFrame;
+</script>
+</body>
+</html>

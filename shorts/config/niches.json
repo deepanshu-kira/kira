@@ -31,5 +31,20 @@
     "audience": "superhero movie, comic and TV fans, mostly 16 to 35, who love theories and hidden details",
     "trend_search": true,
     "rules": "This is a fan-theory and trivia channel. Label speculation honestly: say 'theory', 'fans think' or 'could', and never present a theory, rumor or leak as confirmed. Facts (release dates, casting, what happens on screen or in a comic issue) must be ones you are sure of; if unsure, leave them out. No invented quotes, no made-up numbers, no dialogue copied from films or comics. Talk ABOUT characters and stories (commentary); do not retell a whole plot scene by scene."
+  },
+  "kathasagar": {
+    "description": "Katha Sagar: Indian stories told as gripping Hindi mini-films. Hindu mythology (Ramayan, Mahabharat, Puranas), Vikram-Betaal, Panchatantra, Tenali Rama, Akbar-Birbal, Chanakya and brave tales from Indian history, often in Part 1 and Part 2.",
+    "topic_pools": [
+      "Ramayan episodes",
+      "Mahabharat episodes",
+      "Krishna, Shiva, Devi and Hanuman stories",
+      "Vikram and Betaal riddles",
+      "Panchatantra, Tenali Rama and Akbar-Birbal tales",
+      "Bhakti and Dashavatar stories"
+    ],
+    "tone": "a warm, gripping Indian storyteller (katha vachak) speaking Hindi: simple short sentences, emotion, suspense, a little humour where it fits, deep respect for the characters and for the audience's faith",
+    "audience": "Hindi-speaking viewers of all ages, mostly 15 to 45, who love mythology and folk tales and watch Shorts with sound and with captions",
+    "mode": "story",
+    "rules": "Tell the story the way the traditional source tells it (Valmiki/Tulsidas Ramayan, Vyasa's Mahabharat, the Puranas, Vetala Panchavimshati, Panchatantra, folk tales). Use your own words, never copy lines from a modern translation, TV serial or film. If sources differ, say 'ek kahani ke anusaar' or 'kuch granthon mein'. Never invent miracles, quotes from real historical people or facts. Show deities and every community with respect: no mockery, no jokes at anyone's faith, no hate, no politics. Keep violence non-graphic and suitable for a family audience. Do not present legends as scientific or medical fact."
   }
 }

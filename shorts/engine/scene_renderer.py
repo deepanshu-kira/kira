@@ -38,21 +38,23 @@ def _render_scene_frames(
     for i in range(num_frames):
         t = i / fps
         page.evaluate(f"renderFrame({t})")
-        page.screenshot(path=str(frames_dir / f"frame_{i:05d}.jpg"), type="jpeg", quality=97)
+        page.screenshot(path=str(frames_dir / f"frame_{i:05d}.jpg"), type="jpeg", quality=92)
     return num_frames
 
 
 def _assemble_scene_video(
-    *, frames_dir: Path, audio_path: Path, fps: int, out_mp4: Path
+    *, frames_dir: Path, audio_path: Path, fps: int, out_mp4: Path, seconds: float | None = None
 ) -> None:
+    """`seconds` (story Shorts): the scene is exactly that long; the voice is padded with silence to fill it (the picture holds after the last word)."""
+    exact = ["-af", "apad", "-t", f"{seconds:.3f}"] if seconds else ["-shortest"]
     _run([
         "ffmpeg", "-y",
         "-framerate", str(fps),
         "-i", str(frames_dir / "frame_%05d.jpg"),
         "-i", str(audio_path),
-        "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-        "-shortest",
+        *exact,
         str(out_mp4),
     ])
 
@@ -119,6 +121,81 @@ def render_video(
 
         browser.close()
 
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    _concat_videos(scene_videos, out_mp4, work_dir)
+    return out_mp4
+
+
+STORY_TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "templates" / "story_scene.html"
+STORY_TAIL_PAD = 0.12  # the voice files already keep a natural pause at the end
+END_CARD_SECONDS = 3.0
+
+
+def _data_uri(path: str | None) -> str:
+    """A picture file as a data: URI (JPEG, PNG or SVG), so the page needs no file access."""
+    import base64
+
+    if not path or not Path(path).is_file() or Path(path).stat().st_size == 0:
+        return ""
+    p = Path(path)
+    mime = "image/svg+xml" if p.suffix.lower() == ".svg" else "image/png" if p.suffix.lower() == ".png" else "image/jpeg"
+    return f"data:{mime};base64,{base64.b64encode(p.read_bytes()).decode()}"
+
+
+def story_lengths(scenes: list[dict[str, Any]], end_seconds: float = END_CARD_SECONDS) -> list[float]:
+    """How long each scene stays on screen: its voice + a short pad; the last scene holds an extra beat so the end card can be read."""
+    out = [float(s["duration_seconds"]) + STORY_TAIL_PAD for s in scenes]
+    if out:
+        out[-1] += max(0.0, end_seconds - 1.4)
+    return out
+
+
+def render_story(
+    *,
+    scenes: list[dict[str, Any]],
+    meta: dict[str, Any],
+    work_dir: Path,
+    out_mp4: Path,
+    fps: int = 30,
+    resolution: tuple[int, int] = (1080, 1920),
+) -> Path:
+    """Story Shorts: illustrated scenes (scene["image_path"]) with camera moves, mood effects, karaoke captions and a Part 1/2 end card.
+
+    `meta`: part, parts_total, theme_label, title_hi, title_en, moral. Scenes need audio_path, duration_seconds, captions, camera, mood."""
+    from playwright.sync_api import sync_playwright
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    lengths = story_lengths(scenes)
+    launch_kwargs: dict[str, Any] = {}
+    if os.environ.get("PLAYWRIGHT_CHROMIUM_PATH"):
+        launch_kwargs["executable_path"] = os.environ["PLAYWRIGHT_CHROMIUM_PATH"]
+    last_kind = "next" if (meta["parts_total"] > 1 and meta["part"] < meta["parts_total"]) else "moral"
+    scene_videos: list[Path] = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(**launch_kwargs)
+        page = browser.new_page(viewport={"width": resolution[0], "height": resolution[1]})
+        page.goto(STORY_TEMPLATE_PATH.as_uri())
+        page.wait_for_function("window.renderFrame !== undefined")
+        page.evaluate("Promise.all([document.fonts.load('700 80px HindDev', 'कथा'), document.fonts.load('600 40px HindDev', 'कथा'), document.fonts.load('700 40px HindLat', 'Part 1'), document.fonts.load('400 100px TiroDev', 'कथा')])")
+        for i, scene in enumerate(scenes):
+            prev = scenes[i - 1] if i else None
+            is_last = i == len(scenes) - 1
+            payload = {
+                "index": i, "total": len(scenes), "image": _data_uri(scene.get("image_path")), "prev_image": _data_uri(prev.get("image_path")) if prev else "",
+                "prev_camera": prev.get("camera") if prev else "", "camera": scene.get("camera", "zoom_in"), "mood": scene.get("mood", "calm"), "length": lengths[i],
+                "captions": scene.get("captions", []), "end_kind": last_kind if is_last else "none", "end_seconds": END_CARD_SECONDS, **meta,
+            }
+            frames_dir = work_dir / f"scene_{i:02d}" / "frames"
+            frames_dir.mkdir(parents=True, exist_ok=True)
+            page.evaluate("setScene", payload)
+            for f in range(max(1, math.ceil(lengths[i] * fps))):
+                page.evaluate(f"renderFrame({f / fps})")
+                page.screenshot(path=str(frames_dir / f"frame_{f:05d}.jpg"), type="jpeg", quality=92)
+            scene_mp4 = work_dir / f"scene_{i:02d}" / "scene.mp4"
+            _assemble_scene_video(frames_dir=frames_dir, audio_path=Path(scene["audio_path"]), fps=fps, out_mp4=scene_mp4, seconds=lengths[i])
+            scene_videos.append(scene_mp4)
+            shutil.rmtree(frames_dir, ignore_errors=True)
+        browser.close()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     _concat_videos(scene_videos, out_mp4, work_dir)
     return out_mp4

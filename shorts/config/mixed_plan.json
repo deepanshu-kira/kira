@@ -1,0 +1,9 @@
+{
+  "mon": {"story_theme": "mahabharat"},
+  "tue": {"story_theme": "vikram_betaal"},
+  "wed": {"story_themes": ["ramayan", "hanuman_katha"]},
+  "thu": {"theme": "Trending Thursday", "pools": ["Trending superhero news: trailers, casting, release dates", "What fans are debating about upcoming Marvel and DC projects"], "format_hint": "the hottest superhero topic of the week: what happened, why fans care, what to watch for next", "scene_mix": ["title_card", "stat_card", "text_point", "outro_card"]},
+  "fri": {"story_themes": ["krishna_leela", "shiv_katha", "devi_shakti"]},
+  "sat": {"story_themes": ["panchatantra", "tenali_rama", "akbar_birbal"]},
+  "sun": {"story_themes": ["dashavatar", "bhakt_katha", "chanakya", "veer_gatha", "ganesh_katha"]}
+}

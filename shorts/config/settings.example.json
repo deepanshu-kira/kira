@@ -13,5 +13,12 @@
     "hi": "hi-IN-MadhurNeural"
   },
   "privacy_status_on_upload": "public",
-  "category_id": "24"
+  "category_id": "24",
+  "plan_file": "weekly_plan.json",
+  "story_target_seconds": 50,
+  "story_max_seconds": 58,
+  "story_max_parts": 2,
+  "story_music_volume": 0.16,
+  "story_voice": "Charon",
+  "story_voice_rate": "-4%"
 }

@@ -7,6 +7,8 @@
     python main.py --day thu        # use Thursday's theme today (testing)
     python main.py --force          # post even if today's Short already exists
     python main.py --trending       # EXTRA Short on a live trending topic, any time (does not count as the daily Short)
+    python main.py --theme vikram_betaal            # an Indian story Short (see config/story_themes.json for all themes)
+    python main.py --theme mahabharat --parts 2     # force Part 1 + Part 2 (Part 2 is made automatically the next day)
 
 Where the idea comes from, in order: --idea / --topic (manual) > the next idea queued in KIRA > the weekday plan picks one.
 Every idea goes through a production brief, a script draft, an editor pass and a length check (a Short must be <= 60 s).
@@ -29,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import content_safety_check, notify, planner, script_writer, thumbnail_generator  # noqa: E402
 from engine import idea_brief, kira_sync, pacing, topic_generator, voice_generator  # noqa: E402
 from engine import images, music, quality, tts  # noqa: E402
+from engine import stories, story_pipeline, story_themes  # noqa: E402
 from engine.scene_renderer import render_video  # noqa: E402
 from engine.youtube_uploader import publish_video, upload_video  # noqa: E402
 
@@ -37,6 +40,7 @@ CONFIG_DIR = ROOT / "config"
 DATA_DIR = ROOT / "data"
 OUTPUT_DIR = ROOT / "output"
 STATE_PATH = DATA_DIR / "state.json"
+STORIES_PATH = DATA_DIR / "stories.json"
 
 
 def load_json(path: Path, default: object) -> object:
@@ -62,7 +66,8 @@ def already_posted(state: dict, day_key: str) -> bool:
     return any(v.get("ist_day") == day_key and not v.get("dry_run") and not v.get("extra") for v in state.get("videos", []))
 
 
-def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = None, force: bool = False, idea_id: int | None = None, trending: bool = False, prepare: bool = False) -> dict | None:
+def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = None, force: bool = False, idea_id: int | None = None, trending: bool = False, prepare: bool = False,
+        theme_key: str | None = None, parts: int | None = None) -> dict | None:
     settings = load_settings()
     niche_config = topic_generator.load_niche_config(settings["niche"], CONFIG_DIR / "niches.json")
     state = load_json(STATE_PATH, {"videos": []})
@@ -77,16 +82,46 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     fresh = pkg.get("day_key") == day_key and Path(pkg.get("final_mp4", "")).is_file()
     if prepare and (fresh or already_posted(state, day_key)):
         return None
-    if fresh and not (dry_run or manual_topic or trending or override_day):
+    if fresh and not (dry_run or manual_topic or trending or override_day or theme_key):
         print("Using the Short prepared earlier today.")
         record = _finish(pkg, settings, state, dry_run)
         ready.unlink()
         return record
 
+    plan_file = CONFIG_DIR / settings.get("plan_file", "weekly_plan.json")
+    catalog = story_themes.load_catalog()
+    max_parts = int(settings.get("story_max_parts", 2))
     if trending:  # on-demand extra: a live trending topic, any time, as many as you like
         plan_entry = planner.trending_plan(CONFIG_DIR / "weekly_plan.json")
     else:
-        plan_entry = planner.todays_plan(planner.load_plan(CONFIG_DIR / "weekly_plan.json"), override_day=override_day)
+        plan_entry = planner.todays_plan(planner.load_plan(plan_file), override_day=override_day)
+
+    # ---- Indian story Shorts: a due Part 2 > --theme > a story day in the plan > an idea that is clearly a story
+    story_store = stories.load(STORIES_PATH)
+    stories.expire_stale(story_store, day_key, DATA_DIR / "stories")
+    due = None if (trending or theme_key or manual_topic) else stories.due_part(story_store, day_key)
+    story_entry, story_idea = None, None
+    if due:
+        story_entry = story_themes.build_plan_entry(due["theme_key"], catalog, day="part2", max_parts=max_parts) if due.get("theme_key") in catalog else {"theme": due["theme"], "story_theme": due.get("theme_key", ""), "mode": "story", "music": "devotional"}
+    elif theme_key:
+        story_entry = story_themes.build_plan_entry(theme_key, catalog, max_parts=max_parts)
+        story_idea = manual_topic
+    elif not trending:
+        if story_themes.is_story_entry(plan_entry):
+            story_entry = story_themes.resolve_entry(plan_entry, catalog, max_parts=max_parts)
+        queued = None if manual_topic else kira_sync.next_idea()
+        idea_peek = manual_topic or (queued or {}).get("text")
+        detected = story_themes.detect(idea_peek, catalog) if idea_peek else None
+        if detected:
+            story_entry = story_themes.build_plan_entry(detected, catalog, max_parts=max_parts)
+            story_idea = idea_peek
+            if queued:
+                idea_id = queued["id"]  # so KIRA marks the queued idea as used
+        elif story_entry and manual_topic:
+            story_idea = manual_topic
+    if story_entry:
+        return _run_story(story_entry=story_entry, series=due, store=story_store, idea=story_idea, idea_id=idea_id, parts_hint=parts or (story_themes.parts_hint(story_idea or "") if story_idea else None),
+                          settings=settings, state=state, day_key=day_key, dry_run=dry_run, prepare=prepare, ready=ready, manual=bool(manual_topic or theme_key), recent_topics=[v["topic"] for v in state["videos"][-30:]])
     theme = (plan_entry or {}).get("theme", "General")
     print(f"[0/7] {day_key} ({(plan_entry or {}).get('day', planner.day_name())}): {theme}")
 
@@ -163,9 +198,35 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     return _finish(pkg, settings, state, dry_run)
 
 
+def _run_story(*, story_entry: dict, series: dict | None, store: dict, idea: str | None, idea_id: int | None, parts_hint: int | None, settings: dict, state: dict, day_key: str,
+               dry_run: bool, prepare: bool, ready: Path, manual: bool, recent_topics: list[str]) -> dict | None:
+    niche_config = topic_generator.load_niche_config(story_entry.get("niche", story_themes.STORY_NICHE), CONFIG_DIR / "niches.json")
+    print(f"[0/7] {day_key}: {story_entry.get('theme')} (story mode)" + (" [Part 2 due]" if series else ""))
+    queued = None
+    if idea is None and not series and not manual:
+        queued = kira_sync.next_idea()
+        if queued and story_themes.detect(queued["text"], story_themes.load_catalog()):
+            idea, idea_id = queued["text"], queued["id"]
+    source = "queue" if idea_id else "manual" if (manual and idea) else "auto"
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    pkg = story_pipeline.produce(
+        settings=settings, niche_config=niche_config, plan_entry=story_entry, idea=idea, parts_hint=parts_hint, series=series, store=store, recent_topics=recent_topics, day_key=day_key,
+        run_id=run_id, work_dir=OUTPUT_DIR / run_id, data_dir=DATA_DIR, api_key=os.environ["GEMINI_API_KEY"])
+    pkg.update(day_key=day_key, run_id=run_id, source=source, idea_id=idea_id, trending=False)
+    if prepare:
+        ready.parent.mkdir(parents=True, exist_ok=True)
+        pkg["final_mp4"] = shutil.copy(pkg["final_mp4"], ready.parent / "final.mp4")
+        pkg["thumbnail_path"] = shutil.copy(pkg["thumbnail_path"], ready.parent / "thumb.png") if pkg["thumbnail_path"] else None
+        ready.write_text(json.dumps(pkg, default=str), encoding="utf-8")
+        print("Prepared. It will be uploaded at the usual time.")
+        return None
+    return _finish(pkg, settings, state, dry_run)
+
+
 def _finish(pkg: dict, settings: dict, state: dict, dry_run: bool) -> dict:
     day_key, theme, topic_data, script, run_id, final_mp4, thumbnail_path, safety, source, idea_id, total, score, notes, trending = (pkg[k] for k in ['day_key', 'theme', 'topic_data', 'script', 'run_id', 'final_mp4', 'thumbnail_path', 'safety', 'source', 'idea_id', 'total', 'score', 'notes', 'trending'])
-    too_long = total > 60
+    story = pkg.get("story")
+    too_long = total > float(settings.get("story_max_seconds", 60)) + 2 if story else total > 60
     privacy_status = settings.get("privacy_status_on_upload", "public")
     review = settings.get("review_before_publish", True)
     if review:
@@ -190,9 +251,16 @@ def _finish(pkg: dict, settings: dict, state: dict, dry_run: bool) -> dict:
         "source": source, "extra": trending, "idea_id": idea_id, "seconds": round(total, 1),
         "created_at": datetime.now(timezone.utc).isoformat(), "quality": score, "notes": notes,
     }
+    if story:
+        record["story"] = {k: story[k] for k in ("series_id", "part", "parts_total")}
     state["videos"].append(record)
     state["videos"] = state["videos"][-200:]
     save_state(state)
+    if story and not dry_run:  # remember the posted part so tomorrow's run makes Part 2 with the same characters
+        store = stories.load(STORIES_PATH)
+        story_pipeline.record_after_upload(store, story, video_id=video_id, day_key=day_key, title=script["title"], privacy=actual_privacy)
+        stories.cleanup_finished(store, DATA_DIR / "stories")
+        stories.save(STORIES_PATH, store)
 
     kira_sync.push(record)  # dashboard + Telegram history (no-op without KIRA_URL / INGEST_KEY)
 
@@ -205,7 +273,9 @@ def _finish(pkg: dict, settings: dict, state: dict, dry_run: bool) -> dict:
         if review and safety["safe"]:
             note = f"\nReview ke liye private hai (quality {score}). Public karne ke liye /short review."
         src = {"manual": "aapke idea se", "queue": "aapke queue wale idea se", "auto": "theme se", "trending": "live trending topic se"}[source]
-        head = "Extra Short" if trending else "Aaj ka Short"
+        head = "Extra Short" if trending else "Aaj ki Katha" if story else "Aaj ka Short"
+        if story and story["parts_total"] > 1:
+            note += f"\nPart {story['part']}/{story['parts_total']}" + (": Part 2 kal apne aap banega." if story["part"] < story["parts_total"] else ": kahani poori.")
         notify.telegram(f"{head} ({theme}, {src}): {script['title']}\n{link}\nPrivacy: {actual_privacy}{note}")
     return record
 
@@ -220,6 +290,8 @@ def main() -> None:
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--prepare", action="store_true", help="make today's Short now, upload later")
     parser.add_argument("--trending", action="store_true", help="extra Short on a live trending topic (any time; does not count as the daily Short)")
+    parser.add_argument("--theme", default=None, help="Indian story theme key (mahabharat, ramayan, vikram_betaal, krishna_leela, shiv_katha, panchatantra ...)")
+    parser.add_argument("--parts", type=int, choices=(1, 2), default=None, help="force a single Short (1) or Part 1 + Part 2 (2) for a story")
     parser.add_argument("--publish", default=None, help="video id of a reviewed private Short to make public")
     args = parser.parse_args()
     if args.publish:
@@ -229,7 +301,7 @@ def main() -> None:
         notify.telegram(f"Short ab {actual} hai: https://youtu.be/{args.publish}" + ("" if actual == "public" else "\nYouTube ne public nahi hone diya (API project audit)."))
         return
     try:
-        record = run(dry_run=args.dry_run, manual_topic=(args.idea or args.topic or "").strip()[:1500] or None, override_day=args.day or None, force=args.force, idea_id=args.idea_id, trending=args.trending, prepare=args.prepare)
+        record = run(dry_run=args.dry_run, manual_topic=(args.idea or args.topic or "").strip()[:1500] or None, override_day=args.day or None, force=args.force, idea_id=args.idea_id, trending=args.trending, prepare=args.prepare, theme_key=args.theme, parts=args.parts)
     except Exception as e:
         notify.telegram(f"Aaj ka Short nahi ban paya, Boss: {type(e).__name__}: {str(e)[:300]}\nGitHub > Actions mein log dekho.")
         raise

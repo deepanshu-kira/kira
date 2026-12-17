@@ -55,10 +55,75 @@ def synth_loop(path: Path, seed: int) -> Path:
     return path
 
 
-def add_music(video: Path, out: Path, work_dir: Path, *, volume: float = 0.22, seed: int = 0) -> Path:
-    """Loops music under the voice and ducks it while someone is speaking."""
-    own = sorted(p for p in ASSETS.glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a")) if ASSETS.is_dir() else []
-    track = own[seed % len(own)] if own else synth_loop(work_dir / "music.wav", seed)
+# ------------------------------------------------------------------ Indian-flavoured loops for story Shorts
+SA = 146.83  # D3 (the drone's Sa)
+BHUPALI = (0, 2, 4, 7, 9)  # major pentatonic: devotional, bright
+ASAVARI = (0, 2, 3, 7, 8)  # minor pentatonic: suspense, sorrow
+STYLES = {  # bpm, scale, melody octave, melody gain, percussion
+    "devotional": (76, BHUPALI, 1, 0.10, "soft"), "epic": (96, ASAVARI, 1, 0.09, "heavy"),
+    "suspense": (60, ASAVARI, 1, 0.06, "heartbeat"), "playful": (116, BHUPALI, 2, 0.11, "tick"),
+}
+
+
+def _tone(buf: array.array, start: float, dur: float, freq: float, amp: float, decay: float, harmonics: tuple[float, ...] = (1.0, 0.5, 0.25)) -> None:
+    first = int(start * RATE)
+    n = min(int(dur * RATE), len(buf) - first)
+    for i in range(max(0, n)):
+        t = i / RATE
+        env = min(1.0, t * 60) * math.exp(-decay * t) * min(1.0, (dur - t) * 15)
+        w = 2 * math.pi * freq * t
+        buf[first + i] += amp * env * sum(a * math.sin(w * (k + 1)) for k, a in enumerate(harmonics))
+
+
+def synth_indian(path: Path, seed: int, style: str = "devotional") -> Path:
+    """4 bars: tanpura-like drone (Sa-Pa-Sa-Sa), a pentatonic melody and light percussion. Original, generated here, no samples."""
+    bpm, scale, octave, mel_gain, perc = STYLES.get(style, STYLES["devotional"])
+    rng = random.Random(seed * 7 + len(style))
+    beat = 60.0 / bpm
+    buf = array.array("d", [0.0]) * int(beat * 16 * RATE)
+    hz = lambda semis, oct_=0: SA * 2 ** ((semis + 12 * oct_) / 12)
+    cycle = (hz(7), hz(0, 1), hz(0, 1), hz(0))  # Pa, Sa', Sa', Sa  (the tanpura cycle)
+    for k in range(8):  # one pluck every two beats, ringing on
+        _tone(buf, k * beat * 2, beat * 4, cycle[k % 4], 0.09, 0.55, (1.0, 0.6, 0.35, 0.2))
+    deg = 2
+    for k in range(16 if style != "playful" else 32):  # melody: a slow random walk on the scale, a note every beat (every half beat when playful)
+        deg = max(0, min(len(scale) * 2 - 1, deg + rng.choice((-2, -1, -1, 0, 1, 1, 2))))
+        semis = scale[deg % len(scale)] + 12 * (deg // len(scale))
+        step = beat if style != "playful" else beat / 2
+        if rng.random() < 0.2 and style != "playful":
+            continue  # a rest
+        _tone(buf, k * step, step * 1.8, hz(semis, octave), mel_gain, 2.2 if style != "playful" else 7.0, (1.0, 0.35, 0.12))
+    for b in range(16):
+        t0 = b * beat
+        if perc == "soft" and b % 2 == 0:
+            _tone(buf, t0, 0.25, 70, 0.30, 14.0, (1.0,))
+        elif perc == "heavy" and b % 2 == 0:
+            _tone(buf, t0, 0.5, 52, 0.45, 8.0, (1.0, 0.3))
+        elif perc == "heartbeat" and b % 4 in (0, 1):
+            _tone(buf, t0, 0.25, 55, 0.35, 16.0, (1.0,))
+        elif perc == "tick" and b % 2 == 1:
+            _tone(buf, t0, 0.08, 520, 0.05, 40.0, (1.0, 0.5))
+        if perc in ("soft", "heavy", "tick"):  # shaker on the off-beat
+            first = int((t0 + beat / 2) * RATE)
+            for i in range(min(int(0.04 * RATE), len(buf) - first)):
+                buf[first + i] += 0.035 * math.exp(-110 * i / RATE) * rng.uniform(-1, 1)
+    if style == "suspense":  # a distant bell now and then
+        _tone(buf, beat * 5, 2.5, hz(7, 3), 0.05, 1.6, (1.0, 0.4))
+    peak = max(abs(x) for x in buf) or 1.0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(array.array("h", (int(x / peak * 26000) for x in buf)).tobytes())
+    return path
+
+
+def add_music(video: Path, out: Path, work_dir: Path, *, volume: float = 0.22, seed: int = 0, style: str | None = None) -> Path:
+    """Loops music under the voice and ducks it while someone is speaking. `style` (story Shorts): devotional | epic | suspense | playful."""
+    folder = ASSETS / style if style and (ASSETS / style).is_dir() else ASSETS
+    own = sorted(p for p in folder.glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a")) if folder.is_dir() else []
+    track = own[seed % len(own)] if own else (synth_indian(work_dir / "music.wav", seed, style) if style else synth_loop(work_dir / "music.wav", seed))
     graph = (f"[1:a]aresample=48000,volume={float(volume)}[m];[0:a]asplit[v1][v2];"
              "[m][v1]sidechaincompress=threshold=0.03:ratio=4:release=300[d];"
              "[v2][d]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")

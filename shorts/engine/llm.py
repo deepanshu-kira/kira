@@ -18,7 +18,7 @@ import urllib.request
 from typing import Any, Callable
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
-DEFAULT_MODELS = "gemini-3.8-flash,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-2.5-flash"
+DEFAULT_MODELS = "gemini-3.8-flash,gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.6-flash"
 RETRYABLE = {408, 429, 500, 502, 503, 504}
 
 
@@ -103,10 +103,13 @@ def generate_text(
     if search:  # live Google Search grounding (not allowed together with JSON mode)
         body["tools"] = [{"google_search": {}}]
     errors: list[str] = []
+    started = time.monotonic()
     if prefer_other and not search and (text := _others(prompt, json_mode, temperature, errors)):
         return text
     for round_no in range(3):  # cooldown rounds: quotas and overloads usually clear
         if round_no:
+            if time.monotonic() - started > 300:  # never eat the whole job
+                break
             if not any(c in e for e in errors[-8:] for c in ("429", "500", "502", "503", "504", "Error")):
                 break
             sleep(25 * round_no)

@@ -37,7 +37,7 @@ export function mountJobs(app: App): void {
     const b = await json(c);
     try {
       const r = await processResume(c.env, { name: String(b.name ?? 'resume').slice(0, 120), mime: typeof b.mime === 'string' ? b.mime : '', text: typeof b.text === 'string' ? b.text : undefined, b64: typeof b.b64 === 'string' ? b.b64 : undefined });
-      if (typeof b.b64 === 'string' && /\.pdf$/i.test(String(b.name))) await saveResumeFile(c.env, b.b64);
+      await saveResumeFile(c.env, typeof b.b64 === 'string' && /\.pdf$/i.test(String(b.name)) ? b.b64 : ''); // never keep an older PDF
       return c.json({ ok: true, method: r.method, ...(await profileView(c.env)) });
     } catch (e) {
       if (e instanceof ToolRefusal) return c.json({ error: e.message }, 400);

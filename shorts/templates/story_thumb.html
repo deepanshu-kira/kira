@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8" />
+<style>
+  @font-face { font-family: HindDev; font-weight: 700; src: url("fonts/hind-devanagari-700-normal.woff2") format("woff2"); unicode-range: U+0900-097F, U+200C-200D; }
+  @font-face { font-family: HindLat; font-weight: 700; src: url("fonts/hind-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; background: #000; font-family: HindLat, HindDev, sans-serif; font-weight: 700; }
+  #stage { position: relative; width: 1280px; height: 720px; overflow: hidden; }
+  #bg { position: absolute; inset: 0; width: 1280px; height: 720px; object-fit: cover; object-position: 50% 32%; transform: scale(1.12); }
+  #shade { position: absolute; inset: 0; background: linear-gradient(to top, rgba(8,3,16,.92) 0, rgba(8,3,16,.35) 48%, rgba(8,3,16,0) 70%), radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%); }
+  #part { position: absolute; top: 34px; left: 40px; padding: 8px 28px; border-radius: 34px; background: #ffd93d; color: #2a0f05; font-size: 40px; letter-spacing: 2px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+  #theme { position: absolute; top: 40px; right: 40px; color: #fff; font-size: 30px; letter-spacing: 3px; text-transform: uppercase; text-shadow: 0 3px 10px #000; }
+  #text { position: absolute; left: 50px; right: 50px; bottom: 56px; text-align: center; font-size: 122px; line-height: 1.12; color: #fff;
+    text-shadow: -6px -6px 0 #160a26, 6px -6px 0 #160a26, -6px 6px 0 #160a26, 6px 6px 0 #160a26, 0 12px 30px rgba(0,0,0,.8); }
+  #text em { font-style: normal; color: #ffd93d; }
+</style></head>
+<body><div id="stage"><img id="bg" alt="" /><div id="shade"></div><div id="part"></div><div id="theme"></div><div id="text"></div></div>
+<script>
+async function setThumbnail(d) {
+  const bg = document.getElementById("bg"); bg.src = d.image || ""; await bg.decode().catch(() => {});
+  document.getElementById("part").textContent = d.part_label || "";
+  document.getElementById("part").style.display = d.part_label ? "block" : "none";
+  document.getElementById("theme").textContent = d.theme || "";
+  const words = String(d.text || "").split(/\s+/).filter(Boolean);
+  const hot = Math.max(0, words.length - 1);
+  document.getElementById("text").innerHTML = words.map((w, i) => i === hot ? `<em>${w.replaceAll("<", "&lt;")}</em>` : w.replaceAll("<", "&lt;")).join(" ");
+}
+window.setThumbnail = setThumbnail;
+</script></body></html>

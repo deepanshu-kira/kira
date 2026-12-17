@@ -1,0 +1,9 @@
+{
+  "mon": {"story_theme": "mahabharat"},
+  "tue": {"story_theme": "ramayan"},
+  "wed": {"story_theme": "vikram_betaal"},
+  "thu": {"story_theme": "shiv_katha"},
+  "fri": {"story_themes": ["krishna_leela", "hanuman_katha", "ganesh_katha"]},
+  "sat": {"story_themes": ["panchatantra", "tenali_rama", "akbar_birbal"]},
+  "sun": {"story_themes": ["devi_shakti", "dashavatar", "bhakt_katha", "chanakya", "veer_gatha"]}
+}

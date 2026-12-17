@@ -26,18 +26,24 @@ def _commons(query):
         info = p["imageinfo"][0]
         meta = info.get("extmetadata", {})
         lic = meta.get("LicenseShortName", {}).get("value", "")
-        if lic.lower().startswith(FREE) and not re.search(r"-(nc|nd)", lic, re.I):
+        if lic.lower().startswith(FREE) and not re.search(r"-(nc|nd|sa)", lic, re.I):
             author = re.sub(r"<[^>]+>", "", meta.get("Artist", {}).get("value", "unknown")).strip()[:60]
             return _get(info["thumburl"]), f"{author} ({lic}) {info['descriptionurl']}"
     return None
 
 
 def _ai(prompt, key):
-    model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
+    models = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-nano-banana-2.1,gemini-3.1-flash-lite-image").split(",")
     full = f"Vertical 9:16 original comic-book style background art: {prompt}. No text, no logos, no existing franchise characters."
-    data = llm._post(f"{llm.API_ROOT}/{model}:generateContent", {"contents": [{"parts": [{"text": full}]}]}, key, 120)
-    part = next(p for p in data["candidates"][0]["content"]["parts"] if "inlineData" in p)
-    return base64.b64decode(part["inlineData"]["data"])
+    last = None
+    for model in models:
+        try:
+            data = llm._post(f"{llm.API_ROOT}/{model}:generateContent", {"contents": [{"parts": [{"text": full}]}]}, key, 120)
+            part = next(p for p in data["candidates"][0]["content"]["parts"] if "inlineData" in p)
+            return base64.b64decode(part["inlineData"]["data"])
+        except Exception as e:  # noqa: BLE001
+            last = e
+    raise last
 
 
 def add_images(scenes, work_dir, key):

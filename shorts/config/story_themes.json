@@ -1,0 +1,167 @@
+{
+  "mahabharat": {
+    "theme": "Mahabharat Ki Kahani",
+    "tradition": "Mahabharat (Vyasa), Parva-wise episodes",
+    "keywords": ["mahabharat", "mahabharata", "महाभारत", "karna", "कर्ण", "arjun", "अर्जुन", "abhimanyu", "अभिमन्यु", "bhishma", "भीष्म", "draupadi", "द्रौपदी", "kurukshetra", "कुरुक्षेत्र", "eklavya", "एकलव्य", "ghatotkach", "barbarik", "yaksha prashna"],
+    "pools": ["Karna ka kavach-kundal daan", "Eklavya ka angootha", "Abhimanyu aur chakravyuh", "Bhishma ki pratigya", "Draupadi swayamvar aur Arjun ka nishana", "Yaksha Prashna: Yudhishthir ke jawab", "Ghatotkach ka balidaan", "Barbarik aur teen baan", "Drona aur Ashwatthama ki doodh wali kahani", "Karna aur Duryodhan ki dosti", "Krishna ka Vishwaroop"],
+    "format_hint": "one episode from the Mahabharat told as a gripping mini-film: the choice, the sacrifice or the turning point matters more than the battle details",
+    "parts": "auto",
+    "category": "epic",
+    "art_style": "epic Indian mythological illustration, dramatic cinematic lighting, rich saffron, crimson and gold palette, ancient Dwapara-era armour, jewellery and silk, painterly detail inspired by classical Raja Ravi Varma paintings",
+    "music": "epic"
+  },
+  "ramayan": {
+    "theme": "Ramayan Ki Kathayein",
+    "tradition": "Valmiki Ramayan and Ramcharitmanas",
+    "keywords": ["ramayan", "ramayana", "रामायण", "ram ji", "shri ram", "श्रीराम", "sita", "सीता", "lakshman", "लक्ष्मण", "ravan", "रावण", "bharat milap", "jatayu", "जटायु", "shabri", "शबरी", "vibhishan", "ahilya"],
+    "pools": ["Shabri ke jhoothe ber", "Jatayu ka balidaan", "Bharat Milap aur charan paduka", "Kevat ka prem aur Ganga paar", "Ahilya uddhar", "Setu nirman aur gilheri", "Vibhishan ki sharan", "Lakshman Rekha ke peeche ki kahani", "Angad ka paon aur Ravan ki sabha", "Sampati ki kahani", "Hanuman Ram milan"],
+    "format_hint": "one touching episode from the Ramayan: devotion, duty and sacrifice told simply, with one moment that gives goosebumps",
+    "parts": "auto",
+    "category": "epic",
+    "art_style": "serene devotional Indian illustration of the Treta Yuga, soft golden-hour light, lush forests and ashrams, deep blue-skinned Ram, traditional dhoti, crowns and ornaments, painterly detail inspired by classical Raja Ravi Varma paintings",
+    "music": "devotional"
+  },
+  "krishna_leela": {
+    "theme": "Krishna Leela",
+    "tradition": "Bhagavata Purana and Harivamsa",
+    "keywords": ["krishna", "कृष्ण", "kanha", "कान्हा", "makhan", "माखन", "govardhan", "गोवर्धन", "kaliya", "कालिया", "sudama", "सुदामा", "radha", "राधा", "gokul", "vrindavan", "वृंदावन", "yashoda", "यशोदा"],
+    "pools": ["Makhan chor Kanha aur Yashoda", "Govardhan parvat ki kahani", "Kaliya naag ka ahankar", "Sudama ke chawal", "Putana vadh", "Kanha ne muh mein brahmand dikhaya", "Draupadi ki laaj (cheer)", "Kans vadh", "Gwalon ke saath Kanha ki bansuri", "Rukmini ka patra"],
+    "format_hint": "one playful or powerful leela of Krishna with a warm emotional core and a smile at the end",
+    "parts": "auto",
+    "category": "devotional",
+    "art_style": "vibrant Indian devotional illustration of Gokul and Vrindavan, peacock feather crown, blue-skinned Krishna, flute, lush green meadows, cows, warm glowing light, painterly detail inspired by Pichwai and Raja Ravi Varma art",
+    "music": "devotional"
+  },
+  "shiv_katha": {
+    "theme": "Mahadev Ki Kathayein",
+    "tradition": "Shiva Purana and related Puranas",
+    "keywords": ["shiv", "शिव", "mahadev", "महादेव", "shankar", "शंकर", "bholenath", "भोलेनाथ", "neelkanth", "नीलकंठ", "ganga avataran", "samudra manthan", "समुद्र मंथन", "bhasmasur", "markandeya", "nandi", "kailash", "कैलाश"],
+    "pools": ["Samudra manthan aur Neelkanth", "Ganga ka avataran aur Shiv ki jataayein", "Markandeya ne Yamraj ko roka", "Bhasmasur ka ant", "Ganesh ka sir", "Sati aur Daksh yagya", "Ravan ka Shiv Tandav Stotra", "Kannappa ki bhakti", "Parvati ki tapasya"],
+    "format_hint": "one Mahadev story with awe and calm power, ending on the devotion or lesson at its heart",
+    "parts": "auto",
+    "category": "devotional",
+    "art_style": "mystic Indian mythological illustration, Mount Kailash, snow, moonlight, glowing third eye, blue-throated Shiva with matted locks and crescent moon, serpent, trident, deep indigo and silver palette with warm fire accents, painterly cinematic detail",
+    "music": "devotional"
+  },
+  "devi_shakti": {
+    "theme": "Devi Shakti Katha",
+    "tradition": "Devi Mahatmya (Durga Saptashati) and Puranas",
+    "keywords": ["durga", "दुर्गा", "kali", "काली", "mahishasur", "महिषासुर", "raktabeej", "रक्तबीज", "parvati", "पार्वती", "lakshmi", "लक्ष्मी", "saraswati", "सरस्वती", "navratri", "नवरात्रि", "savitri", "सावित्री", "vaishno"],
+    "pools": ["Mahishasur Mardini Durga", "Raktabeej aur Maa Kali", "Savitri aur Satyavan", "Anusuya ki pativrata shakti", "Lakshmi ji aur ek garib ki bhakti", "Maa Saraswati ka vardaan", "Shumbh Nishumbh ka ant", "Vaishno Devi ki kahani"],
+    "format_hint": "one story of the Divine Feminine: courage, tapasya or compassion, told with power and reverence",
+    "parts": "auto",
+    "category": "devotional",
+    "art_style": "powerful Indian devotional illustration, goddess with radiant halo, lotus, lion, red and gold silk, diyas and marigold garlands, dramatic divine light, painterly detail inspired by classical Raja Ravi Varma and Tanjore paintings",
+    "music": "epic"
+  },
+  "hanuman_katha": {
+    "theme": "Hanuman Ji Ki Kathayein",
+    "tradition": "Valmiki Ramayan, Ramcharitmanas and Hanuman folklore",
+    "keywords": ["hanuman", "हनुमान", "bajrang", "बजरंग", "sanjeevani", "संजीवनी", "lanka dahan", "लंका दहन", "pawanputra", "anjani", "makardhwaj"],
+    "pools": ["Bachpan mein Hanuman ne Surya ko phal samjha", "Sanjeevani booti ka pahad", "Lanka dahan", "Hanuman aur Shani Dev", "Hanuman ka seena cheerna", "Makardhwaj aur Hanuman", "Bhima ka ghamand aur boodha vanar", "Samudra langhan aur Surasa"],
+    "format_hint": "one Hanuman story full of strength, humility and devotion, with a thrilling moment and a warm ending",
+    "parts": "auto",
+    "category": "devotional",
+    "art_style": "dynamic Indian devotional illustration, mighty Hanuman with orange-red skin, mace and golden ornaments, dramatic skies, flying over oceans and mountains, rich saffron palette, painterly cinematic detail",
+    "music": "epic"
+  },
+  "ganesh_katha": {
+    "theme": "Ganesh Ji Ki Kahaniyan",
+    "tradition": "Shiva Purana, Ganesha Purana and Mahabharat",
+    "keywords": ["ganesh", "गणेश", "ganpati", "गणपति", "modak", "मोदक", "vinayak", "lambodar", "ekdant", "mushak", "chandra shraap"],
+    "pools": ["Ganesh ne maata-pita ki parikrama ki", "Ekdant: toota daant aur Mahabharat ka lekhan", "Kuber ka ghamand aur Ganesh ka bhog", "Chandrama ko shraap", "Ganesh aur Kaveri nadi", "Mooshak kaise bana vahan"],
+    "format_hint": "one funny-and-wise Ganesh story that kids and elders both smile at, with a clear lesson",
+    "parts": 1,
+    "category": "devotional",
+    "art_style": "colourful, warm Indian devotional illustration, elephant-headed Ganesha with modak and small mouse, marigolds, festive lights, soft glowing light, painterly detail inspired by Raja Ravi Varma",
+    "music": "devotional"
+  },
+  "vikram_betaal": {
+    "theme": "Vikram Aur Betaal",
+    "tradition": "Baital Pachisi / Vetala Panchavimshati (Kathasaritsagara)",
+    "keywords": ["vikram", "विक्रम", "betaal", "baital", "vetal", "बेताल", "वेताल", "vikramaditya", "विक्रमादित्य", "baital pachisi", "बैताल"],
+    "pools": ["Teen rajkumar aur ek kanya: asli haqdaar kaun?", "Sabse bada tyagi kaun: raja, mantri ya sevak?", "Sabse nazuk rani kaun thi?", "Chor, pujari aur sachchai ka sawal", "Dhobi, uski patni aur dost ka vachan", "Bhai ka balidaan aur raja ki pariksha", "Teen purush jinhone ek yuvati ke liye alag-alag tyag kiye"],
+    "format_hint": "Vikram carries the Betaal on his shoulder; Betaal tells a riddle story that ends with a hard question; Vikram must answer or his head shatters; the answer must be logical and satisfying. The riddle needs Part 1 (frame + the Betaal's story and the question) and Part 2 (Vikram's reasoned answer and Betaal flying back)",
+    "parts": 2,
+    "category": "folk",
+    "art_style": "eerie night-time Indian folk-tale illustration, ancient cremation ground with a giant peepal tree, glowing moon, mist, Betaal hanging upside down, King Vikramaditya in royal armour carrying a sword, deep teal, indigo and ember-orange palette, cinematic suspense lighting, painterly detail",
+    "music": "suspense"
+  },
+  "panchatantra": {
+    "theme": "Panchatantra Ki Kahaniyan",
+    "tradition": "Panchatantra (Vishnu Sharma)",
+    "keywords": ["panchatantra", "पंचतंत्र", "bandar aur magarmach", "kachua aur khargosh", "sher aur khargosh", "chaar mitra", "kauwa aur saanp", "do hans"],
+    "pools": ["Sher aur chalak khargosh", "Bandar aur magarmach", "Kachua aur do hans", "Sone ka ande dene wali murgi", "Brahman, nevla aur ek galti", "Chaar mitra aur sher ko zinda karna", "Kauwa aur kaala saanp", "Neela siyaar"],
+    "format_hint": "one animal fable with a clever twist and a moral stated at the very end in one line",
+    "parts": "auto",
+    "category": "fable",
+    "art_style": "charming storybook illustration of Indian forest animals with expressive faces, lush jungle, warm golden light, rich colours, gentle painterly detail, family-friendly",
+    "music": "playful"
+  },
+  "tenali_rama": {
+    "theme": "Tenali Rama Ki Chaturai",
+    "tradition": "Tenali Rama folk tales (Vijayanagara court of Krishnadevaraya)",
+    "keywords": ["tenali", "तेनाली", "tenaliram", "tenali rama", "krishnadevaraya", "कृष्णदेवराय", "raja krishnadev"],
+    "pools": ["Tenali Rama aur chaar-sau saal purani kahani ka sawal", "Tenali ka mashhoor billi wala dudh", "Tenali aur sone ke sikke ka chor", "Tenali ne darbari ko kaise sabak sikhaya", "Tenali aur sabse bada murkh"],
+    "format_hint": "one witty Tenali Rama tale where cleverness defeats arrogance or a trick, with a funny reveal",
+    "parts": "auto",
+    "category": "wit",
+    "art_style": "colourful Indian court-comedy illustration, Vijayanagara palace, expressive faces, turbans, warm light, lively storybook painting",
+    "music": "playful"
+  },
+  "akbar_birbal": {
+    "theme": "Akbar Birbal Ki Kahaniyan",
+    "tradition": "Akbar-Birbal folk tales",
+    "keywords": ["akbar", "अकबर", "birbal", "बीरबल", "badshah akbar", "birbal ki khichdi"],
+    "pools": ["Birbal ki khichdi", "Sabse bada sawal ka chhota jawab", "Birbal ne kaise pakda asli chor", "Akbar ka sapna aur Birbal ka arth", "Lakeer ko chhoye bina chhota karo"],
+    "format_hint": "one Akbar-Birbal tale: a puzzle, a clever answer, a laugh and the moral at the end",
+    "parts": "auto",
+    "category": "wit",
+    "art_style": "warm Mughal-era court illustration, miniature-painting inspired palette, Fatehpur Sikri architecture, expressive characters, rich textiles, lively storybook look",
+    "music": "playful"
+  },
+  "dashavatar": {
+    "theme": "Dashavatar Series",
+    "tradition": "Vishnu Purana and Bhagavata Purana",
+    "keywords": ["dashavatar", "दशावतार", "narasimha", "नरसिंह", "prahlad", "प्रह्लाद", "vamana", "वामन", "varaha", "वराह", "matsya", "मत्स्य", "kurma", "kalki", "parshuram", "परशुराम", "hiranyakashipu"],
+    "pools": ["Narasimha avtaar aur Prahlad", "Vamana ke teen kadam aur Raja Bali", "Matsya avtaar aur Manu", "Kurma avtaar aur samudra manthan", "Varaha avtaar", "Parshuram ki kahani", "Hiranyakashipu ke vardaan ka ant"],
+    "format_hint": "one avatar story: the problem, the promise of Vishnu, the moment of arrival, and what it teaches",
+    "parts": "auto",
+    "category": "epic",
+    "art_style": "grand cinematic Indian mythological illustration, cosmic skies, ocean of milk, Vishnu with conch, discus, mace and lotus, blue skin, deep blue and gold palette, divine radiant light, painterly detail",
+    "music": "epic"
+  },
+  "bhakt_katha": {
+    "theme": "Bhakt Aur Bhagwan",
+    "tradition": "Bhagavata Purana, Upanishads and bhakti traditions",
+    "keywords": ["dhruv", "ध्रुव", "meera", "मीरा", "nachiketa", "नचिकेता", "bhakt", "भक्त", "shravan kumar", "श्रवण कुमार", "tulsidas", "kabir", "markandeya"],
+    "pools": ["Dhruv tara ki kahani", "Nachiketa aur Yamraj", "Shravan Kumar ki matri-pitri bhakti", "Meera ka vish ka pyala", "Prahlad ki atoot bhakti", "Ambarisha aur Durvasa", "Gajendra moksha"],
+    "format_hint": "one story of unshakeable faith or duty with a emotionally strong ending and a one-line lesson",
+    "parts": "auto",
+    "category": "devotional",
+    "art_style": "tender, glowing Indian devotional illustration, ashrams, forests, diyas, soft golden light, expressive faces, painterly detail inspired by classical Indian paintings",
+    "music": "devotional"
+  },
+  "chanakya": {
+    "theme": "Chanakya Neeti Ki Kahaniyan",
+    "tradition": "Chanakya (Kautilya) legends, Chanakya Niti",
+    "keywords": ["chanakya", "चाणक्य", "kautilya", "chandragupta", "चंद्रगुप्त", "chanakya niti", "चाणक्य नीति"],
+    "pools": ["Chanakya aur Chandragupta ki pehli mulaqat", "Chanakya ne ghamandi raja ko kaise jhukaya", "Chanakya ka diya aur sarkari tel", "Chanakya ki shikha: dost aur dushman ki pehchaan", "Chanakya aur Nand ka apmaan"],
+    "format_hint": "one legend-style Chanakya story that ends with one practical lesson viewers can use in life; say 'kathaon ke anusaar' because details come from legend",
+    "parts": "auto",
+    "category": "wisdom",
+    "art_style": "cinematic ancient-India illustration, Magadha court, Pataliputra, saffron robes, scrolls, torchlight, deep maroon and gold palette, painterly detail",
+    "music": "suspense"
+  },
+  "veer_gatha": {
+    "theme": "Veer Gatha",
+    "tradition": "Indian history (well-documented episodes only)",
+    "keywords": ["maharana pratap", "महाराणा प्रताप", "shivaji", "शिवाजी", "rani lakshmibai", "लक्ष्मीबाई", "prithviraj", "पृथ्वीराज", "chetak", "haldighati", "हल्दीघाटी", "rani padmini", "bhagat singh"],
+    "pools": ["Maharana Pratap aur Chetak ki wafadari", "Shivaji Maharaj aur Afzal Khan ka prasang", "Rani Lakshmibai ka saahas", "Panna Dhai ka balidaan", "Prithviraj Chauhan ka shabdbhedi baan (lok-katha)"],
+    "format_hint": "one courage story from Indian history; keep to well-documented facts, mark legends clearly as 'lok-katha', never insult any community or religion",
+    "parts": "auto",
+    "category": "history",
+    "art_style": "cinematic historical Indian illustration, forts, horses, saffron flags, dust and dawn light, authentic period clothing and armour, painterly realism",
+    "music": "epic"
+  }
+}

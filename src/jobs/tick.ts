@@ -74,16 +74,22 @@ export async function mailReplies(env: Env, now = Date.now(), deps: { newMails: 
   let changed = 0;
   for (const mail of m.items) {
     const hay = `${mail.from} ${mail.subject} ${mail.snippet}`;
-    const hit = open.find((j) => companyMatches(j.company, hay, mail.from));
-    if (!hit) continue;
-    if (hit.status === 'new' || hit.status === 'queued') { // only a clear confirmation mail marks it applied
-      if (!/thank you for applying|application (was |has been )?(sent|received|submitted)|you(r)? applied/i.test(hay)) continue;
-      await setStatus(env, hit.id, 'applied', 'mail se pata chala', now);
-      hit.status = 'applied';
-      await proactive(env, 'jobs', `${hit.company} (${hit.title}) ko "applied" mark kar diya, confirmation mail aaya.`, 'normal');
-      changed++;
+    const matches = open.filter((j) => companyMatches(j.company, hay, mail.from));
+    if (!matches.length) continue;
+    // an "application received" mail belongs to a job not yet marked applied; it is never a reply or an interview
+    if (/thank you for applying|application (was |has been )?(sent|received|submitted)|you(r)? applied/i.test(hay)) {
+      const waiting = matches.filter((j) => j.status === 'new' || j.status === 'queued');
+      const target = waiting.find((j) => hay.toLowerCase().includes(j.title.toLowerCase())) ?? (waiting.length === 1 ? waiting[0] : undefined);
+      if (target) {
+        await setStatus(env, target.id, 'applied', 'mail se pata chala', now);
+        target.status = 'applied';
+        await proactive(env, 'jobs', `${target.company} (${target.title}) ko "applied" mark kar diya, confirmation mail aaya.`, 'normal');
+        changed++;
+      }
       continue;
     }
+    const hit = matches.find((j) => j.status !== 'new' && j.status !== 'queued');
+    if (!hit) continue;
     const kind = classifyMail(mail.subject, mail.snippet);
     if (!kind) continue;
     const next = nextStatus(hit.status, kind);

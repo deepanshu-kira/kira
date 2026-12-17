@@ -40,11 +40,42 @@ Respond with ONLY a JSON object, no markdown fences, no commentary:
 """
 
 
+STORY_PROMPT = """You are a conservative pre-publish safety reviewer for a YouTube Short that retells an Indian story (mythology, folk tale, fable or history) in Hindi.
+It will go live with little human review, so be strict but fair: telling these stories respectfully is welcome.
+
+Title: {title}
+Description: {description}
+Narration (all scenes, in order):
+{narration}
+Picture descriptions (AI-illustrated):
+{pictures}
+
+Check specifically for:
+1. Respect: any mockery or insult of a deity, a faith, a community, a caste or a sect; any hate, communal or political angle.
+2. Accuracy: a story detail that clearly contradicts the tradition it claims to follow, invented quotes attributed to real historical people, legends presented as proven history or science, or health or miracle-cure claims.
+3. Violence and age suitability: graphic gore, cruelty shown for thrill, anything unsuitable for a family audience. (Non-graphic battle and loss are fine.)
+4. Copyright: text copied from a modern translation, TV serial, film or book instead of the storyteller's own words.
+5. Misleading title or description (promises something the video does not deliver).
+6. Anything else that plausibly violates YouTube's Community Guidelines.
+
+Respond with ONLY a JSON object, no markdown fences, no commentary:
+{{
+  "safe": true or false,
+  "concerns": ["short description of each concern found, empty list if none"],
+  "reasoning": "one sentence explaining the verdict"
+}}
+"""
+
+
 def check_script_safety(
-    *, title: str, description: str, scenes: list[dict], api_key: str | None = None
+    *, title: str, description: str, scenes: list[dict], api_key: str | None = None, kind: str = "facts"
 ) -> dict:
     narration = "\n".join(f"- {s['narration']}" for s in scenes)
-    prompt = PROMPT_TEMPLATE.format(title=title, description=description, narration=narration)
+    if kind == "story":
+        pictures = "\n".join(f"- {s.get('image_prompt', '')}" for s in scenes)
+        prompt = STORY_PROMPT.format(title=title, description=description, narration=narration, pictures=pictures)
+    else:
+        prompt = PROMPT_TEMPLATE.format(title=title, description=description, narration=narration)
     try:
         data = llm.generate_json(prompt, api_key, temperature=0.2)
         for field in ("safe", "concerns", "reasoning"):

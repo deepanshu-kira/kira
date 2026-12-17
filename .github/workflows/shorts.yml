@@ -43,6 +43,14 @@ on:
         description: 'Extra Short on a live trending topic (any time, does not count as the daily Short)'
         required: false
         default: 'false'
+      theme:
+        description: 'Indian story theme key: mahabharat, ramayan, vikram_betaal, krishna_leela, shiv_katha, devi_shakti, hanuman_katha, ganesh_katha, panchatantra, tenali_rama, akbar_birbal, dashavatar, bhakt_katha, chanakya, veer_gatha'
+        required: false
+        default: ''
+      parts:
+        description: 'Story parts: 1 = single Short, 2 = Part 1 + Part 2 (blank = the story decides)'
+        required: false
+        default: ''
 
 concurrency:
   group: daily-short
@@ -103,6 +111,8 @@ jobs:
           IN_DRY: ${{ github.event.inputs.dry_run }}
           IN_FORCE: ${{ github.event.inputs.force }}
           IN_TRENDING: ${{ github.event.inputs.trending }}
+          IN_THEME: ${{ github.event.inputs.theme }}
+          IN_PARTS: ${{ github.event.inputs.parts }}
         run: |
           if [ -n "$IN_PUBLISH" ]; then python main.py --publish "$IN_PUBLISH"; exit $?; fi
           args=()
@@ -113,6 +123,8 @@ jobs:
           [ "$IN_DRY" = "true" ] && args+=(--dry-run)
           [ "$IN_FORCE" = "true" ] && args+=(--force)
           [ "$IN_TRENDING" = "true" ] && args+=(--trending)
+          [ -n "$IN_THEME" ] && args+=(--theme "$IN_THEME")
+          [ -n "$IN_PARTS" ] && args+=(--parts "$IN_PARTS")
           [ "$IN_PREPARE" = "true" ] && args+=(--prepare)
           python main.py "${args[@]}"
 
@@ -128,4 +140,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/state.json
+          [ -e data/stories.json ] && git add data/stories.json
+          [ -d data/stories ] && git add -A data/stories
           git diff --staged --quiet || { git commit -m "chore: record Short run" && git pull --rebase -q && git push; }

@@ -290,7 +290,7 @@ def test_queued_story_idea_is_routed_and_marked_used(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "STATE_PATH", tmp_path / "state.json")
     monkeypatch.setattr(main, "STORIES_PATH", tmp_path / "stories.json")
     monkeypatch.setattr(main, "OUTPUT_DIR", tmp_path / "out")
-    monkeypatch.setattr(main.kira_sync, "next_idea", lambda: {"id": 7, "text": "Karna ka kavach daan, Mahabharat story"})
+    monkeypatch.setattr(main.kira_sync, "next_idea", lambda skip=None: {"id": 7, "text": "Karna ka kavach daan, Mahabharat story"})
     monkeypatch.setattr(main, "_run_story", lambda **kw: seen.update(kw))
     main.run(dry_run=True, manual_topic=None)
     assert seen["idea_id"] == 7 and seen["story_entry"]["story_theme"] == "mahabharat"
@@ -308,7 +308,7 @@ def test_due_part2_wins_and_does_not_consume_queue(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "STATE_PATH", tmp_path / "state.json")
     monkeypatch.setattr(main, "STORIES_PATH", tmp_path / "stories.json")
     monkeypatch.setattr(main, "OUTPUT_DIR", tmp_path / "out")
-    monkeypatch.setattr(main.kira_sync, "next_idea", lambda: (_ for _ in ()).throw(AssertionError("queue must stay untouched")))
+    monkeypatch.setattr(main.kira_sync, "next_idea", lambda skip=None: (_ for _ in ()).throw(AssertionError("queue must stay untouched")))
     monkeypatch.setattr(main, "_run_story", lambda **kw: seen.update(kw))
     main.run(dry_run=True, manual_topic=None)
     assert seen["series"]["id"] == "s" and seen["idea"] is None

@@ -6,7 +6,7 @@ import { autoAllowed, autoAppliedToday, autoPlan, getAutoApply } from './jobs/au
 import { dropSession, isSite, listSessions, loadSession, saveSession, SESSION_SITES } from './jobs/sessions.ts';
 import { proactive } from './friday/notify.ts';
 import { sendReview } from './shorts/review.ts';
-import { recordShort } from './shorts/store.ts';
+import { recordShort, saveQueue } from './shorts/store.ts';
 import { loadResumeFile } from './jobs/resumefile.ts';
 import { nextIdea } from './shorts/ideas.ts';
 import { isReady, loadProfile, toSearchProfile } from './jobs/profile.ts';
@@ -98,7 +98,8 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     const a = await authed(c.env, c.req.header('x-ingest-key'));
     if (a === 'off') return c.text('not found', 404);
     if (a === 'no') return c.text('forbidden', 403);
-    const idea = await nextIdea(c.env);
+    const skip = (c.req.query('skip') ?? '').split(',').map(Number).filter((x) => Number.isInteger(x) && x > 0);
+    const idea = await nextIdea(c.env, skip);
     return c.json({ idea: idea ? { id: idea.id, text: idea.text } : null });
   });
 
@@ -109,6 +110,17 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     if (a === 'no') return c.text('forbidden', 403);
     const { profile } = await loadProfile(c.env);
     return c.json(isReady(profile) ? { ready: true, search_profile: toSearchProfile(profile) } : { ready: false });
+  });
+
+  // v5.17: the pipeline lists the Shorts it made in advance (waiting for their upload), so the dashboard can show them as the queue.
+  app.post('/ingest/short/queue', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    const body = await c.req.text();
+    if (body.length > 20_000) return c.text('too large', 413);
+    let data: any; try { data = JSON.parse(body); } catch { return c.json({ ok: false, error: 'bad json' }, 400); }
+    return c.json({ ok: true, items: (await saveQueue(c.env, data?.items)).length });
   });
 
   app.post('/ingest/short', async (c) => {

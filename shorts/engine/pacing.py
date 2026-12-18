@@ -7,6 +7,20 @@ from typing import Any
 WORDS_PER_SECOND = 2.5
 TAIL_PAD_SECONDS = 0.35  # same pad scene_renderer adds after each scene
 MAX_SECONDS = 58.0  # leave 2 s of safety under the 60 s limit
+HARD_CAP_SECONDS = 59.0  # no setting can push a Short past this
+
+
+class LengthError(RuntimeError):
+    """The video could not be made to fit the Short length. It is never uploaded."""
+
+
+def story_limit(configured: float | None) -> float:
+    """The length limit for a story Short: the configured value, but never above the hard cap."""
+    try:
+        value = float(configured) if configured is not None else MAX_SECONDS
+    except (TypeError, ValueError):
+        value = MAX_SECONDS
+    return max(20.0, min(value, HARD_CAP_SECONDS))
 
 
 def estimate_seconds(scenes: list[dict[str, Any]]) -> float:
@@ -62,3 +76,42 @@ def plan_story_fit(scenes: list[dict[str, Any]], limit: float = MAX_SECONDS) -> 
         kept.pop(max(cand, key=lambda i: float(kept[i].get("duration_seconds") or 0)))
         dropped += 1
     return kept, round(factor, 3), dropped
+
+
+def voice_seconds(scenes: list[dict[str, Any]]) -> float:
+    """Only the spoken audio (no pads, no end-card hold)."""
+    return sum(float(s.get("duration_seconds") or 0) for s in scenes)
+
+
+def word_count(scenes: list[dict[str, Any]]) -> int:
+    return sum(len(str(s.get("narration", "")).split()) for s in scenes)
+
+
+def words_for_limit(scenes: list[dict[str, Any]], limit: float, margin: float = 1.0) -> int:
+    """From the REAL measured voice: how many words of this speaking speed fit under `limit` seconds (minus `margin`), pads and end hold included."""
+    words, spoken = word_count(scenes), voice_seconds(scenes)
+    if words <= 0 or spoken <= 0:
+        return 0
+    fixed = STORY_END_EXTRA + STORY_TAIL_PAD * len(scenes)
+    return max(20, int((limit - margin - fixed) / (spoken / words)))
+
+
+def drop_to_fit(scenes: list[dict[str, Any]], limit: float, max_drop: int = 3) -> tuple[list[dict[str, Any]], float, int]:
+    """Last resort: speed the voice up (at most MAX_SPEEDUP); if that is not enough, drop the least important MIDDLE scenes one by one
+    (never the first or the last). Returns (scenes, speed factor, dropped). The caller checks fitted_total() against the limit."""
+    kept, dropped = list(scenes), 0
+    while True:
+        room = limit - STORY_END_EXTRA - STORY_TAIL_PAD * len(kept)
+        need = voice_seconds(kept) / room if room > 1 else 99.0
+        if need <= MAX_SPEEDUP:
+            return kept, round(max(1.0, need), 3), dropped
+        middle = list(range(1, len(kept) - 1))
+        if dropped >= max_drop or not middle:
+            return kept, MAX_SPEEDUP, dropped
+        kept.pop(min(middle, key=lambda i: (int(kept[i].get("importance", 2)), -float(kept[i].get("duration_seconds") or 0))))
+        dropped += 1
+
+
+def fitted_total(scenes: list[dict[str, Any]], factor: float) -> float:
+    """Length after the voice is sped up by `factor` (the end-card hold and pads do not speed up)."""
+    return sum(float(s.get("duration_seconds") or 0) / max(factor, 1.0) + STORY_TAIL_PAD for s in scenes) + (STORY_END_EXTRA if scenes else 0.0)

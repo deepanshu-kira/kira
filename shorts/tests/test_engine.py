@@ -334,7 +334,7 @@ def pipeline(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "upload_video", lambda **kw: log["uploads"].append(kw) or ("vid12345678", kw["privacy_status"]))
     monkeypatch.setattr(main.notify, "telegram", lambda t: log["telegram"].append(t))
     monkeypatch.setattr(main.kira_sync, "push", lambda rec: log["pushed"].append(rec) or True)
-    monkeypatch.setattr(main.kira_sync, "next_idea", lambda: log["queue"])
+    monkeypatch.setattr(main.kira_sync, "next_idea", lambda skip=None: log["queue"])
     return log
 
 

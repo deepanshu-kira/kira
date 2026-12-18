@@ -84,9 +84,18 @@ Do NOT repeat or nearly repeat any of these already-covered stories:
 {recent}"""
 
 
+WORDS_PER_SECOND = 2.1  # storyteller Hindi, measured on real voice runs; the pipeline replaces it with the learned value (data/voice_rate.json)
+
+
+def set_words_per_second(value: float) -> None:
+    """Speaking speed used for every word budget in this run. Kept inside a sane range so one odd measurement cannot wreck the budgets."""
+    global WORDS_PER_SECOND
+    WORDS_PER_SECOND = max(1.5, min(3.0, float(value)))
+
+
 def word_budget(seconds: float, scenes: int) -> int:
     """Hindi words that fit `seconds` of voice, after the small pause at the end of every scene."""
-    return max(40, int((seconds - 0.35 * scenes) * 2.35))
+    return max(40, int((seconds - 0.35 * scenes) * WORDS_PER_SECOND))
 
 
 def _clean(s: Any, limit: int) -> str:

@@ -30,7 +30,8 @@ STORY BIBLE (the facts and the look are fixed; do not change them):
 {part_brief}
 
 SCENES: write exactly {scenes} scenes. Each scene is one picture on screen while one or two spoken sentences play.
-TOTAL voiceover: at most {max_words} words (about {seconds} seconds of speech). Each scene 9 to 17 words.
+TOTAL voiceover: at most {max_words} words (this is about {seconds} seconds of speech; the video is cut off at that length, so NEVER go over). Each scene {per_scene} words. Count the words before you answer.
+Because time is short, spend every word on the story itself: the hook, who is who, the turning point, the ending. No filler, no repeated ideas, no side details. A tight story that is complete beats a long one that gets cut.
 
 VOICEOVER RULES (the spoken words, ONE narrator; this is what makes it engaging):
 - The voiceover is ONLY what the voice speaks. Never put into it: brackets or stage directions, speaker labels ("Narrator:", "Ram:"), picture descriptions, on-screen text, digits, emojis, hashtags. Quoted lines of characters stay inside the narrator's sentence ("..." बोले).
@@ -90,6 +91,15 @@ ENDING_SINGLE = (
 
 def scenes_for(seconds: float) -> int:
     return max(6, min(11, round(seconds / 5.6)))
+
+
+def _words(script: dict[str, Any]) -> int:
+    return sum(len(s["narration"].split()) for s in script["scenes"])
+
+
+def per_scene_words(total_words: int, scenes: int) -> str:
+    avg = total_words / max(1, scenes)
+    return f"about {max(5, int(avg * 0.65))} to {max(8, int(avg * 1.3))}"
 
 
 def _clean(s: Any, limit: int) -> str:
@@ -242,14 +252,23 @@ def write_part(*, bible: dict[str, Any], part: int, seconds: float, recap: list[
     prompt = PROMPT.format(
         part_label=f"Part {part} of {total}" if total > 1 else "the complete story", bible=_bible_for_prompt(bible), part_brief=part_brief(bible, part), scenes=n,
         max_words=word_budget(seconds, n), seconds=int(seconds), ending_rule=_ending_rule(part, total), cameras=", ".join(CAMERAS), moods=", ".join(MOODS), recap_block=recap_block,
-        tones=", ".join(voiceover.TONES), shot_types=", ".join(SHOT_TYPES),
+        tones=", ".join(voiceover.TONES), shot_types=", ".join(SHOT_TYPES), per_scene=per_scene_words(word_budget(seconds, n), n),
     )
     last: Exception | None = None
+    best: dict[str, Any] | None = None
+    limit_words = int(word_budget(seconds, n) * 1.15)
     for i in range(3):
         try:
-            return normalize_script(llm.generate_json(prompt, api_key, temperature=max(0.4, 0.8 - 0.15 * i)), bible)
+            draft = normalize_script(llm.generate_json(prompt, api_key, temperature=max(0.4, 0.8 - 0.15 * i)), bible, max_scenes=n + 1)
         except ValueError as e:
             last = e
+            continue
+        if _words(draft) <= limit_words:
+            return draft
+        if best is None or _words(draft) < _words(best):  # too long: try again, keep the shortest as the fallback (the pipeline shortens it)
+            best = draft
+    if best is not None:
+        return best
     raise ValueError(f"story script unusable: {last}")
 
 
@@ -289,7 +308,7 @@ def review_part(script: dict[str, Any], *, bible: dict[str, Any], part: int, sec
         draft=_dump(script), source=bible.get("source", ""), max_words=max_words, words=words,
     )
     try:
-        better = normalize_script(llm.generate_json(prompt, api_key, temperature=0.4), bible)
+        better = normalize_script(llm.generate_json(prompt, api_key, temperature=0.4), bible, max_scenes=n + 1)
     except Exception as e:  # noqa: BLE001
         print(f"    director pass skipped ({type(e).__name__})")
         return script, False
@@ -310,7 +329,38 @@ def rewrite_with_fixes(script: dict[str, Any], fixes: list[str], *, bible: dict[
               f"Each voiceover stays pure spoken Hindi in Devanagari (no directions, labels or picture notes), at most {word_budget(seconds, n)} words in total; each shot must show exactly its scene's moment; follow the tradition ({bible.get('source', '')}).\n"
               f"STORY BIBLE: {_bible_for_prompt(bible)}\n{part_brief(bible, part)}\nFixes: " + " | ".join(fixes) + "\nSCRIPT:\n" + _dump(script) + "\nReply ONLY the JSON.")
     data = llm.generate_json(prompt, api_key, temperature=0.5)
-    return normalize_script(data, bible)
+    return normalize_script(data, bible, max_scenes=n + 1)
+
+
+SHORTEN = """You are a strict story editor. This Hindi story Short is TOO LONG: its voiceover must fit {target} words in total, and it is now {words} words. The video is cut off at the limit, so the story must be COMPLETE inside the limit.
+Rewrite it shorter, keeping exactly {n} scenes (same order, same characters, same pictures where possible):
+- Keep scene 1 a gripping hook and keep every beat of this part, in order, in the fewest words. Cut adjectives, repeated ideas, side details and filler; merge small ideas into one short sentence.
+- Keep the ending exactly as the rules say. {ending_rule}
+- A viewer who knows nothing must still understand who each person is, what they want and why the moment matters.
+- Each voiceover: pure spoken Hindi in Devanagari, no directions, labels, digits or emojis. About {per_scene} words per scene. TOTAL at most {target} words. Count them.
+- Each scene's shot must still show exactly the moment its voiceover describes.
+
+STORY BIBLE: {bible}
+{part_brief}
+SCRIPT:
+{draft}
+Reply ONLY the JSON object (same layered keys), no commentary."""
+
+
+def shorten_part(script: dict[str, Any], *, bible: dict[str, Any], part: int, target_words: int, api_key: str | None) -> dict[str, Any]:
+    """Rewrites the script so the whole voiceover fits `target_words`, story complete. Raises if the model's answer is unusable or no shorter."""
+    total = int(bible["parts_total"])
+    n = len(script["scenes"])
+    words = _words(script)
+    prompt = SHORTEN.format(target=target_words, words=words, n=n, ending_rule=_ending_rule(part, total), per_scene=per_scene_words(target_words, n),
+                            bible=_bible_for_prompt(bible), part_brief=part_brief(bible, part), draft=_dump(script))
+    new = normalize_script(llm.generate_json(prompt, api_key, temperature=0.3), bible, max_scenes=n + 1)
+    if _words(new) >= words:
+        raise ValueError(f"shorter rewrite is not shorter ({_words(new)} >= {words} words)")
+    new["description"] = new["description"] or script["description"]
+    new["tags"] = new["tags"] or script["tags"]
+    new["thumb_text"] = new["thumb_text"] or script["thumb_text"]
+    return new
 
 
 # ------------------------------------------------------------------ metadata (title, description, tags)

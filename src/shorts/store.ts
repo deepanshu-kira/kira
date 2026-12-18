@@ -1,5 +1,6 @@
 import type { Env } from '../types.ts';
 import { istDateKey } from '../lib/time.ts';
+import { getSetting, setSetting } from '../db.ts';
 import { markIdeaUsed } from './ideas.ts';
 import { TRENDING_THEME } from './plan.ts';
 
@@ -41,4 +42,31 @@ export function streak(days: string[], today: string): number {
   if (!have.has(today)) d = new Date(d.getTime() - 86_400_000); // today may simply not be done yet
   while (have.has(d.toISOString().slice(0, 10))) { n++; d = new Date(d.getTime() - 86_400_000); }
   return n;
+}
+
+// v5.17 Shorts made in advance: the pipeline tells KIRA which finished Shorts are waiting for their upload (the files stay on GitHub).
+export interface QueuedShort { day: string; theme: string; title: string; topic: string; seconds: number; quality: number | null; part: number | null; parts_total: number | null }
+const QUEUE_KEY = 'shorts_queue';
+const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
+
+/** Replaces the saved queue (the pipeline always sends the whole list). Junk entries are dropped; at most 10 are kept. */
+export async function saveQueue(env: Env, raw: unknown): Promise<QueuedShort[]> {
+  const list = Array.isArray(raw) ? raw : [];
+  const items: QueuedShort[] = [];
+  for (const r of list.slice(0, 10)) {
+    if (!r || typeof r !== 'object') continue;
+    const day = t((r as any).day, 10);
+    const title = t((r as any).title, 200);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !title) continue;
+    items.push({ day, theme: t((r as any).theme, 80), title, topic: t((r as any).topic, 200), seconds: num((r as any).seconds, 0, 600) ?? 0, quality: num((r as any).quality, 0, 10), part: num((r as any).part, 1, 9), parts_total: num((r as any).parts_total, 1, 9) });
+  }
+  await setSetting(env, QUEUE_KEY, JSON.stringify(items));
+  return items;
+}
+
+export async function getQueue(env: Env): Promise<QueuedShort[]> {
+  try {
+    const v = JSON.parse((await getSetting(env, QUEUE_KEY)) ?? '[]');
+    return Array.isArray(v) ? (v as QueuedShort[]).slice(0, 10) : [];
+  } catch { return []; }
 }

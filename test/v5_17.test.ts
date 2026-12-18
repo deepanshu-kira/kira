@@ -146,3 +146,20 @@ test('ingest session routes + Naukri jobs become auto-appliable only after login
     assert.equal((await call('/ingest/job-session', { site: 'x', state: STATE })).status, 400);
   } finally { t.restore?.(); }
 });
+
+test('ingest: /ingest/short/queue stores the list of Shorts made in advance; /ingest/short/idea?skip= skips ideas already waiting', async () => {
+  const { env, call } = setup();
+  const { getQueue } = await import('../src/shorts/store.ts');
+  const { addIdea } = await import('../src/shorts/ideas.ts');
+  const r = await call('/ingest/short/queue', { items: [{ day: '2026-12-19', theme: 'Mahabharat Ki Kahani', title: 'Karna (Part 1/2)', seconds: 54, quality: 8, part: 1, parts_total: 2 }] });
+  assert.equal(r.status, 200); assert.deepEqual(await r.json(), { ok: true, items: 1 });
+  assert.equal((await getQueue(env))[0].title, 'Karna (Part 1/2)');
+  assert.equal((await call('/ingest/short/queue', { items: [] })).status, 200);
+  assert.deepEqual(await getQueue(env), []);
+  const app2 = new Hono<{ Bindings: any }>(); mountIngest(app2);
+  assert.equal((await app2.request('/ingest/short/queue', { method: 'POST', headers: { 'x-ingest-key': 'wrong'.repeat(5), 'content-type': 'application/json' }, body: '{}' }, env)).status, 403);
+  const a = await addIdea(env, 'first idea about Karna and his kavach') as any, b = await addIdea(env, 'second idea about Ekalavya and his thumb') as any;
+  assert.equal((await (await call('/ingest/short/idea')).json() as any).idea.id, a.idea.id);
+  assert.equal((await (await call(`/ingest/short/idea?skip=${a.idea.id}`)).json() as any).idea.id, b.idea.id);
+  assert.equal((await (await call(`/ingest/short/idea?skip=${a.idea.id},${b.idea.id},x`)).json() as any).idea, null);
+});

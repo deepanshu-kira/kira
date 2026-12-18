@@ -5,6 +5,7 @@ bible -> script (writer + director pass + quality gate) -> voice (silence-trimme
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +14,53 @@ from . import captions as captions_mod
 from .scene_renderer import render_story
 
 MUSIC_FOR = {"devotional": "devotional", "epic": "epic", "suspense": "suspense", "playful": "playful"}
+MAX_VOICE_REWRITES = 2  # how often a too-long script is rewritten shorter after hearing the real voice
+RATE_FILE = "voice_rate.json"
+
+
+def _load_rate(data_dir: Path) -> float:
+    """The speaking speed (Hindi words per second) learned from earlier runs, so the next script is written to the right length the first time."""
+    try:
+        return float(json.loads((data_dir / RATE_FILE).read_text(encoding="utf-8"))["wps"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return story_bible.WORDS_PER_SECOND
+
+
+def _learn_rate(data_dir: Path, measured: float) -> None:
+    """Moves the saved speed 40% of the way to this run's measurement (one odd run cannot swing it)."""
+    try:
+        old = _load_rate(data_dir)
+        new = max(1.5, min(3.0, 0.6 * old + 0.4 * measured))
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / RATE_FILE).write_text(json.dumps({"wps": round(new, 3)}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _shorten_words(script: dict[str, Any], *, bible: dict[str, Any], part: int, max_words: int, api_key: str, tries: int = 2) -> dict[str, Any]:
+    """Before any voice is made: while the script has more words than fit, ask the editor for a shorter version that keeps the whole story."""
+    for k in range(tries):
+        words = story_script._words(script)
+        if words <= max_words:
+            break
+        target = int(max_words * (0.96 - 0.06 * k))
+        try:
+            script = {**script, **story_script.shorten_part(script, bible=bible, part=part, target_words=target, api_key=api_key)}
+            print(f"      Script shortened: {words} -> {story_script._words(script)} words (limit {max_words})")
+        except Exception as e:  # noqa: BLE001
+            print(f"      Shorten skipped ({type(e).__name__}: {str(e)[:100]})")
+            break
+    return script
 
 
 def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entry: dict[str, Any], idea: str | None, parts_hint: int | None, series: dict[str, Any] | None,
             store: dict[str, Any], recent_topics: list[str], day_key: str, run_id: str, work_dir: Path, data_dir: Path, api_key: str) -> dict[str, Any]:
-    seconds = float(settings.get("story_target_seconds", 50))
-    limit = float(settings.get("story_max_seconds", pacing.MAX_SECONDS))
+    limit = pacing.story_limit(settings.get("story_max_seconds"))  # never above 59 s, whatever the settings say
+    seconds = min(float(settings.get("story_target_seconds", 54)), limit - 3.0)
+    wps = float(settings.get("story_words_per_second") or _load_rate(data_dir))
+    story_bible.set_words_per_second(wps)
     scenes_n = story_script.scenes_for(seconds)
+    print(f"      Length plan: aim {seconds:.0f}s, hard limit {limit:.0f}s, {scenes_n} scenes, at most {story_bible.word_budget(seconds, scenes_n)} words ({story_bible.WORDS_PER_SECOND:.2f} words/s)")
 
     # 1. the bible (a new story) or the saved one (Part 2)
     if series:
@@ -39,28 +80,51 @@ def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entr
     ctx = {"bible": bible, "part": part, "seconds": seconds}
     script, score, notes = quality.improve(script, api_key=api_key, minimum=float(settings.get("quality_min", 7.5)), story=ctx)
     print(f"      Quality: {score} {notes}")
+    script = _shorten_words(script, bible=bible, part=part, max_words=int(story_bible.word_budget(seconds, len(script["scenes"])) * 1.08), api_key=api_key)  # the editor passes can grow it again
     part1_id = next((p.get("video_id") for p in (series or {}).get("parts_done", []) if p["part"] == 1), None)
     script["title"] = story_script.build_title(bible, part)
     script["description"] = story_script.build_description(bible, script, part, part1_video_id=part1_id)
     script["tags"] = story_script.build_tags(bible, script, part)
     script = script_writer.finalize_metadata(script)  # adds #Shorts and two topic hashtags, as for every other Short
     scenes = script["scenes"]
-    print(f"[2/7] Script: {len(scenes)} scenes, title={script['title']!r}, director pass={'improved' if improved else 'kept draft'}")
+    print(f"[2/7] Script: {len(scenes)} scenes, {story_script._words(script)} words, title={script['title']!r}, director pass={'improved' if improved else 'kept draft'}")
 
-    # 3. voice, trimmed and fitted to the length limit
+    # 3. voice. The real voice decides the length: too long -> the editor shortens the script (story kept whole) and the voice is made again;
+    #    only then a little speed-up or, at the very end, a few unimportant scenes are dropped. A video that still does not fit is never made.
     audio_dir = work_dir / "audio"
-    engine = tts.narrate(api_key=api_key, scenes=scenes, voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=audio_dir, rate=settings.get("voice_rate", "+0%"),
-                         story=True, story_voice=settings.get("story_voice"), story_rate=settings.get("story_voice_rate", "-4%"))
-    kept, factor, dropped = pacing.plan_story_fit(scenes, limit)
+    tries = 0
+    while True:
+        engine = tts.narrate(api_key=api_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=audio_dir / f"try{tries}", rate=settings.get("voice_rate", "+0%"),
+                             story=True, story_voice=settings.get("story_voice"), story_rate=settings.get("story_voice_rate", "-4%"))
+        scenes = script["scenes"]
+        raw_total = pacing.story_total(scenes)
+        if tries == 0 and pacing.voice_seconds(scenes) > 5:
+            _learn_rate(data_dir, pacing.word_count(scenes) / pacing.voice_seconds(scenes))
+        if raw_total <= limit * 1.05 or tries >= MAX_VOICE_REWRITES:
+            break
+        target = pacing.words_for_limit(scenes, limit)
+        if tries:
+            target = int(target * 0.94)
+        print(f"      Voice is {raw_total:.0f}s, over the {limit:.0f}s limit: shortening the script to about {target} words (try {tries + 1}/{MAX_VOICE_REWRITES})")
+        try:
+            new = story_script.shorten_part(script, bible=bible, part=part, target_words=target, api_key=api_key)
+        except Exception as e:  # noqa: BLE001
+            print(f"      Shorten failed ({type(e).__name__}: {str(e)[:100]})")
+            break
+        script["scenes"], script["thumb_scene"] = new["scenes"], new["thumb_scene"]
+        tries += 1
+    kept, factor, dropped = pacing.drop_to_fit(scenes, limit)
     if dropped:
         script["scenes"] = scenes = kept
     if factor > 1.001:
         for i, s in enumerate(scenes):
-            tts.speed_scene(s, factor, audio_dir / f"scene_{i:02d}.fast.wav")
+            tts.speed_scene(s, factor, audio_dir / f"try{tries}" / f"scene_{i:02d}.fast.wav")
     total = pacing.story_total(scenes)
+    if total > limit + 0.5:
+        raise pacing.LengthError(f"voice is {total:.0f}s after {tries} rewrite(s), limit {limit:.0f}s")
     for s in scenes:
         s["captions"] = captions_mod.chunk_words(s["words"], float(s["duration_seconds"]))
-    print(f"[3/7] Voice ({engine}): {total:.1f}s" + (f", sped up {factor}x" if factor > 1.001 else "") + (f", dropped {dropped} scene(s)" if dropped else ""))
+    print(f"[3/7] Voice ({engine}): {total:.1f}s" + (f", sped up {factor}x" if factor > 1.001 else "") + (f", dropped {dropped} scene(s)" if dropped else "") + (f", script shortened {tries}x" if tries else ""))
 
     try:  # the layers as separate files: voiceover.txt is ONLY the spoken words, shotlist = pictures, characters.json = the bible
         pack = voiceover.export(script, work_dir / "script_pack", bible)

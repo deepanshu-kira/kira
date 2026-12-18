@@ -25,8 +25,11 @@ export async function listIdeas(env: Env, status: 'queued' | 'recent' = 'queued'
   return (await env.DB.prepare(q).bind(Math.max(1, Math.min(60, limit))).all<IdeaRow>()).results;
 }
 
-export async function nextIdea(env: Env): Promise<IdeaRow | null> {
-  return env.DB.prepare("SELECT * FROM short_ideas WHERE status='queued' ORDER BY id LIMIT 1").first<IdeaRow>();
+/** The oldest queued idea. `skip` = ideas already used by a Short that is made but still waiting for its upload (they are not marked used yet). */
+export async function nextIdea(env: Env, skip: number[] = []): Promise<IdeaRow | null> {
+  const ids = skip.filter((n) => Number.isInteger(n) && n > 0).slice(0, 20);
+  const not = ids.length ? ` AND id NOT IN (${ids.map(() => '?').join(',')})` : '';
+  return env.DB.prepare(`SELECT * FROM short_ideas WHERE status='queued'${not} ORDER BY id LIMIT 1`).bind(...ids).first<IdeaRow>();
 }
 
 export async function getIdea(env: Env, id: number): Promise<IdeaRow | null> {

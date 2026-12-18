@@ -84,7 +84,7 @@ told as Hindi mini-films with illustrated scenes, Devanagari karaoke captions an
 
 **Quality pipeline**: bible -> script (hook, scene-by-scene Hindi narration + the matching picture prompt written together) -> director pass -> story critic (hook, flow, emotion, fidelity, sync; rewrites if < `quality_min`)
 -> storyteller voice (silence-trimmed, captions timed to the words) -> character-consistent pictures (reference sheets) -> camera moves, mood effects, crossfades -> Indian drone/raga music -> story safety check.
-Settings: `story_target_seconds` (50), `story_max_seconds` (58; YouTube allows longer Shorts now, you may raise it to e.g. 85 for fuller stories), `story_voice` (Gemini voice, default Charon), `story_music_volume`.
+Settings: `story_target_seconds` (55: the script is written to this length), `story_max_seconds` (58; never above 59, a longer video is shortened or not made), `queue_ahead` (2: how many finished Shorts wait in the queue, 1 to 7), `story_voice` (Gemini voice, default Charon), `story_music_volume`.
 Env: `STORY_IMAGES=off` (use painted fallback only), `STORY_SHEETS=0` (skip character sheets, saves image quota), `GEMINI_IMAGE_MODEL`, `GEMINI_STORY_VOICE`.
 Fonts: Hind and Tiro Devanagari Hindi (SIL OFL) are bundled in `templates/fonts` so Devanagari renders on GitHub runners.
 

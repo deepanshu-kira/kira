@@ -172,7 +172,7 @@ async function shortsTab(v) {
     done ? el('div', { class: 'stack' }, el('b', {}, done.title), el('div', { class: 'dim' }, done.topic),
       done.privacy && done.privacy !== 'public' ? el('p', { class: 'dim' }, `Privacy: ${done.privacy}`) : null,
       url ? el('a', { class: 'btn sm', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'YouTube par dekho') : null)
-      : el('p', { class: 'dim' }, 'Roz shaam 7 baje (IST) apne-aap banta hai. 9 aur 11 baje do retry bhi hain, aur raat 11:30 tak na bane to KIRA Telegram par bata degi.'),
+      : el('p', { class: 'dim' }, 'Roz shaam 7 baje (IST) upload hota hai: pehle se bana taiyaar Short (neeche "Aage ke liye taiyaar"), nahi to usi waqt naya banta hai. 9 aur 11 baje do retry bhi hain, aur raat 11:30 tak na bane to KIRA Telegram par bata degi.'),
     el('div', { class: 'row' }, plButton('YouTube Short abhi banao', async () => {
     if (done && !(await confirmDialog('Doosra Short?', 'Aaj ka Short ban chuka hai. Ek aur banayein?', 'Haan, banao', false))) return;
     const r = await plPost('/shorts/run', { force: true });
@@ -181,8 +181,30 @@ async function shortsTab(v) {
     const r = await plPost('/shorts/run', { trending: true });
     toast(r.message, r.ok ? '' : 'bad');
   }, '', 'trending')),
-  el('p', { class: 'dim' }, 'Pehla button: queue ka agla idea, nahi to aaj ka theme. "Trending Short": abhi superhero duniya mein jo trend kar raha hai us par EXTRA Short, kabhi bhi, kitne bhi; roz ke Short mein nahi ginta. Banne ke baad pehle review ke liye aayegi.'),
+  el('p', { class: 'dim' }, 'Pehla button hamesha ek NAYA Short banata hai (idea queue ka agla idea, nahi to aaj ka theme); aage ke liye bane Short ko haath nahi lagata. "Trending Short": abhi superhero duniya mein jo trend kar raha hai us par EXTRA Short, kabhi bhi, kitne bhi; roz ke Short mein nahi ginta. Banne ke baad pehle review ke liye aayegi.'),
 ], null, 'hl'));
+
+  // ---- Shorts made in advance: finished, waiting for their upload (one per day, the first goes out next)
+  const queue = d.queue || [];
+  const slot = (i) => {
+    const n = i + (done ? 1 : 0);
+    return n === 0 ? 'Aaj' : n === 1 ? 'Kal' : new Date(Date.parse(d.today + 'T12:00:00+05:30') + n * 86_400_000).toISOString().slice(5, 10);
+  };
+  v.append(card('archive', `Aage ke liye taiyaar (${queue.length})`, [
+    queue.length ? el('div', { class: 'list' }, queue.map((q, i) =>
+      el('div', { class: 'li' },
+        el('span', { class: 'pill' + (i === 0 ? ' ok' : '') }, slot(i)),
+        el('div', { class: 'body grow' }, el('b', {}, q.title || q.topic),
+          el('div', { class: 'faint' }, [q.theme, q.parts_total > 1 ? `Part ${q.part}/${q.parts_total}` : '', q.seconds ? `${Math.round(q.seconds)} sec` : '', typeof q.quality === 'number' ? `quality ${q.quality}` : ''].filter(Boolean).join(' · ')))))
+    ) : empty('archive', 'Abhi koi Short pehle se bana nahi', 'Subah 2 aur dopahar 2 baje apne-aap ban jate hain, ya neeche button se banao.'),
+    el('p', { class: 'dim' }, 'Yeh bane-banaye Short hain: upload roz shaam 7 baje apne samay par hota hai. "Abhi banao" dabane par yeh nahi use hote, hamesha naya Short banta hai.'),
+    d.can_trigger ? el('div', { class: 'row' },
+      plButton('Aage ke liye banao', async () => { const r = await plPost('/shorts/run', { prepare: true }); toast(r.message, r.ok ? '' : 'bad'); }, '', 'plus'),
+      queue.length ? plButton('Queue wala abhi upload karo', async () => {
+        if (!(await confirmDialog('Queue wala Short upload karein?', queue[0].title || '', 'Haan, upload karo', false))) return;
+        const r = await plPost('/shorts/run', { post_queued: true, force: !!done }); toast(r.message, r.ok ? '' : 'bad');
+      }, 'ghost', 'zap') : null) : null,
+  ]));
 
   for (const r of (d.list || []).filter((x) => x.privacy === 'private' && !x.dry_run && x.video_id)) {
     const act = (a) => async () => {

@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { alertMin, applyAll, isStatus, jobCounts, listJobs, setStatus, setStatusMany } from '../jobs/store.ts';
-import { listShorts, streak, todaysShort } from '../shorts/store.ts';
+import { getQueue, listShorts, streak, todaysShort } from '../shorts/store.ts';
 import { dispatchConfigured, triggerShort } from '../shorts/dispatch.ts';
 import { triggerJobFinder } from '../jobs/dispatch.ts';
 import { autoAppliedToday, getAutoApply, saveAutoApply } from '../jobs/autoapply.ts';
@@ -97,10 +97,10 @@ export function mountJobs(app: App): void {
 export function mountShorts(app: App): void {
   app.get('/shorts', async (c) => {
     const today = istDateKey();
-    const [done, list, all, ideas] = await Promise.all([todaysShort(c.env), listShorts(c.env, 20), listShorts(c.env, 60), listIdeas(c.env, 'queued')]);
+    const [done, list, all, ideas, queue] = await Promise.all([todaysShort(c.env), listShorts(c.env, 20), listShorts(c.env, 60), listIdeas(c.env, 'queued'), getQueue(c.env)]);
     return c.json({
       today, theme: THEMES[dayOf(today)], done, list, streak: streak([...new Set(all.filter((s) => !s.dry_run).map((s) => s.ist_day))], today),
-      can_trigger: dispatchConfigured(c.env), themes: THEMES, ideas,
+      can_trigger: dispatchConfigured(c.env), themes: THEMES, ideas, queue,
     });
   });
 
@@ -110,7 +110,7 @@ export function mountShorts(app: App): void {
     const b = await json(c);
     let idea = typeof b.idea === 'string' ? b.idea : '', ideaId = Number(b.idea_id) || undefined;
     if (ideaId) { const q = await getIdea(c.env, ideaId); if (!q || q.status !== 'queued') return c.json({ ok: false, message: 'Yeh idea ab queue mein nahi hai.' }, 404); idea = q.text; }
-    const r = await triggerShort(c.env, { idea, idea_id: ideaId, day: typeof b.day === 'string' ? b.day : '', dry_run: !!b.dry_run, force: !!b.force, trending: !!b.trending });
+    const r = await triggerShort(c.env, { idea, idea_id: ideaId, day: typeof b.day === 'string' ? b.day : '', dry_run: !!b.dry_run, force: !!b.force, trending: !!b.trending, prepare: !!b.prepare, post_queued: !!b.post_queued });
     return c.json(r, r.ok ? 200 : 422);
   });
 

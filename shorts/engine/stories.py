@@ -55,12 +55,37 @@ def expire_stale(store: dict[str, Any], day_key: str, assets_dir: Path | None = 
                 shutil.rmtree(assets_dir / s["id"], ignore_errors=True)
 
 
-def due_part(store: dict[str, Any], day_key: str) -> dict[str, Any] | None:
-    """The open series whose next part is due today (or overdue). Oldest first."""
+def due_part(store: dict[str, Any], day_key: str, include_queued: bool = False) -> dict[str, Any] | None:
+    """The open series whose next part is due today (or overdue). Oldest first.
+    A series whose earlier part is still waiting in the queue (made in advance, not uploaded yet) is skipped, unless the next part is
+    being made in advance too (include_queued)."""
     for s in store["series"]:
         if s.get("status") == "open" and s.get("next_part") and s.get("due_day", "9999") <= day_key:
+            if not include_queued and any(p.get("privacy") == "queued" for p in s.get("parts_done", [])):
+                continue
             return s
     return None
+
+
+def forget_orphan_queued(store: dict[str, Any], waiting: set[tuple[str, int]]) -> bool:
+    """A part recorded as "queued" whose finished video is no longer waiting (the saved queue was lost) is forgotten, so the story can go on
+    from the last part that really was uploaded. `waiting` = {(series_id, part)} of the Shorts that ARE in the queue. Returns True if anything changed."""
+    changed = False
+    for s in list(store["series"]):
+        gone = [p for p in s.get("parts_done", []) if p.get("privacy") == "queued" and (s["id"], p["part"]) not in waiting]
+        if not gone:
+            continue
+        changed = True
+        s["parts_done"] = [p for p in s["parts_done"] if p not in gone]
+        if not s["parts_done"]:
+            store["series"].remove(s)
+            continue
+        last = max(s["parts_done"], key=lambda p: p["part"])
+        if last["part"] >= s["parts_total"]:
+            s.update(status="done", next_part=None, due_day=None)
+        else:
+            s.update(status="open", next_part=last["part"] + 1, due_day=next_day(last.get("day") or s.get("started_day")))
+    return changed
 
 
 def open_series(store: dict[str, Any]) -> list[dict[str, Any]]:
@@ -81,10 +106,11 @@ def record_part(store: dict[str, Any], *, series: dict[str, Any] | None, series_
         store["series"].append(series)
     series["parts_done"] = [p for p in series["parts_done"] if p["part"] != part] + [
         {"part": part, "video_id": video_id, "day": day_key, "title": title, "summary": summary, "last_line": last_line, "privacy": privacy}]
-    if part >= series["parts_total"]:
+    furthest = max(p["part"] for p in series["parts_done"])  # a later part may already be made (waiting in the queue)
+    if furthest >= series["parts_total"]:
         series.update(status="done", next_part=None, due_day=None)
     else:
-        series.update(status="open", next_part=part + 1, due_day=next_day(day_key))
+        series.update(status="open", next_part=furthest + 1, due_day=next_day(day_key))
     return series
 
 

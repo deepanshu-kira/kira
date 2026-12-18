@@ -1,11 +1,15 @@
 name: Daily YouTube Short
 
 # One Short per IST day, themed by weekday (shorts/config/weekly_plan.json).
-# Three tries a day (19:00, 21:00, 23:00 IST) because GitHub's scheduler can be late or skip a run.
-# shorts/main.py exits quietly when today's Short already exists, so the extra tries cost nothing.
+# Shorts are made IN ADVANCE: the two "prepare" runs (02:00 and 14:00 IST) each make one finished Short for the next free day and keep it in the queue
+# (shorts/output/ready/<day>/, saved between runs by actions/cache; KIRA shows the queue on the dashboard). "queue_ahead" in settings = how many wait (default 2).
+# The upload runs (19:00, 21:00, 23:00 IST) post the queued Short; with an empty queue they make one on the spot.
+# "Make a Short now" (workflow_dispatch) ALWAYS makes a brand-new Short and never touches the queue.
+# Three tries a day because GitHub's scheduler can be late or skip a run; shorts/main.py exits quietly when today's Short already exists.
 on:
   schedule:
-    - cron: '30 20 * * *'   # 02:00 IST: prepare today's Short while idle
+    - cron: '30 20 * * *'   # 02:00 IST: prepare a Short in advance (queue)
+    - cron: '30 8 * * *'    # 14:00 IST: prepare another one (queue)
     - cron: '30 13 * * *'   # 19:00 IST
     - cron: '30 15 * * *'   # 21:00 IST (retry)
     - cron: '30 17 * * *'   # 23:00 IST (retry)
@@ -23,6 +27,14 @@ on:
         description: 'Reviewed private video id to make public'
         required: false
         default: ''
+      prepare:
+        description: 'Make a Short in advance for the next free day and keep it in the queue (no upload now)'
+        required: false
+        default: 'false'
+      post_queued:
+        description: 'Upload a Short that was made in advance, now (instead of making a new one)'
+        required: false
+        default: 'false'
       topic:
         description: 'Older field, same as idea'
         required: false
@@ -103,7 +115,8 @@ jobs:
           IN_IDEA_ID: ${{ github.event.inputs.idea_id }}
           IN_PUBLISH: ${{ github.event.inputs.publish_id }}
           IN_TOPIC: ${{ github.event.inputs.topic }}
-          IN_PREPARE: ${{ github.event.schedule == '30 20 * * *' }}
+          IN_PREPARE: ${{ github.event.schedule == '30 20 * * *' || github.event.schedule == '30 8 * * *' || github.event.inputs.prepare == 'true' }}
+          IN_POSTQ: ${{ github.event.inputs.post_queued }}
           CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -126,6 +139,9 @@ jobs:
           [ -n "$IN_THEME" ] && args+=(--theme "$IN_THEME")
           [ -n "$IN_PARTS" ] && args+=(--parts "$IN_PARTS")
           [ "$IN_PREPARE" = "true" ] && args+=(--prepare)
+          [ "$IN_POSTQ" = "true" ] && args+=(--post-queued)
+          # a person pressing "make now" (manual run) always gets a NEW Short; only the schedule and "post queued" use the ones made in advance
+          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$IN_POSTQ" != "true" ] && [ "$IN_PREPARE" != "true" ] && args+=(--fresh)
           python main.py "${args[@]}"
 
       - uses: actions/cache/save@v4
@@ -141,5 +157,6 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/state.json
           [ -e data/stories.json ] && git add data/stories.json
+          [ -e data/voice_rate.json ] && git add data/voice_rate.json
           [ -d data/stories ] && git add -A data/stories
           git diff --staged --quiet || { git commit -m "chore: record Short run" && git pull --rebase -q && git push; }

@@ -347,3 +347,50 @@ test('shortsCommand ideas: add, list, drop, make (needs GitHub), second Short to
   assert.match((await shortsCommand(env, '/short drop 1'))!, /koi idea queue mein nahi/);
 });
 const istDay = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+
+// ------------------------------------------------------------------ v5.17: Shorts made in advance (the queue)
+test('queue: the pipeline sends the whole list, junk is dropped, and the status and /short queue show it', async () => {
+  const { env } = setup();
+  const { saveQueue, getQueue } = await import('../src/shorts/store.ts');
+  assert.deepEqual(await getQueue(env), []);
+  const saved = await saveQueue(env, [
+    { day: '2026-12-19', theme: 'Mahabharat Ki Kahani', title: 'Karna (Part 1/2)', topic: 'Karna', seconds: 54.3, quality: 8, part: 1, parts_total: 2 },
+    { day: 'bad', title: 'x' }, { day: '2026-12-20', title: '' }, 'junk', null,
+    { day: '2026-12-20', theme: 'Mahabharat Ki Kahani', title: 'Karna (Part 2/2)', seconds: 99999, quality: 'high', part: 2, parts_total: 2 },
+  ]);
+  assert.equal(saved.length, 2);
+  const q = await getQueue(env);
+  assert.equal(q[1].seconds, 600, 'clamped'); assert.equal(q[1].quality, null);
+  assert.match((await shortsCommand(env, '/short queue'))!, /2026-12-19 \| Karna \(Part 1\/2\) \| 54s\n2026-12-20 \| Karna \(Part 2\/2\) \| 600s/);
+  assert.match((await shortsCommand(env, '/short'))!, /Aage ke liye taiyaar: 2/);
+  await saveQueue(env, []);
+  assert.deepEqual(await getQueue(env), []);
+  assert.match((await shortsCommand(env, '/short queue'))!, /koi Short taiyaar nahi/);
+});
+
+test('queue: prepare and post_queued are only sent when asked; "make now" sends neither', async () => {
+  const { env } = setup();
+  const e = makeEnv(env.DB, { GITHUB_TOKEN: 'ghp_x', GITHUB_REPO: 'me/kira' });
+  const seen: any[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (_u: any, init: any) => { seen.push(JSON.parse(init.body).inputs); return new Response(null, { status: 204 }); }) as typeof fetch;
+  try {
+    assert.match((await triggerShort(e, { prepare: true })).message, /Aage ke liye Short banana/);
+    assert.match((await triggerShort(e, { post_queued: true, force: true })).message, /upload ho raha/);
+    assert.match((await triggerShort(e, { idea: 'Karna ka daan' })).message, /Naya Short/);
+  } finally { globalThis.fetch = real; }
+  assert.equal(seen[0].prepare, 'true'); assert.equal(seen[0].post_queued, undefined);
+  assert.equal(seen[1].post_queued, 'true'); assert.equal(seen[1].force, 'true');
+  assert.equal(seen[2].prepare, undefined); assert.equal(seen[2].post_queued, undefined);
+});
+
+test('queue: an idea already used by a Short that is waiting is skipped by nextIdea', async () => {
+  const { env } = setup();
+  const a = await addIdea(env, 'first idea about Karna and his kavach');
+  const b = await addIdea(env, 'second idea about Ekalavya and his thumb');
+  assert.ok(a.ok && b.ok);
+  assert.equal((await nextIdea(env))!.id, (a as any).idea.id);
+  assert.equal((await nextIdea(env, [(a as any).idea.id]))!.id, (b as any).idea.id);
+  assert.equal(await nextIdea(env, [(a as any).idea.id, (b as any).idea.id]), null);
+  assert.equal((await nextIdea(env, [NaN, -1, 1.5] as number[]))!.id, (a as any).idea.id, 'junk ids are ignored');
+});

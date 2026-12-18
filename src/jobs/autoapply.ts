@@ -1,0 +1,64 @@
+import type { Env } from '../types.ts';
+import { getSetting, setSetting } from '../db.ts';
+import type { JobRow } from './store.ts';
+import { listSessions, SESSION_SITES, siteOf } from './sessions.ts';
+
+// Auto apply settings (on/off, minimum match, per-day cap). The dashboard button, the /jobs auto command and the GitHub job finder all read the same
+// three settings, so one switch controls everything. Default is OFF: KIRA never applies anywhere until Boss turns it on.
+export const AUTO_HOSTS = ['boards.greenhouse.io', 'job-boards.greenhouse.io', 'jobs.lever.co'] as const;
+export const AUTO_DEFAULTS = { enabled: false, min: 70, limit: 15 } as const;
+const DAY = 86_400_000;
+
+export interface AutoApplyConfig { enabled: boolean; min: number; limit: number }
+
+const clampTo = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number(v))));
+const clampInt = (v: unknown, lo: number, hi: number, d: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
+
+/** True only for https links on the company forms the pipeline can fill in (Greenhouse, Lever). Everything else stays a manual apply. */
+export function autoSupported(link: string): boolean {
+  try { const u = new URL(link); return u.protocol === 'https:' && (AUTO_HOSTS as readonly string[]).includes(u.hostname); } catch { return false; }
+}
+
+export async function getAutoApply(env: Env): Promise<AutoApplyConfig> {
+  const [on, min, limit] = await Promise.all([getSetting(env, 'jobs_auto_on'), getSetting(env, 'jobs_auto_min'), getSetting(env, 'jobs_auto_limit')]);
+  return { enabled: on === '1', min: clampInt(min, 1, 100, AUTO_DEFAULTS.min), limit: clampInt(limit, 1, 50, AUTO_DEFAULTS.limit) };
+}
+
+/** Saves only the fields that were sent; bad values are ignored. Returns the new settings. */
+export async function saveAutoApply(env: Env, patch: { enabled?: unknown; min?: unknown; limit?: unknown }): Promise<AutoApplyConfig> {
+  if (typeof patch.enabled === 'boolean') await setSetting(env, 'jobs_auto_on', patch.enabled ? '1' : '0');
+  if (patch.min !== undefined && Number.isFinite(Number(patch.min))) await setSetting(env, 'jobs_auto_min', String(clampTo(patch.min, 1, 100)));
+  if (patch.limit !== undefined && Number.isFinite(Number(patch.limit))) await setSetting(env, 'jobs_auto_limit', String(clampTo(patch.limit, 1, 50)));
+  return getAutoApply(env);
+}
+
+/** Jobs auto applied in the last 24 hours (the daily cap counts these). */
+export async function autoAppliedToday(env: Env, now = Date.now()): Promise<number> {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM jobs WHERE note='auto applied' AND applied_at>=?").bind(now - DAY).first<{ n: number }>();
+  return Number(r?.n ?? 0);
+}
+
+/** Supported company form, or a job on a site Boss has logged in to (its saved session is used). */
+export const autoAllowed = (link: string, sites: string[]): boolean => autoSupported(link) || (siteOf(link) !== null && sites.includes(siteOf(link)!));
+
+/** Jobs from earlier runs that are still NEW, match the limit and have a supported form: the pipeline works through them first. Best match first. */
+export async function autoBacklog(env: Env, min: number, max: number, sites: string[] = []): Promise<Pick<JobRow, 'id' | 'title' | 'company' | 'apply_link' | 'match_pct'>[]> {
+  if (max < 1) return [];
+  const likes = [...AUTO_HOSTS, ...sites.flatMap((k) => SESSION_SITES[k]?.hosts ?? [])].map((h) => `apply_link LIKE 'https://${h}/%'`).join(' OR ');
+  const { results } = await env.DB.prepare(`SELECT id,title,company,apply_link,match_pct FROM jobs WHERE status='new' AND match_pct>=? AND (${likes}) ORDER BY match_pct DESC, first_seen DESC LIMIT ?`)
+    .bind(min, Math.min(100, max * 3)).all<Pick<JobRow, 'id' | 'title' | 'company' | 'apply_link' | 'match_pct'>>();
+  return results.filter((j) => autoAllowed(j.apply_link, sites)).slice(0, max);
+}
+
+/** Everything the pipeline needs in one call: switch, minimum match, how many it may still apply to today, and the old jobs waiting. */
+export async function autoPlan(env: Env, now = Date.now()) {
+  const cfg = await getAutoApply(env);
+  const done = await autoAppliedToday(env, now);
+  const left = Math.max(0, cfg.limit - done);
+  const sites = (await listSessions(env)).map((x) => x.site);
+  return { ...cfg, applied_today: done, left, sites, backlog: cfg.enabled && left ? await autoBacklog(env, cfg.min, left, sites) : [] };
+}
+
+export function autoText(c: AutoApplyConfig, done: number): string {
+  return `Auto apply: ${c.enabled ? 'CHALU' : 'band'} | kam se kam match ${c.min}% | roz max ${c.limit} | aaj tak (24 ghante) ${done} apply hue\nGreenhouse/Lever forms par seedha chalta hai; Naukri jaisi login wali site par tab jab ek baar login save ho (jobs/login_once.py). LinkedIn par nahi chalta.`;
+}

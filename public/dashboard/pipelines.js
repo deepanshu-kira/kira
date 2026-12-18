@@ -25,7 +25,7 @@ function jobPill(status) {
 
 async function jobsTab(v) {
   const qs = new URLSearchParams({ status: jobsState.status, min: String(jobsState.min || 0), q: jobsState.q || '', limit: '80' });
-  const [d, pv] = await Promise.all([getJson('/jobs?' + qs), getJson('/jobs/profile')]);
+  const [d, pv, auto] = await Promise.all([getJson('/jobs?' + qs), getJson('/jobs/profile'), getJson('/jobs/auto-apply')]);
   if (d.error) return v.append(card('briefcase', 'Jobs', el('p', { class: 'dim' }, d.error)));
   const c = d.counts || {};
   const refresh = () => openTab('Jobs', true);
@@ -37,12 +37,15 @@ async function jobsTab(v) {
   // ---- tracker numbers
   v.append(card('briefcase', 'Job tracker', [
     el('div', { class: 'row' }, JOB_STATUS.map(([k, label]) => el('button', { type: 'button', class: 'pill' + (jobsState.status === k ? ' ok' : ''), onclick: () => { jobsState.status = k; refresh(); } }, `${label}: ${c[k] || 0}`))),
-    el('p', { class: 'dim' }, 'Job finder roz 2 baar chalta hai (7:30 subah, 7 shaam). Naye acche jobs Telegram par aate hain, aur applied jobs par company ka mail aaye to KIRA status khud badal ke bata deti hai.'),
+    el('p', { class: 'dim' }, 'Job finder roz 2 baar chalta hai (7:30 subah, 7 shaam). Auto Apply chalu ho to naya acha job milte hi apply ho jata hai. Naye acche jobs Telegram par aate hain, aur applied jobs par company ka mail aaye to KIRA status khud badal ke bata deti hai.'),
     el('div', { class: 'row' }, plButton('Abhi dhoondo', async () => {
       const r = await plPost('/jobs/find', {});
       toast(r.message, r.ok ? undefined : 'bad');
     }, 'pri', 'zap')),
   ], null, 'hl'));
+
+  // ---- auto apply (v5.17): one switch. When it is on, the job finder applies to every good new job the moment it finds it.
+  if (!auto.error) v.append(autoApplyCard(auto, refresh));
 
   // ---- one-click apply
   const minInput = plSelect([['80', '80%+ (sabse acche)'], ['70', '70%+'], ['60', '60%+'], ['50', '50%+'], ['40', '40%+']], String(jobsState.applyMin), 'Kam se kam match');
@@ -100,6 +103,44 @@ async function jobsTab(v) {
     d.jobs.length ? el('div', { class: 'list' }, d.jobs.map((j) => jobRow(j, refresh, false)))
       : empty('briefcase', 'Is filter mein koi job nahi', 'Naye jobs finder ke agle run ke baad aayenge. GitHub > Actions > "Job finder" se abhi bhi chala sakte ho.'),
   ]));
+}
+
+function autoApplyCard(a, refresh) {
+  const save = async (patch) => { const r = await plPost('/jobs/auto-apply', patch); return r; };
+  const toggle = el('button', { class: 'switch' + (a.enabled ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(!!a.enabled), 'aria-label': 'Auto apply' });
+  toggle.addEventListener('click', async () => {
+    const next = !toggle.classList.contains('on');
+    toggle.disabled = true;
+    try {
+      const r = await save({ enabled: next });
+      toggle.classList.toggle('on', r.enabled); toggle.setAttribute('aria-checked', String(r.enabled));
+      toast(r.enabled ? 'Auto apply CHALU: ab naya acha job milte hi apply ho jayega' : 'Auto apply band');
+      if (r.enabled && !r.ready) toast('Pehle bharo: ' + r.missing.join(', ') + ' (neeche Profile mein)', 'bad');
+      refresh();
+    } catch (e) { toast(String((e && e.message) || e), 'bad'); }
+    toggle.disabled = false;
+  });
+  const min = plSelect([['90', '90%+'], ['80', '80%+'], ['70', '70%+'], ['60', '60%+'], ['50', '50%+']], String(a.min), 'Kam se kam match');
+  const limit = plSelect([['5', '5 roz'], ['10', '10 roz'], ['15', '15 roz'], ['25', '25 roz'], ['50', '50 roz']], String(a.limit), 'Roz ke max apply');
+  if (![...min.options].some((o) => o.value === String(a.min))) min.append(el('option', { value: String(a.min) }, a.min + '%+')), min.value = String(a.min);
+  if (![...limit.options].some((o) => o.value === String(a.limit))) limit.append(el('option', { value: String(a.limit) }, a.limit + ' roz')), limit.value = String(a.limit);
+  const sess = a.sessions || [];
+  const loginBox = el('div', { class: 'stack' },
+    el('div', { class: 'lbl' }, 'Login wali sites (ek baar login, phir auto apply)'),
+    sess.length ? el('div', { class: 'row' }, sess.map((x) => plButton(`${x.label} connected: hatao`, async () => { await plPost('/jobs/sessions/delete', { site: x.site }); toast(`${x.label} ka login hata diya`); refresh(); }, 'sm'))) : el('p', { class: 'faint' }, 'Abhi koi site connected nahi.'),
+    el('p', { class: 'dim' }, a.can_store_sessions
+      ? 'Apne computer par terminal mein chalao: python login_once.py naukri (ya internshala, foundit, shine). Browser khulega, aap khud login karo (OTP/captcha aapke), phir Enter dabao. Password KIRA ko nahi jata, sirf browser ka login session, encrypted. LinkedIn par yeh jaan-bujhkar nahi hai: wahan automation se account band hone ka darr rehta hai.'
+      : 'Login save karne ke liye Worker mein TOKEN_ENC_KEY secret set karo (32 random bytes, base64). Uske bina KIRA login session store nahi karti.'));
+  return card('zap', 'Auto Apply', [
+    el('div', { class: 'setrow' }, el('div', { class: 't' }, el('b', {}, 'Khud apply karo'), el('span', {}, 'Job finder jaise hi naya acha job dhoondhta hai, usi waqt apply kar deta hai. Purane bache jobs bhi.')), toggle),
+    el('div', { class: 'two' }, field('Kam se kam match', min), field('Roz ke max apply', limit)),
+    el('div', { class: 'row' },
+      plButton('Settings save karo', async () => { await save({ min: Number(min.value), limit: Number(limit.value) }); toast('Auto apply settings save ho gayi'); refresh(); }, '', 'check'),
+      plButton('Abhi dhoondo aur apply karo', async () => { const r = await plPost('/jobs/find', {}); toast(r.message, r.ok ? undefined : 'bad'); }, 'pri', 'zap'),
+      el('span', { class: 'pill ' + (a.ready ? 'ok' : 'bad') }, el('i', { class: 'dot' }), a.ready ? 'Resume aur details taiyaar' : 'Baaki: ' + a.missing.join(', '))),
+    loginBox,
+    el('p', { class: 'dim' }, `Aaj (24 ghante) ${a.applied_today}/${a.limit} apply hue. Company forms (Greenhouse, Lever) par seedha, aur connected login wali sites par ek-click Apply wale jobs par chalta hai; captcha ya extra sawal wala form "Queue mein" chala jata hai aur aapko khud apply karna hota hai.`),
+  ], null, a.enabled ? 'hl' : '');
 }
 
 function jobRow(j, refresh, compact) {

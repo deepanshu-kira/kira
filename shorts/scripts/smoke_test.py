@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from engine import cast  # noqa: E402
 from engine.scene_renderer import render_video  # noqa: E402
 
 SAMPLE_SCENES = [
@@ -80,6 +81,7 @@ def main() -> None:
         make_silent_audio(audio_path, scene["duration_seconds"])
         scene["audio_path"] = str(audio_path)
 
+    cast.assign(SAMPLE_SCENES, "async threads")  # characters + backdrops, as the real pipeline does
     out = render_video(
         scenes=SAMPLE_SCENES,
         work_dir=work_dir,

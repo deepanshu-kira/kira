@@ -267,6 +267,10 @@ def test_full_story_run_part1_then_part2(tmp_path, monkeypatch):
     streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout
     assert "video" in streams and "audio" in streams
     assert pkg["thumbnail_path"] and Path(pkg["thumbnail_path"]).is_file()
+    pack = pkg["script_pack"]  # the layers as separate files: the voiceover file holds the spoken words and nothing else
+    assert Path(pack["voiceover.txt"]).read_text(encoding="utf-8").split() == " ".join(sc["narration"] for sc in pkg["script"]["scenes"]).split()
+    assert "Cinematic night scene" not in Path(pack["voiceover.txt"]).read_text(encoding="utf-8") and "Cinematic night scene" in Path(pack["shotlist.md"]).read_text(encoding="utf-8")
+    assert json.loads(Path(pack["characters.json"]).read_text(encoding="utf-8"))["characters"][0]["id"] == "vikram"
 
     story_pipeline.record_after_upload(store, pkg["story"], video_id="vid1", day_key="2026-12-17", title=pkg["script"]["title"], privacy="public")
     series = stories.due_part(store, "2026-12-18")

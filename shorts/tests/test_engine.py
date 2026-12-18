@@ -294,6 +294,7 @@ def test_next_idea_reads_the_queue_and_never_raises(monkeypatch):
 def pipeline(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "STATE_PATH", tmp_path / "state.json")
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "STORIES_PATH", tmp_path / "stories.json")  # never read the real series store: a real "Part 2 due" would turn the test into a story run
     monkeypatch.setattr(main, "OUTPUT_DIR", tmp_path / "out")
     for k, v in {"GEMINI_API_KEY": "g", "YOUTUBE_CLIENT_ID": "i", "YOUTUBE_CLIENT_SECRET": "s", "YOUTUBE_REFRESH_TOKEN": "r"}.items():
         monkeypatch.setenv(k, v)
@@ -343,6 +344,16 @@ def test_pipeline_manual_idea_beats_queue_and_plan(pipeline):
     assert rec["source"] == "manual" and rec["idea_id"] is None and pipeline["picked"] == 0
     assert pipeline["briefs"] == ["my own idea about Span<T>"]
     assert pipeline["pushed"][0]["video_id"] == "vid12345678"
+
+
+def test_pipeline_writes_the_voiceover_as_its_own_file(pipeline, tmp_path):
+    main.run(dry_run=True, manual_topic="idea", force=True)
+    packs = list((tmp_path / "out").glob("*/script_pack"))
+    assert len(packs) == 1
+    names = {p.name for p in packs[0].iterdir()}
+    assert {"voiceover.txt", "voiceover.json", "onscreen.json", "shotlist.json", "shotlist.md"} <= names
+    spoken = (packs[0] / "voiceover.txt").read_text(encoding="utf-8")
+    assert "x" not in spoken.replace("n", "").strip() and "c" not in spoken.replace("n", "").strip()  # only the narration "n", never the card text "x" or the code "c"
 
 
 def test_pipeline_uses_the_queue_then_the_plan(pipeline):

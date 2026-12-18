@@ -87,3 +87,24 @@ told as Hindi mini-films with illustrated scenes, Devanagari karaoke captions an
 Settings: `story_target_seconds` (50), `story_max_seconds` (58; YouTube allows longer Shorts now, you may raise it to e.g. 85 for fuller stories), `story_voice` (Gemini voice, default Charon), `story_music_volume`.
 Env: `STORY_IMAGES=off` (use painted fallback only), `STORY_SHEETS=0` (skip character sheets, saves image quota), `GEMINI_IMAGE_MODEL`, `GEMINI_STORY_VOICE`.
 Fonts: Hind and Tiro Devanagari Hindi (SIL OFL) are bundled in `templates/fonts` so Devanagari renders on GitHub runners.
+
+## v5.18: script writing in separate layers (voiceover, delivery, screen, character, scene)
+
+Ab har scene ke 4 hisse alag-alag likhe jaate hain, taaki **voiceover mein sirf bolne wale shabd** rahein aur koi direction, on-screen text ya picture note usme na ghus jaye:
+
+| Layer | Field (scene mein) | Kaam |
+|---|---|---|
+| voiceover | `narration` | Sirf Devanagari Hindi jo awaaz bolti hai (aur captions mein dikhta hai). Brackets, labels, digits, emoji, links hata diye jaate hain. |
+| delivery | `delivery` | **Kaise** bolna hai: `tone`, `pace`, `pause_after`, `emphasis` (sirf wahi shabd jo voiceover mein hain). Voice ke "director's notes" mein jaata hai, kabhi bola nahi jaata. |
+| screen | `visual`, `beats` | 1-4 shabd ka keyword card. Voiceover ki copy nahi. |
+| character + scene | `cast`, `action`, `scene_brief`, `art`, `image_query` | Kaun screen par hai, kya kar raha hai, aur background ki setting, time, light, mood, focus. |
+
+- **Character building (normal Shorts):** `cast.PROFILES` mein Vee, Spark, Shade, Pixel ka poora profile (role, personality, kaise bolte hain, kis scene ke liye, best emotions). Writer ko ye prompt mein milta hai, aur har scene ke liye ek `action` (3 se 9 shabd, jaise "points a magnifier at a glowing battery cell"). Voice ka `tone` aur character ki `emotion` ek saath chalte hain.
+- **Scene building:** `picture.scene` = {setting, time, light, mood, focus}; code ise `art` (background picture prompt) mein jodta hai.
+- **Story Shorts:** bible mein ab har character ka `role`, `personality`, `speech`, `expressions`, `relations` aur structured `appearance` (face, build, hair, attire, ornaments, signature, colors; code inhe ek fixed `look` mein jodta hai) hota hai, aur 2-4 `locations` (jagah har baar ek jaisi dikhti hai, Part 2 mein bhi). Har scene ka `shot` (shot_type, location, time_of_day, light, action, expressions, props) alag likha jaata hai aur code isse `image_prompt` banata hai; story voice ke liye `delivery` alag.
+- **Alag files:** har run ke `script_pack/` folder mein (prepare mode mein `output/ready/script_pack/`): `voiceover.txt` (sirf bolne wale shabd, ek scene ek paragraph), `voiceover.json` (line + delivery + seconds), `onscreen.json`, `shotlist.json` / `shotlist.md`, `characters.json` (story bible).
+- **Script checks bina model ke** (`engine/script_lint.py`): lamba hook, greeting se shuru, digits, voiceover mein direction/label, card mein poora sentence, CTA nahi, ek jaisi shuruaat, ek hi character, flat delivery. Editor pass aur quality gate dono isse use karte hain; editor agar in checks ko bigaade to purana draft rakha jaata hai.
+- **Prompts:** hook/retention/spoken-Hindi rules, ek format sample (kisi channel ka topic nahi), `format_hint` ab writer tak pahunchta hai, aur brief mein `payoff` (jo sawal shuru mein khule aur ant mein khule) aur `visual_motif`.
+- **Quality critic:** normal Shorts ke liye hook, clarity, accuracy, value, retention, voice, visuals; story ke liye hook, story_flow, emotion, fidelity, sync, characters, voiceover.
+- **Beats:** cue word thoda galat ho to sabse paas ka bola hua shabd chuna jaata hai; do beats ke beech kam se kam 0.9 second.
+- Purane (flat) JSON aur purani saved story bibles (Part 2 ke liye) ab bhi chalte hain. Naye tests: `shorts/tests/test_layers.py`.

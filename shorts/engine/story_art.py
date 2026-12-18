@@ -100,7 +100,10 @@ def make_sheets(bible: dict[str, Any], sheets_dir: Path, key: str, *, max_sheets
 def scene_prompt(scene: dict[str, Any], bible: dict[str, Any]) -> str:
     by_id = {c["id"]: c for c in bible["characters"]}
     cast_lines = [f"- {by_id[i]['name']}: {by_id[i]['look']}" for i in scene.get("characters", []) if i in by_id]
+    place = next((loc for loc in bible.get("locations", []) if loc["id"] == scene.get("location")), None)  # a recurring place is drawn the same way every time
     cast = ("CHARACTERS IN THIS PICTURE (draw them exactly like this and exactly like the reference images, same face, same clothes):\n" + "\n".join(cast_lines)) if cast_lines else "No named characters in this picture; keep any extra people unremarkable and respectful."
+    if place:
+        cast += f"\nPLACE (draw it exactly like this every time it appears): {place['name']}. {place['look']}"
     return SCENE_PROMPT.format(style=bible.get("art_style") or DEFAULT_STYLE, scene=scene["image_prompt"], cast=cast, mood=MOOD_WORDS.get(scene.get("mood", "calm"), "balanced"))
 
 

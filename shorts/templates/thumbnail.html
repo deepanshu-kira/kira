@@ -30,14 +30,14 @@
 <body>
   <div id="stage">
     <div id="corner"></div>
-    <div id="mascot" style="position:absolute;right:40px;bottom:50px;width:390px;height:410px"></div>
+    <div id="hero" style="position:absolute;right:20px;bottom:-10px;width:470px;height:610px"></div>
     <div id="badge">HeroVerse</div>
     <div id="title"></div>
   </div>
-<script src="mascot.js"></script>
+<script src="characters.js"></script>
 <script>
 function setThumbnail(data) {
-  document.getElementById("mascot").innerHTML = mascotSVG(1, 0.6, "wave");
+  document.getElementById("hero").innerHTML = drawCharacter(data.character || "spark", 1.2, { emotion: data.emotion || "excited", pose: data.pose || "point_up", mouth: 0.7, uid: 9 });
   document.getElementById("title").innerHTML = (data.text || "")
     .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }

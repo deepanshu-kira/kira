@@ -1,6 +1,7 @@
 import type { Env } from '../types.ts';
 import { setSetting } from '../db.ts';
 import { cleanProfile, EMPTY, loadProfile, missingQuestions, profileSummary, saveEdits, type ProfileKey } from './profile.ts';
+import { autoAppliedToday, autoText, getAutoApply, saveAutoApply } from './autoapply.ts';
 import { alertMin, applyAll, DEFAULT_ALERT_MIN, getJob, isStatus, jobCounts, jobLine, listJobs, setStatus, setStatusMany, STATUSES, trackerText } from './store.ts';
 
 // v5.16 Jobs commands (Telegram, dashboard command box). Plain code, no AI. Returns null when the text is not a jobs command.
@@ -13,6 +14,7 @@ export const JOBS_HELP = `Jobs (job finder KIRA ke andar hai):
 /job <id> applied|replied|interview|offer|rejected|ignored [note] - ek job ka status
 /jobs profile - resume se bana profile + kya kuch baaki hai
 /jobs profile set expected_ctc 18 LPA - ek detail bharo (notice_period, work_mode, roles, locations, skills, experience_years ...)
+/jobs auto - auto apply ka haal. /jobs auto on | off | 75 (kam se kam match %) | limit 10 (roz ke max apply)
 /jobs alert 70 - kitne % se upar ke naye jobs par message bheju (abhi ${DEFAULT_ALERT_MIN}% default)
 Resume upload aur poora profile dashboard ke Jobs tab mein hai. Wahin ek click se saare links khul jaate hain.`;
 
@@ -48,6 +50,14 @@ export async function jobsCommand(env: Env, raw: string): Promise<string | null>
     const q = missingQuestions(profile);
     const must = q.filter((x) => x.required), nice = q.filter((x) => !x.required);
     return `${profileSummary(profile) || 'Profile abhi khali hai. Dashboard > Jobs mein resume upload karo.'}\n\n${must.length ? `Zaroori baaki: ${must.map((x) => x.key).join(', ')}. Bharne ke liye: /jobs profile set <naam> <value> (ya dashboard mein).` : 'Search ke liye sab hai.'}${nice.length ? `\nAapply karne mein kaam aayega: ${nice.map((x) => x.key).join(', ')}` : ''}`;
+  }
+  if (word === 'auto') {
+    const a = (args[0] ?? '').toLowerCase();
+    if (a === 'on' || a === 'off') await saveAutoApply(env, { enabled: a === 'on' });
+    else if (a === 'limit' && args[1]) { const n = Number(args[1]); if (!Number.isInteger(n) || n < 1 || n > 50) return 'Limit 1 se 50 ke beech likho: /jobs auto limit 10'; await saveAutoApply(env, { limit: n }); }
+    else if (/^\d{1,3}%?$/.test(a)) { const n = Number(a.replace('%', '')); if (n < 1 || n > 100) return 'Match 1 se 100 ke beech likho: /jobs auto 75'; await saveAutoApply(env, { min: n }); }
+    else if (a) return 'Aise likho: /jobs auto on | off | 75 | limit 10';
+    return autoText(await getAutoApply(env), await autoAppliedToday(env));
   }
   if (word === 'alert') {
     const n = Number(args[0]);

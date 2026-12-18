@@ -3,6 +3,11 @@
 One Gemini call picks (or takes) ONE story, decides whether it needs Part 1 + Part 2, and writes down everything that must stay the same
 in every scene and every part: who the characters are, exactly what each one looks like, the art style, and what happens in each part.
 Every later step (script, pictures, Part 2 tomorrow) reads this one document, so the story, the faces and the costumes never drift.
+
+Character building: every character is written down as a PERSON (role in the story, personality, how they speak, how their face shows feeling,
+who they are to the others) and as a FIXED APPEARANCE (face, build, hair, clothes, ornaments, signature item, colours) that code joins into one `look`.
+Scene building: the 2 to 4 recurring places are written down once as `locations` (architecture, landscape, palette, key objects, atmosphere), so a
+place looks the same every time it appears and in Part 2.
 """
 
 from __future__ import annotations
@@ -30,9 +35,17 @@ Decide how many parts the story needs. A Short part is about {part_seconds} seco
 
 {rules}
 
-Write the bible. Characters: at most {max_characters}, only those who appear on screen. For each, "look" is a FIXED visual description in English
-(age, build, skin tone, face, hair, beard or moustache, exact clothes with colours, ornaments, crown or weapon, anything unique), 35-60 words, because
-an illustrator will draw this person in many scenes and they must look identical every time. Use respectful, traditional iconography for deities.
+Write the bible.
+CHARACTERS: at most {max_characters}, only those who appear on screen. Build each one as a person, not a name:
+- "role": who they are in THIS story and what they want, in one sentence.
+- "personality": 3 to 5 traits that show in how they act (e.g. proud, patient, quick to anger).
+- "speech": how they speak, so their quoted lines sound like them (e.g. "slow, measured, formal; never raises his voice").
+- "expressions": how their face shows feeling, 1 sentence (e.g. "calm eyes that harden when angry, a rare gentle smile").
+- "relations": who they are to the other characters, in one short sentence.
+- "appearance": a FIXED look in English, because an illustrator will draw this person in many scenes and they must look identical every time: "face" (age, skin tone, features), "build",
+  "hair" (including beard or moustache), "attire" (exact garments with colours), "ornaments" (crown, jewellery, marks), "signature" (the one item or trait they always have: a weapon, a staff, a glow), "colors" (their 2 or 3 key colours).
+  Use respectful, traditional iconography for deities.
+LOCATIONS: 2 to 4 recurring places, each with a fixed English "look" of 25 to 45 words: architecture or landscape, colours, key objects, time-of-day feel, atmosphere. The same place must look the same every time it appears.
 
 Respond with ONLY a JSON object, no markdown fences, no commentary:
 {{
@@ -45,7 +58,11 @@ Respond with ONLY a JSON object, no markdown fences, no commentary:
   "why_parts": "one sentence",
   "art_style": "one sentence describing the picture style for this story (keep close to: {art_style})",
   "characters": [
-    {{"id": "short_lowercase_id", "name": "Name in Latin script", "hindi": "नाम", "look": "fixed visual description in English"}}
+    {{"id": "short_lowercase_id", "name": "Name in Latin script", "hindi": "नाम", "role": "...", "personality": "...", "speech": "...", "expressions": "...", "relations": "...",
+      "appearance": {{"face": "...", "build": "...", "hair": "...", "attire": "...", "ornaments": "...", "signature": "...", "colors": "..."}}}}
+  ],
+  "locations": [
+    {{"id": "short_lowercase_id", "name": "Place name", "look": "fixed visual description in English, 25 to 45 words"}}
   ],
   "parts": [
     {{"part": 1, "summary": "3-4 sentences in English: exactly what happens in this part",
@@ -81,6 +98,47 @@ def _id(raw: Any, fallback: str) -> str:
     return s or fallback
 
 
+APPEARANCE_KEYS = ("face", "build", "hair", "attire", "ornaments", "signature", "colors")
+
+
+def clean_appearance(raw: Any) -> dict[str, str]:
+    raw = raw if isinstance(raw, dict) else {}
+    return {k: v for k in APPEARANCE_KEYS if (v := _clean(raw.get(k), 120))}
+
+
+def compose_look(a: dict[str, str]) -> str:
+    """The fixed look sentence the illustrator gets in every scene, joined by code from the structured appearance (so no detail is ever dropped or reworded)."""
+    parts = []
+    if a.get("face"):
+        parts.append(a["face"])
+    if a.get("build"):
+        parts.append(a["build"])
+    if a.get("hair"):
+        parts.append("hair: " + a["hair"])
+    if a.get("attire"):
+        parts.append("wearing " + a["attire"])
+    if a.get("ornaments"):
+        parts.append("ornaments: " + a["ornaments"])
+    if a.get("signature"):
+        parts.append("always with " + a["signature"])
+    if a.get("colors"):
+        parts.append("key colours: " + a["colors"])
+    return (". ".join(p.rstrip(".") for p in parts) + ".")[:520] if parts else ""
+
+
+def clean_locations(raw: Any) -> list[dict[str, str]]:
+    out, seen = [], set()
+    for i, loc in enumerate(raw if isinstance(raw, list) else []):
+        if not isinstance(loc, dict):
+            continue
+        name, look = _clean(loc.get("name"), 50), _clean(loc.get("look"), 360)
+        lid = _id(loc.get("id") or name, f"place{i + 1}")
+        if name and len(look) >= 20 and lid not in seen:
+            seen.add(lid)
+            out.append({"id": lid, "name": name, "look": look})
+    return out[:4]
+
+
 def normalize_bible(data: Any, *, plan_entry: dict[str, Any], force_parts: int | None = None, max_parts: int = 2) -> dict[str, Any]:
     """The model's JSON is untrusted: fixed keys, strings only, sane sizes. Raises ValueError when unusable."""
     if not isinstance(data, dict):
@@ -94,14 +152,19 @@ def normalize_bible(data: Any, *, plan_entry: dict[str, Any], force_parts: int |
     for i, c in enumerate(chars_in):
         if not isinstance(c, dict):
             continue
-        look, name = _clean(c.get("look"), 420), _clean(c.get("name"), 40)
+        appearance = clean_appearance(c.get("appearance"))
+        look = compose_look(appearance) if len(appearance) >= 3 else ""
+        look = look if len(look) >= 25 else _clean(c.get("look"), 520)
+        name = _clean(c.get("name"), 40)
         cid = _id(c.get("id") or name, f"char{i + 1}")
         if not name or len(look) < 25 or cid in seen:
             continue
         seen.add(cid)
-        chars.append({"id": cid, "name": name, "hindi": _clean(c.get("hindi"), 40), "look": look})
+        chars.append({"id": cid, "name": name, "hindi": _clean(c.get("hindi"), 40), "look": look, "role": _clean(c.get("role"), 200), "personality": _clean(c.get("personality"), 200),
+                      "speech": _clean(c.get("speech"), 200), "expressions": _clean(c.get("expressions"), 200), "relations": _clean(c.get("relations"), 200), "appearance": appearance})
     if not chars:
         raise ValueError("bible has no usable characters")
+    locations = clean_locations(data.get("locations"))
     parts_in = data.get("parts") if isinstance(data.get("parts"), list) else []
     parts = []
     for i, p in enumerate(parts_in[:total]):
@@ -119,7 +182,7 @@ def normalize_bible(data: Any, *, plan_entry: dict[str, Any], force_parts: int |
     return {
         "title": title, "title_hi": _clean(data.get("title_hi"), 90), "source": _clean(data.get("source"), 120) or plan_entry.get("tradition", ""),
         "variation_note": _clean(data.get("variation_note"), 160), "moral": _clean(data.get("moral"), 200), "parts_total": total,
-        "art_style": _clean(data.get("art_style"), 400) or plan_entry.get("art_style", ""), "characters": chars[:MAX_CHARACTERS], "parts": parts,
+        "art_style": _clean(data.get("art_style"), 400) or plan_entry.get("art_style", ""), "characters": chars[:MAX_CHARACTERS], "locations": locations, "parts": parts,
         "theme_key": plan_entry.get("story_theme", ""), "theme": plan_entry.get("theme", ""),
     }
 

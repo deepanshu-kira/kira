@@ -26,22 +26,31 @@ def to_payload(job: JobRecord) -> dict:
     }
 
 
-def push(results_by_source: dict[str, list[JobRecord]]) -> tuple[int, str]:
-    """Returns (jobs sent, short status text)."""
+def push_jobs(jobs: list[JobRecord], sent_keys: set[str] | None = None) -> tuple[int, str]:
+    """Send these jobs, skipping keys already in `sent_keys` (the run keeps one set, so pushing source by source
+    and again at the end never repeats a job). Returns (jobs sent, short status text)."""
+    sent_keys = set() if sent_keys is None else sent_keys
     base, key = base_url(), os.environ.get("INGEST_KEY", "").strip()
     if not base or not key:
         return 0, "KIRA sync skipped (KIRA_URL / INGEST_KEY not set)"
-    jobs = [to_payload(j) for js in results_by_source.values() for j in js if j.title and j.company]
+    payloads = [to_payload(j) for j in jobs if j.title and j.company]
+    payloads = [p for p in payloads if p["key"] not in sent_keys]
     sent = 0
     try:
-        for i in range(0, len(jobs), BATCH):
-            body = json.dumps({"jobs": jobs[i:i + BATCH]}).encode()
+        for i in range(0, len(payloads), BATCH):
+            chunk = payloads[i:i + BATCH]
             req = urllib.request.Request(
-                f"{base}/ingest/jobs", data=body, method="POST",
+                f"{base}/ingest/jobs", data=json.dumps({"jobs": chunk}).encode(), method="POST",
                 headers={**HEADERS, "content-type": "application/json", "x-ingest-key": key},
             )
             urllib.request.urlopen(req, timeout=30).read()
-            sent += len(jobs[i:i + BATCH])
+            sent_keys.update(p["key"] for p in chunk)
+            sent += len(chunk)
     except Exception as exc:  # noqa: BLE001
-        return sent, f"KIRA sync stopped after {sent}/{len(jobs)} jobs: {explain(exc)}"
+        return sent, f"KIRA sync stopped after {sent}/{len(payloads)} jobs: {explain(exc)}"
     return sent, f"KIRA sync: sent {sent} jobs"
+
+
+def push(results_by_source: dict[str, list[JobRecord]], sent_keys: set[str] | None = None) -> tuple[int, str]:
+    """Final sweep at the end of a run: sends whatever was not already sent. Returns (jobs sent, short status text)."""
+    return push_jobs([j for js in results_by_source.values() for j in js], sent_keys)

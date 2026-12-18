@@ -21,24 +21,34 @@
   .compare-col { flex: 1; border-radius: 36px; padding: 36px 28px; border: 7px solid #140b33; box-shadow: 0 14px 0 #140b33; }
   .compare-left { background: #ff4d6d; } .compare-right { background: #00a884; }
   .compare-label { font-size: 62px; } .compare-text { font-size: 46px; line-height: 1.4; margin-top: 18px; }
-  #beat { position: absolute; left: 60px; right: 60px; top: 920px; height: 240px; display: flex; justify-content: center; align-items: center; gap: 24px; text-align: center; }
+  #beat { position: absolute; left: 60px; right: 60px; top: 840px; height: 240px; display: flex; justify-content: center; align-items: center; gap: 24px; text-align: center; }
   #beat span { font-size: 80px; line-height: 1.25; padding: 12px 40px; background: var(--accent); color: #140b33; border: 7px solid #140b33; border-radius: 28px; box-shadow: 0 14px 0 #140b33; max-width: 800px; }
   #beat svg { width: 130px; height: 130px; flex: none; fill: var(--accent); stroke: #140b33; stroke-width: 6; }
   #stage.point #beat { top: 420px; height: 500px; flex-direction: column; }
   #stage.point #beat span { font-size: 130px; }
-  #mascot { position: absolute; left: 290px; top: 1200px; width: 500px; height: 525px; }
+  .char { position: absolute; top: 1190px; width: 560px; height: 582px; transform-origin: 50% 100%; will-change: transform; }
+  #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 85% 70% at 50% 46%, rgba(0,0,0,0) 55%, rgba(0,0,0,.5) 100%); pointer-events: none; }
+  #shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.35) 0, rgba(0,0,0,0) 18%, rgba(0,0,0,0) 62%, rgba(0,0,0,.55) 100%); pointer-events: none; }
+  #swipe { position: absolute; top: -40px; bottom: -40px; left: -200px; width: 1500px; background: var(--accent); pointer-events: none; display: none; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 </style>
 </head>
 <body>
 <div id="stage">
   <svg id="bg" viewBox="0 0 1080 1920"></svg>
   <img id="photo" alt="" style="position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover;display:none">
+  <div id="vignette"></div>
   <div id="progress"><div></div></div>
   <div class="center" id="content"></div>
   <div id="beat"></div>
-  <div id="mascot"></div>
+  <div id="shade"></div>
+  <div id="ch1" class="char"></div>
+  <div id="ch2" class="char"></div>
+  <div id="swipe"></div>
+  <div id="flash"></div>
 </div>
-<script src="mascot.js"></script>
+<script src="characters.js"></script>
+<script src="backdrops.js"></script>
 <script>
 let SCENE = null;
 
@@ -108,28 +118,48 @@ function renderBeat(t) {
   box.style.transform = `scale(${pop}) rotate(${(SCENE.index % 2 ? 2 : -2)}deg)`;
 }
 
-const PALETTES = [["#5b2bd9", "#1b0b52", "#ffd93d"], ["#d92f66", "#420b37", "#7dffea"], ["#0a72c8", "#051b52", "#ffd93d"], ["#c95412", "#431004", "#8ff7ff"], ["#077565", "#022a33", "#ffe66d"]];
+const DEFAULT_CAST = { character: "vee", emotion: "neutral", pose: "idle", backdrop: "city" };
+function placeChar(el, id, t, o) {
+  // o: x (left px), side (-1 enters from left, 1 from right), scale, emotion, pose, uid, speaking, beatAt
+  const enter = easeOut(Math.min(1, (t - (o.delay || 0)) / 0.5));
+  const h = o.beatAt == null ? 1 : Math.min(1, (t - o.beatAt) / 0.45);
+  const hop = Math.sin(h * Math.PI);  // hop with squash on each beat
+  const mouth = o.speaking ? 0.25 + 0.75 * Math.abs(Math.sin(t * 17 + o.uid)) : 0;
+  el.innerHTML = drawCharacter(id, t, { mouth, emotion: o.emotion, pose: o.pose, uid: o.uid, look: [o.lookX || 0, 0] });
+  el.style.left = o.x + "px";
+  el.style.width = 600 * o.scale + "px";
+  el.style.height = 624 * o.scale + "px";
+  el.style.top = 1800 - 624 * o.scale + "px";
+  el.style.opacity = String(Math.min(1, enter * 1.4));
+  el.style.transform = `translate(${(1 - enter) * o.side * 520 + Math.sin(t * 0.9 + o.uid) * 22}px, ${Math.sin(t * 3 + o.uid) * 6 - hop * 70}px) rotate(${Math.sin(t * 1.8 + o.uid) * 2.5}deg) scale(${1 - hop * 0.05}, ${1 + hop * 0.08})`;
+}
+
 function renderArt(t) {
   const i = SCENE.index || 0, total = SCENE.total || 1;
-  const [c1, c2, accent] = PALETTES[i % PALETTES.length];
+  const cast = Object.assign({}, DEFAULT_CAST, SCENE.cast || {});
+  const meta = BACKDROPS.meta[cast.backdrop] || BACKDROPS.meta.city;
   const stage = document.getElementById("stage");
-  stage.style.setProperty("--accent", accent);
+  stage.style.setProperty("--accent", meta.accent);
   stage.className = SCENE.type === "text_point" ? "point" : "";
-  let rays = "", bits = "";
-  for (let k = 0; k < 12; k++) rays += `<path d="M0 0L-170 -1600H170Z" transform="rotate(${k * 30 + t * 6})"/>`;
-  for (let k = 0; k < 22; k++) bits += `<circle cx="${(k * 397) % 1080}" cy="${1960 - ((k * 263 + t * (40 + k % 5 * 18)) % 2000)}" r="${8 + k % 4 * 6}"/>`;
-  document.getElementById("bg").innerHTML = `<defs><radialGradient id="g" cx=".5" cy=".38" r=".75"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></radialGradient></defs><rect width="1080" height="1920" fill="url(#g)"/><g transform="translate(540 620)" fill="#fff" opacity=".07">${rays}</g><g fill="${accent}" opacity=".3">${bits}</g>`;
+  document.getElementById("bg").innerHTML = BACKDROPS.draw(cast.backdrop, t + i * 7);
   document.querySelector("#progress div").style.width = `${100 * (i + Math.min(1, t / (SCENE.duration_seconds || 1))) / total}%`;
   const speaking = (SCENE.words || []).some(w => t >= w.start && t < w.end);
-  const mood = SCENE.type === "title_card" || SCENE.type === "outro_card" ? "wave" : SCENE.type === "stat_card" ? "wow" : "talk";
-  const m = document.getElementById("mascot");
-  m.innerHTML = mascotSVG(t, speaking ? 0.25 + 0.75 * Math.abs(Math.sin(t * 17)) : 0, mood);
-  const enter = easeOut(Math.min(1, t / 0.45));
   const beat = (SCENE.beats || []).filter(x => x.at <= t).pop();
-  const h = beat ? Math.min(1, (t - beat.at) / 0.45) : 1;  // hop with squash on each beat
-  const hop = Math.sin(h * Math.PI);
-  m.style.transformOrigin = "50% 100%";
-  m.style.transform = `translate(${(1 - enter) * (i % 2 ? 500 : -500) + Math.sin(t * 0.9) * 60}px, ${Math.sin(t * 3) * 10 - hop * 70}px) rotate(${Math.sin(t * 1.8) * 3}deg) scale(${1 - hop * 0.05}, ${1 + hop * 0.08})`;
+  const side = i % 2 ? 1 : -1;
+  const second = cast.second && CHARACTERS[cast.second];
+  const c2 = document.getElementById("ch2");
+  if (second) {
+    placeChar(document.getElementById("ch1"), cast.character, t, { x: -10, side: -1, scale: 0.95, emotion: cast.emotion, pose: cast.pose, uid: 1, speaking, lookX: 1, beatAt: beat && beat.at });
+    placeChar(c2, cast.second, t, { x: 520, side: 1, scale: 0.95, emotion: cast.second === "shade" ? "angry" : "smug", pose: "fists", uid: 2, speaking: false, lookX: -1, delay: 0.12 });
+  } else {
+    placeChar(document.getElementById("ch1"), cast.character, t, { x: side > 0 ? 330 : 60, side, scale: 1.15, emotion: cast.emotion, pose: cast.pose, uid: 1, speaking, lookX: -side, beatAt: beat && beat.at });
+    c2.innerHTML = ""; c2.style.opacity = "0";
+  }
+  // scene change: an accent-coloured swipe sweeps off the screen, plus a short white flash
+  const sw = document.getElementById("swipe"), p = Math.min(1, t / 0.32);
+  sw.style.display = i > 0 && p < 1 ? "block" : "none";
+  sw.style.transform = `translateX(${(side > 0 ? -1 : 1) * easeOut(p) * 1700}px) skewX(-10deg)`;
+  document.getElementById("flash").style.opacity = String(i > 0 && t < 0.18 ? 0.5 * (1 - t / 0.18) : 0);
 }
 
 // Tiny syntax colouring (no libraries, works for C#, Python, JS, SQL, JSON). Input is escaped FIRST; only our own <span>s are added.
@@ -164,9 +194,10 @@ function renderPhoto(t) {
   p.style.display = SCENE.image ? "block" : "none";
   if (!SCENE.image) return;
   if (p.getAttribute("src") !== SCENE.image) p.src = SCENE.image;
-  p.style.opacity = String(0.55 * Math.min(1, t / 0.3));
-  const k = t / (SCENE.duration_seconds || 1);
-  p.style.transform = `scale(${1.06 + 0.12 * k}) translateX(${(SCENE.index % 2 ? 1 : -1) * 25 * k}px)`;
+  p.style.opacity = String(0.62 * Math.min(1, t / 0.3));
+  p.style.filter = "saturate(1.2) contrast(1.06)";
+  const k = t / (SCENE.duration_seconds || 1);  // slow Ken Burns push, direction alternates per scene
+  p.style.transform = `scale(${1.08 + 0.14 * k}) translate(${(SCENE.index % 2 ? 1 : -1) * 30 * k}px, ${(SCENE.index % 3 ? -1 : 1) * 18 * k}px)`;
 }
 
 function renderFrame(t) {

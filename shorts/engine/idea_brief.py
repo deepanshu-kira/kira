@@ -33,6 +33,8 @@ Respond with ONLY a JSON object, no markdown fences, no commentary:
   "angle": "the hook / angle for this video in one sentence",
   "key_points": ["2 to 4 short, concrete points in the order they should be taught"],
   "hooks": ["3 different spoken opening lines, each <= 14 words, each grabbing attention in 3 seconds"],
+  "payoff": "the one question or promise the opening must raise and the video must answer near its end, in one sentence",
+  "visual_motif": "one simple visual idea or object that can repeat across the scenes, in English, <= 12 words",
   "level": "beginner | intermediate | advanced",
   "needs_code": true or false
 }}
@@ -46,7 +48,7 @@ def _clean(s: Any, limit: int) -> str:
 def fallback_brief(idea: str) -> dict[str, Any]:
     text = _clean(idea, MAX_IDEA_CHARS)
     first = text.split(". ")[0][:110] or "HeroVerse Short"
-    return {"topic": first, "angle": text[:240], "key_points": [], "hooks": [], "level": "intermediate", "needs_code": False, "source": "fallback"}
+    return {"topic": first, "angle": text[:240], "key_points": [], "hooks": [], "payoff": "", "visual_motif": "", "level": "intermediate", "needs_code": False, "source": "fallback"}
 
 
 def normalize_brief(data: Any) -> dict[str, Any]:
@@ -64,6 +66,7 @@ def normalize_brief(data: Any) -> dict[str, Any]:
     level = str(data.get("level", "")).lower()
     return {
         "topic": topic, "angle": angle, "key_points": strings("key_points", 4, 160), "hooks": strings("hooks", 3, 110),
+        "payoff": _clean(data.get("payoff"), 200), "visual_motif": _clean(data.get("visual_motif"), 100),
         "level": level if level in ("beginner", "intermediate", "advanced") else "intermediate",
         "needs_code": data.get("needs_code") is True, "source": "gemini",
     }

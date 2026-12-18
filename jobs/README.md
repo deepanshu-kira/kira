@@ -409,3 +409,31 @@ easier to read.
   won't be committed if you fork/push this repo.
 - `output/Job_Matches.xlsx` is also gitignored — it's your personal tracker,
   not something to commit either.
+
+
+---
+
+## Auto Apply
+
+Auto Apply is **off until you switch it on**: dashboard > Jobs > **Auto Apply** (or Telegram `/jobs auto on`).
+There you also set the minimum match % and a daily cap. No GitHub variable is needed any more.
+
+- While the finder searches, every new job at or above your match % is applied to **right after its site is searched**, not at the end.
+  Older jobs KIRA still holds as NEW are tried last with whatever budget is left.
+- Works on Greenhouse and Lever company forms only. Login/captcha sites (LinkedIn, Naukri ...) and any form with an extra required
+  question are never guessed: the job goes to "Queue mein" for manual apply.
+- Needs a PDF resume plus name, email and phone saved in the dashboard (Jobs > Profile).
+- Safety: each job is claimed in KIRA first (never applied twice), the daily cap is enforced by KIRA, a run stops after
+  `AUTO_APPLY_MAX_MINUTES` (default 20), and the resume is written to a temp file that is deleted afterwards.
+- Telegram: `/jobs auto` (status), `/jobs auto off`, `/jobs auto 75`, `/jobs auto limit 10`.
+
+### Login sites (Naukri, Internshala, Foundit, Shine)
+
+1. Set the Worker secret `TOKEN_ENC_KEY` (32 random bytes, base64). Without it KIRA refuses to store any login.
+2. On your own computer, with `KIRA_URL` and `INGEST_KEY` set: `python login_once.py naukri`. A browser opens, you log in yourself
+   (OTP/captcha included), press Enter in the terminal. Only the browser session (cookies) is sent, encrypted. No password.
+3. From then on the finder applies on that site too, but only to one-click "Apply" jobs. A questionnaire, an "apply on company site"
+   button or an unknown screen is never guessed: the job goes to "Queue mein".
+4. When the login expires, KIRA messages you; run `login_once.py` again. Remove a login in dashboard > Jobs > Auto Apply.
+
+LinkedIn is deliberately not supported: it restricts accounts that use automation.

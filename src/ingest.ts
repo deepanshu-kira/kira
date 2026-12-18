@@ -2,6 +2,9 @@ import type { Hono } from 'hono';
 import type { Env } from './types.ts';
 import { safeEqual } from './security/auth.ts';
 import { upsertJobs, MAX_INGEST, jobKey, setStatus } from './jobs/store.ts';
+import { autoAllowed, autoAppliedToday, autoPlan, getAutoApply } from './jobs/autoapply.ts';
+import { dropSession, isSite, listSessions, loadSession, saveSession, SESSION_SITES } from './jobs/sessions.ts';
+import { proactive } from './friday/notify.ts';
 import { sendReview } from './shorts/review.ts';
 import { recordShort } from './shorts/store.ts';
 import { loadResumeFile } from './jobs/resumefile.ts';
@@ -31,15 +34,54 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
   });
 
   // Auto apply: 'claim' takes a NEW job once; it waits in the manual queue unless the pipeline confirms 'applied'.
+  // A claim is refused once today's cap is used up, and for any link that is not a supported company form.
   app.post('/ingest/jobs/apply', async (c) => {
     const a = await authed(c.env, c.req.header('x-ingest-key'));
     if (a === 'off') return c.text('not found', 404);
     if (a === 'no') return c.text('forbidden', 403);
     const b: any = (await c.req.json().catch(() => null)) ?? {};
-    const row = await c.env.DB.prepare('SELECT id,status FROM jobs WHERE key=?').bind(jobKey(String(b.company ?? ''), String(b.title ?? ''))).first<{ id: number; status: string }>();
-    if (!row || row.status !== (b.state === 'claim' ? 'new' : 'queued')) return c.json({ ok: false });
-    await setStatus(c.env, row.id, b.state === 'applied' ? 'applied' : 'queued', b.state === 'applied' ? 'auto applied' : 'manual apply karo (auto check)');
+    const claim = b.state === 'claim';
+    const row = await c.env.DB.prepare('SELECT id,status,title,company,apply_link FROM jobs WHERE key=?').bind(jobKey(String(b.company ?? ''), String(b.title ?? ''))).first<{ id: number; status: string; title: string; company: string; apply_link: string }>();
+    if (!row || row.status !== (claim ? 'new' : 'queued')) return c.json({ ok: false });
+    if (claim && (!autoAllowed(row.apply_link, (await listSessions(c.env)).map((x) => x.site)) || (await autoAppliedToday(c.env)) >= (await getAutoApply(c.env)).limit)) return c.json({ ok: false });
+    const applied = b.state === 'applied';
+    await setStatus(c.env, row.id, applied ? 'applied' : 'queued', applied ? 'auto applied' : 'manual apply karo (auto check)');
+    if (applied) await proactive(c.env, 'jobs', `Auto apply ho gaya, Boss: ${row.company} (${row.title}). 7 din tak jawab na aaye to yaad dilaungi.`, 'silent').catch(() => 'held');
     return c.json({ ok: true });
+  });
+
+  // Login sessions: login_once.py saves one (POST), the finder loads it (GET) and reports it dead (expired) so Boss is told to log in again.
+  app.post('/ingest/job-session', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    const body = await c.req.text();
+    if (body.length > 450_000) return c.text('too large', 413);
+    let b: any; try { b = JSON.parse(body); } catch { return c.json({ ok: false, error: 'bad json' }, 400); }
+    if (!isSite(b?.site)) return c.json({ ok: false, error: 'unknown site' }, 400);
+    if (b.expired === true) {
+      await dropSession(c.env, b.site);
+      await proactive(c.env, 'jobs', `${SESSION_SITES[b.site].label} ka login expire ho gaya, Boss. Computer par "python login_once.py ${b.site}" dobara chalao, tab auto apply wahan phir chalega.`, 'normal').catch(() => 'held');
+      return c.json({ ok: true });
+    }
+    const r = await saveSession(c.env, b.site, typeof b.state === 'string' ? b.state : JSON.stringify(b.state ?? {}));
+    if (r === 'no-key') return c.json({ ok: false, error: 'Worker mein TOKEN_ENC_KEY secret set karo: login session uske bina store nahi hota.' }, 400);
+    return r === 'ok' ? c.json({ ok: true }) : c.json({ ok: false, error: 'session file galat hai' }, 400);
+  });
+  app.get('/ingest/job-session', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    const site = c.req.query('site') ?? '';
+    return c.json({ state: isSite(site) ? await loadSession(c.env, site) : null });
+  });
+
+  // What the job finder should do about auto apply: switch, minimum match, how many it may still apply to today, and older NEW jobs still waiting.
+  app.get('/ingest/auto-apply', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    return c.json(await autoPlan(c.env));
   });
 
   app.get('/ingest/job-resume', async (c) => {

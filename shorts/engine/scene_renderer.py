@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from . import cast as cast_mod
 from .beats import time_beats
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "templates" / "scene.html"
@@ -40,6 +41,36 @@ def _render_scene_frames(
         page.evaluate(f"renderFrame({t})")
         page.screenshot(path=str(frames_dir / f"frame_{i:05d}.jpg"), type="jpeg", quality=92)
     return num_frames
+
+
+def _stream_scene(page: Any, scene: dict[str, Any], audio_path: Path, fps: int, out_mp4: Path, seconds: float) -> None:
+    """Pipes every frame straight into ffmpeg (no thousands of JPEGs on disk: faster, and a failed scene cannot leave junk behind)."""
+    page.evaluate("setScene", scene)
+    page.evaluate("Promise.all([document.fonts.ready, document.getElementById('photo').decode().catch(() => {})])")
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg", "-i", "-",
+        "-i", str(audio_path),
+        "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-tune", "animation", "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(fps),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-af", "apad", "-t", f"{seconds:.3f}", "-movflags", "+faststart",
+        str(out_mp4),
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for i in range(max(1, math.ceil(seconds * fps))):
+            page.evaluate(f"renderFrame({i / fps})")
+            proc.stdin.write(page.screenshot(type="jpeg", quality=95))  # type: ignore[union-attr]
+        proc.stdin.close()  # type: ignore[union-attr]
+        err = proc.stderr.read().decode(errors="replace")  # type: ignore[union-attr]
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed for {out_mp4.name}:\n{err[-1500:]}")
+    except BrokenPipeError:
+        raise RuntimeError(f"ffmpeg stopped early for {out_mp4.name}:\n{proc.stderr.read().decode(errors='replace')[-1500:]}") from None  # type: ignore[union-attr]
+    finally:
+        if proc.poll() is None:
+            proc.kill()
 
 
 def _assemble_scene_video(
@@ -97,27 +128,22 @@ def render_video(
     if os.environ.get("PLAYWRIGHT_CHROMIUM_PATH"):
         launch_kwargs["executable_path"] = os.environ["PLAYWRIGHT_CHROMIUM_PATH"]
 
+    if any("cast" not in sc for sc in scenes):
+        cast_mod.assign(scenes)  # whoever called us without a cast still gets characters and backdrops
+
     with sync_playwright() as pw:
         browser = pw.chromium.launch(**launch_kwargs)
         page = browser.new_page(viewport={"width": resolution[0], "height": resolution[1]})
         page.goto(TEMPLATE_PATH.as_uri())
-        page.wait_for_function("window.renderFrame !== undefined")
+        page.wait_for_function("window.renderFrame !== undefined && window.drawCharacter !== undefined && window.BACKDROPS !== undefined")
         page.evaluate("document.fonts.load('90px Shout')")
 
         for i, scene in enumerate(scenes):
-            scene = {**scene, "index": i, "total": len(scenes), "beats": time_beats(scene)}
-            scene_dir = work_dir / f"scene_{i:02d}"
-            frames_dir = scene_dir / "frames"
-            _render_scene_frames(page, scene, frames_dir, fps)
-            scene_mp4 = scene_dir / "scene.mp4"
-            _assemble_scene_video(
-                frames_dir=frames_dir,
-                audio_path=Path(scene["audio_path"]),
-                fps=fps,
-                out_mp4=scene_mp4,
-            )
+            image = _data_uri(scene.get("image_path")) or scene.get("image") or ""
+            payload = {**{k: v for k, v in scene.items() if k != "image_path"}, "image": image, "index": i, "total": len(scenes), "beats": time_beats(scene)}
+            scene_mp4 = work_dir / f"scene_{i:02d}" / "scene.mp4"
+            _stream_scene(page, payload, Path(scene["audio_path"]), fps, scene_mp4, float(scene["duration_seconds"]) + TAIL_PAD_SECONDS)
             scene_videos.append(scene_mp4)
-            shutil.rmtree(frames_dir, ignore_errors=True)  # frames only needed until the scene mp4 exists
 
         browser.close()
 

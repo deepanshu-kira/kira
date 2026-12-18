@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import content_safety_check, notify, planner, script_writer, thumbnail_generator  # noqa: E402
 from engine import idea_brief, kira_sync, pacing, topic_generator, voice_generator  # noqa: E402
-from engine import images, music, quality, tts  # noqa: E402
+from engine import cast, images, music, quality, script_lint, tts, voiceover  # noqa: E402
 from engine import stories, story_pipeline, story_themes  # noqa: E402
 from engine.scene_renderer import render_video  # noqa: E402
 from engine.youtube_uploader import publish_video, upload_video  # noqa: E402
@@ -153,6 +153,9 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     script, score, notes = quality.improve(script, api_key=gemini_key, minimum=float(settings.get("quality_min", 7.5)))
     print(f"      Quality: {score} {notes}")
     script = script_writer.finalize_metadata(script)
+    left = script_lint.lint(script)
+    if left:  # what the automatic checks still see (the Short goes on; the owner reviews it before it is public)
+        print(f"      Script checks: {script_lint.score(left)}/10 | " + " | ".join(i["msg"][:90] for i in left[:3]))
     print(f"[2/7] Script: {len(script['scenes'])} scenes, title={script['title']!r}, editor pass={'improved' if improved else 'kept draft'}, ~{pacing.estimate_seconds(script['scenes']):.0f}s")
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
@@ -164,6 +167,7 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     print(f"[3/7] Voice generated: {total:.1f}s" + (f" (dropped {dropped} filler scene(s) to stay under 60s)" if dropped else ""))
     too_long = total > 60
 
+    cast.assign(script["scenes"], topic_data["topic"])  # who is on screen, how they feel, which animated backdrop fits the words
     credits = images.add_images(script["scenes"], work_dir / "images", gemini_key)
     if credits:
         script["description"] = (script["description"] + "\n\nImages:\n" + "\n".join(credits))[:4900]
@@ -187,15 +191,40 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     )
     print(f"[6/7] Safety: safe={safety['safe']} concerns={safety['concerns']}")
 
-    pkg = {"day_key": day_key, "theme": theme, "topic_data": topic_data, "script": script, "run_id": run_id, "final_mp4": final_mp4, "thumbnail_path": thumbnail_path, "safety": safety, "source": source, "idea_id": idea_id, "total": total, "score": score, "notes": notes, "trending": trending}
+    pack = _export_script_pack(script, work_dir / "script_pack")
+    pkg = {"day_key": day_key, "theme": theme, "topic_data": topic_data, "script": script, "script_pack": pack, "run_id": run_id, "final_mp4": final_mp4, "thumbnail_path": thumbnail_path, "safety": safety, "source": source, "idea_id": idea_id, "total": total, "score": score, "notes": notes, "trending": trending}
     if prepare:
         ready.parent.mkdir(parents=True, exist_ok=True)
         pkg["final_mp4"] = shutil.copy(final_mp4, ready.parent / "final.mp4")
         pkg["thumbnail_path"] = shutil.copy(thumbnail_path, ready.parent / "thumb.png") if thumbnail_path else None
+        pkg["script_pack"] = _copy_pack(pack, ready.parent / "script_pack")
         ready.write_text(json.dumps(pkg, default=str), encoding="utf-8")
         print("Prepared. It will be uploaded at the usual time.")
         return None
     return _finish(pkg, settings, state, dry_run)
+
+
+def _export_script_pack(script: dict, out_dir: Path, bible: dict | None = None) -> dict:
+    """The separate layers as files (voiceover.txt = only the spoken words; onscreen.json; shotlist.json/md; characters.json for stories). Never stops a Short."""
+    try:
+        paths = voiceover.export(script, out_dir, bible)
+        print(f"      Script pack: {out_dir} ({', '.join(sorted(paths))})")
+        return paths
+    except Exception as e:  # noqa: BLE001
+        print(f"      Script pack skipped ({type(e).__name__}: {str(e)[:120]})")
+        return {}
+
+
+def _copy_pack(pack: dict, dest: Path) -> dict:
+    """Keeps the script pack next to the prepared video (output/ready is what the workflow saves)."""
+    out = {}
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        for name, path in pack.items():
+            out[name] = shutil.copy(path, dest / name)
+    except Exception as e:  # noqa: BLE001
+        print(f"      Script pack copy skipped ({type(e).__name__})")
+    return out
 
 
 def _run_story(*, story_entry: dict, series: dict | None, store: dict, idea: str | None, idea_id: int | None, parts_hint: int | None, settings: dict, state: dict, day_key: str,
@@ -217,6 +246,7 @@ def _run_story(*, story_entry: dict, series: dict | None, store: dict, idea: str
         ready.parent.mkdir(parents=True, exist_ok=True)
         pkg["final_mp4"] = shutil.copy(pkg["final_mp4"], ready.parent / "final.mp4")
         pkg["thumbnail_path"] = shutil.copy(pkg["thumbnail_path"], ready.parent / "thumb.png") if pkg["thumbnail_path"] else None
+        pkg["script_pack"] = _copy_pack(pkg.get("script_pack") or {}, ready.parent / "script_pack")
         ready.write_text(json.dumps(pkg, default=str), encoding="utf-8")
         print("Prepared. It will be uploaded at the usual time.")
         return None

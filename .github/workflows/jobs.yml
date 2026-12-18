@@ -1,6 +1,7 @@
 name: Job finder
 
 # Searches the job sites twice a day and pushes the matches to KIRA (Jobs tab + Telegram).
+# With Auto Apply on, each good new job on a Greenhouse/Lever form is applied to the moment it is found.
 # KIRA keeps each job's status (new / queued / applied / interview ...), so a job that shows up again is never reset.
 on:
   schedule:
@@ -45,6 +46,5 @@ jobs:
           KIRA_URL: ${{ secrets.KIRA_URL }}
           INGEST_KEY: ${{ secrets.INGEST_KEY }}
           JOBS_LOOKBACK_DAYS: '3'
-          AUTO_APPLY: ${{ vars.AUTO_APPLY }}
-          AUTO_APPLY_MIN: ${{ vars.AUTO_APPLY_MIN }}
+          # Auto apply is switched on/off in the dashboard (Jobs > Auto Apply) or with /jobs auto on; no GitHub variable needed.
         run: python run.py

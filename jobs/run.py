@@ -97,7 +97,17 @@ def main() -> int:
         _check_run_frequency(logger)
 
     candidate = profile_module.load_profile()
+    applier = auto_apply.AutoApplier.start(logger.log)  # None unless the Auto Apply switch is on in KIRA
+    try:
+        return _search_and_apply(logger, candidate, applier, lookback_hours)
+    finally:
+        if applier:
+            applier.close()
 
+
+def _search_and_apply(logger: RunLogger, candidate, applier, lookback_hours: int) -> int:
+
+    pushed: set[str] = set()  # job keys already sent to KIRA this run
     raw_counts: dict[str, int] = {}
     results_by_source: dict[str, list[JobRecord]] = {}
 
@@ -118,12 +128,18 @@ def main() -> int:
         survivors = dedupe_jobs(survivors)
         existing = results_by_source.setdefault(source_label, [])
         existing_keys = {(j.company.lower(), j.title.lower()) for j in existing}
+        fresh: list[JobRecord] = []
         for job in survivors:
             k = (job.company.lower(), job.title.lower())
             if k in existing_keys:
                 continue
             existing_keys.add(k)
             existing.append(job)
+            fresh.append(job)
+        if applier and fresh:
+            # Auto apply at search time: KIRA must know the jobs first (the apply step claims each one there), then the good ones are applied to at once.
+            kira_sync.push_jobs(fresh, pushed)
+            applier.offer(fresh)
 
         reason_str = ", ".join(
             f"{name}={count}" for name, count in sorted(reasons.items(), key=lambda kv: -kv[1])
@@ -198,9 +214,10 @@ def main() -> int:
 
     stats = excel_writer.write_results(rows_by_source, raw_counts, str(config.OUTPUT_FILE))
     logger.log(f"Excel updated: {config.OUTPUT_FILE}")
-    _sent, sync_note = kira_sync.push(results_by_source)
+    _sent, sync_note = kira_sync.push(results_by_source, pushed)
     logger.log(sync_note)
-    auto_apply.run([j for js in results_by_source.values() for j in js], logger.log)
+    if applier:
+        applier.backlog()
     logger.save()
     _record_run_time()
 

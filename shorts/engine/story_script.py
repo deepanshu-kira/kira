@@ -1,8 +1,9 @@
 """Step 2 of a story Short: the picture-by-picture script.
 
-Every scene is written as ONE unit: the spoken Hindi line AND the picture that shows the same moment AND who is in it, which camera move
-and which mood. Because the narration and its picture come out of the same sentence of thought (not two separate calls), they cannot disagree.
-Code then adds the fixed character looks, so the same person is drawn the same way in every scene.
+Every scene is written as ONE unit, in separate layers: the VOICEOVER (the spoken Hindi line, nothing else), the DELIVERY (how it is said, never spoken)
+and the SHOT (the picture of the same moment: place, light, who does what, how each face looks). Because they come out of the same thought (not separate
+calls) they cannot disagree, and because they are separate fields the spoken words never pick up picture notes. Code composes the picture prompt from the shot
+and adds the fixed character looks and the fixed place looks, so the same person and the same place are drawn the same way in every scene.
 """
 
 from __future__ import annotations
@@ -11,13 +12,15 @@ import json
 import re
 from typing import Any
 
-from . import llm
+from . import llm, voiceover
 from .story_bible import word_budget
 
 DEVANAGARI = re.compile("[\u0900-\u097f]")
 CAMERAS = ("zoom_in", "zoom_out", "pan_left", "pan_right", "tilt_up", "tilt_down")
 MOODS = ("divine", "battle", "sorrow", "mystery", "joy", "suspense", "calm")
 DEFAULT_CAMERAS = ("zoom_in", "pan_right", "zoom_out", "pan_left", "tilt_up", "zoom_in")
+SHOT_TYPES = {"wide": "Wide establishing shot", "medium": "Medium shot", "close_up": "Close-up on the face", "low_angle": "Low-angle heroic shot",
+              "over_shoulder": "Over-the-shoulder shot", "aerial": "High aerial shot"}
 
 PROMPT = """You are a master Hindi storyteller and a film director. Write the script for ONE YouTube Short: {part_label} of the story below.
 
@@ -27,21 +30,31 @@ STORY BIBLE (the facts and the look are fixed; do not change them):
 {part_brief}
 
 SCENES: write exactly {scenes} scenes. Each scene is one picture on screen while one or two spoken sentences play.
-TOTAL narration: at most {max_words} words (about {seconds} seconds of speech). Each scene 9 to 17 words.
+TOTAL voiceover: at most {max_words} words (about {seconds} seconds of speech). Each scene 9 to 17 words.
 
-NARRATION RULES (this is what makes it engaging):
+VOICEOVER RULES (the spoken words, ONE narrator; this is what makes it engaging):
+- The voiceover is ONLY what the voice speaks. Never put into it: brackets or stage directions, speaker labels ("Narrator:", "Ram:"), picture descriptions, on-screen text, digits, emojis, hashtags. Quoted lines of characters stay inside the narrator's sentence ("..." बोले).
 - Language: natural spoken Hindi in Devanagari, the way a good storyteller speaks to a room of listeners. Short sentences (6 to 12 words). Simple everyday words, not heavy Sanskrit. Names in Devanagari.
 - Scene 1 is the HOOK. Open inside the drama or with a gripping question or a startling fact from the story. Never "namaste doston", never "aaj hum dekhenge", never a slow introduction.
-- Build tension scene by scene: want, obstacle, choice, consequence. Use contrast, a pause line, a rhetorical question, one vivid detail per scene. Let characters speak in short quoted lines when it adds life ("..." bole).
+- Build tension scene by scene: want, obstacle, choice, consequence. Use contrast, a pause line, a rhetorical question, one vivid detail per scene.
 - It must make complete sense for someone who knows nothing about the story: say who each person is the first time they appear, in a few words, and why the moment matters.
 - Facts must follow the tradition. Use your own words. If you are unsure of a detail, leave it out. No invented miracles, no modern slang, no jokes at anyone's faith.
-- Text-to-speech reads it: no emojis, no hashtags, no brackets, numbers as words, no English words except unavoidable names.
+- Text-to-speech reads it: numbers as words, no English words except unavoidable names.
 {ending_rule}
 
-PICTURE RULES (this is what makes it look professional):
-- "image_prompt": English, 30 to 60 words, ONE frozen cinematic moment that matches THIS scene's narration exactly. Say who is in frame (use the character names from the bible),
-  what they are doing, their expression, where, time of day, light, and the shot type. Vary the shots across the video: wide establishing, medium, close-up, low angle.
-- Do NOT describe faces, clothes or ornaments of bible characters (the system adds their fixed look). Only describe pose, action, emotion and surroundings. Add new props or extras if needed.
+DELIVERY RULES (how the voice says each line; never spoken): "tone" one of {tones}; "pace" slow, normal or fast; "pause_after" none, short or long; "emphasis" up to 3 words copied exactly from THAT voiceover.
+Direct the voice like an actor: hushed before danger, urgent in battle, soft in sorrow, reverent for the divine, a held pause before the turning point. Never the same tone in every scene.
+
+CHARACTER RULES: write every character the way the bible says. Their quoted lines use their "speech" style, their actions show their "personality", their faces show what their "expressions" says, and
+they treat the others as their "relations" says. Each scene's picture must show the characters who are acting or speaking in that voiceover, no more.
+
+SHOT RULES (the picture of each scene: a separate layer from the voiceover, never spoken):
+- "shot_type": one of {shot_types}. Vary them: wide to establish a place, close_up for emotional peaks, low_angle for power, over_shoulder for a face-off.
+- "location": the id of a bible location when the scene happens there, else "". "time_of_day" and "light": for example dawn, golden hour, moonlit night; soft golden light, harsh red firelight, cold mist.
+- "action": ONE frozen cinematic moment that matches THIS scene's voiceover exactly: who does what with their body and props, 15 to 35 words, using the character names from the bible.
+  Do NOT describe faces, clothes or ornaments of bible characters (the system adds their fixed look). Only pose, action, surroundings.
+- "expressions": {{"character_id": "how that face looks right now, e.g. eyes wet, jaw set"}} for each visible character.
+- "props": extra objects or background people not in the bible (optional).
 - No text, letters or writing in any picture. Non-graphic: no gore, no blood close-ups.
 - "characters": the ids of the bible characters visible in that picture (0 to 3).
 - "camera": one of {cameras}. "mood": one of {moods}. "importance": 3 = cannot be cut, 2 = normal, 1 = can be cut if the video runs long (use 1 for at most two middle scenes).
@@ -54,7 +67,9 @@ Respond with ONLY a JSON object, no markdown fences, no commentary:
   "thumb_scene": the scene number (starting at 1) with the most dramatic picture,
   "thumb_text": "2 to 4 words in Hinglish (Latin script) for the thumbnail, high curiosity",
   "scenes": [
-    {{"narration": "...", "image_prompt": "...", "characters": ["id"], "camera": "zoom_in", "mood": "divine", "importance": 2}}
+    {{"voiceover": "...", "delivery": {{"tone": "reverent", "pace": "slow", "pause_after": "short", "emphasis": ["word"]}},
+      "shot": {{"shot_type": "wide", "location": "id or empty", "time_of_day": "dawn", "light": "soft golden light", "action": "...", "expressions": {{"id": "..."}}, "props": ""}},
+      "characters": ["id"], "camera": "zoom_in", "mood": "divine", "importance": 2}}
   ]
 }}
 """
@@ -82,15 +97,67 @@ def _clean(s: Any, limit: int) -> str:
 
 
 def _bible_for_prompt(bible: dict[str, Any]) -> str:
-    keep = {k: bible.get(k) for k in ("title", "source", "variation_note", "moral", "characters", "parts")}
-    keep["characters"] = [{"id": c["id"], "name": c["name"], "hindi": c.get("hindi", "")} for c in bible["characters"]]  # looks are added by code; the writer only needs who is who
+    keep = {k: bible.get(k) for k in ("title", "source", "variation_note", "moral", "parts")}
+    # looks are added by code; the writer needs to know who is who, how each one acts and speaks, and which places exist
+    keep["characters"] = [{k: c.get(k, "") for k in ("id", "name", "hindi", "role", "personality", "speech", "expressions", "relations") if c.get(k)} for c in bible["characters"]]
+    if bible.get("locations"):
+        keep["locations"] = [{"id": loc["id"], "name": loc["name"]} for loc in bible["locations"]]
     return json.dumps(keep, ensure_ascii=False)
 
 
+def compose_image_prompt(shot: dict[str, Any], bible: dict[str, Any], ids: list[str]) -> str:
+    """The picture prompt, built by code from the scene's shot: shot type, who does what, how each face looks, the place, the light.
+    The fixed character looks and the fixed place look are added later (engine/story_art.py), so nothing here describes a face or a costume."""
+    names = {c["id"]: c["name"] for c in bible["characters"]}
+    places = {loc["id"]: loc["name"] for loc in bible.get("locations", [])}
+    parts = [SHOT_TYPES.get(shot.get("shot_type", ""), "Medium shot") + ".", shot.get("action", "").rstrip(".") + "."]
+    expr = "; ".join(f"{names[i]}: {e}" for i, e in (shot.get("expressions") or {}).items() if i in names)
+    if expr:
+        parts.append(f"Expressions: {expr}.")
+    where = ", ".join(x for x in (places.get(shot.get("location", ""), ""), shot.get("time_of_day", ""), shot.get("light", "")) if x)
+    if where:
+        parts.append(f"Setting: {where}.")
+    if shot.get("props"):
+        parts.append(f"Also in frame: {shot['props'].rstrip('.')}.")
+    return " ".join(parts)[:700]
+
+
+def clean_shot(raw: Any, bible: dict[str, Any]) -> dict[str, Any]:
+    """The writer's shot (untrusted) -> known shot type, a real location id, known character ids with short expressions, short English text."""
+    raw = raw if isinstance(raw, dict) else {}
+    by_key = {c["id"]: c["id"] for c in bible["characters"]}
+    by_key.update({c["name"].lower(): c["id"] for c in bible["characters"]})
+    st = str(raw.get("shot_type", "")).strip().lower().replace(" ", "_").replace("-", "_")
+    loc = str(raw.get("location", "")).strip().lower()
+    out: dict[str, Any] = {"shot_type": st if st in SHOT_TYPES else "medium", "location": loc if loc in {x["id"] for x in bible.get("locations", [])} else ""}
+    for key, limit in (("time_of_day", 30), ("light", 50), ("action", 260), ("props", 120)):
+        v = _clean(raw.get(key), limit)
+        if v and not DEVANAGARI.search(v):  # English only: it goes to an image model
+            out[key] = v
+    ex = {}
+    for k, v in (raw.get("expressions") if isinstance(raw.get("expressions"), dict) else {}).items():
+        cid, text = by_key.get(str(k).lower()), _clean(v, 60)
+        if cid and text and not DEVANAGARI.search(text):
+            ex[cid] = text
+    if ex:
+        out["expressions"] = ex
+    return out
+
+
+def _writer_scene(s: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"voiceover": s["narration"], "delivery": {k: v for k, v in (s.get("delivery") or {}).items() if k != "inferred"}}
+    if s.get("shot"):
+        out["shot"] = s["shot"]
+    else:
+        out["image_prompt"] = s["image_prompt"]
+    out.update({k: s[k] for k in ("characters", "camera", "mood", "importance")})
+    return out
+
+
 def _dump(script: dict[str, Any]) -> str:
-    """The script as the writer's JSON shape (thumb_scene is 1-based there)."""
+    """The script as the writer's layered JSON shape (thumb_scene is 1-based there)."""
     return json.dumps({"description": script["description"], "tags": script["tags"], "thumb_scene": script["thumb_scene"] + 1, "thumb_text": script["thumb_text"],
-                       "scenes": [{k: s[k] for k in ("narration", "image_prompt", "characters", "camera", "mood", "importance")} for s in script["scenes"]]}, ensure_ascii=False)
+                       "scenes": [_writer_scene(s) for s in script["scenes"]]}, ensure_ascii=False)
 
 
 def part_brief(bible: dict[str, Any], part: int) -> str:
@@ -112,7 +179,8 @@ def normalize_script(data: Any, bible: dict[str, Any], *, max_scenes: int = 12) 
     for i, s in enumerate(scenes_in[:max_scenes]):
         if not isinstance(s, dict):
             continue
-        narration = _clean(s.get("narration"), 380)
+        spoken = s.get("voiceover") if s.get("voiceover") is not None else s.get("narration")
+        narration = _clean(voiceover.strip_directions(spoken), 380)  # spoken words only: a direction, label or picture note that slipped in is dropped
         if not narration:
             continue
         ids = []
@@ -126,10 +194,24 @@ def normalize_script(data: Any, bible: dict[str, Any], *, max_scenes: int = 12) 
             importance = max(1, min(3, int(s.get("importance", 2))))
         except (TypeError, ValueError):
             importance = 2
-        scenes.append({
-            "type": "story", "narration": narration, "image_prompt": _clean(s.get("image_prompt"), 700), "characters": ids[:3],
-            "camera": camera if camera in CAMERAS else DEFAULT_CAMERAS[i % len(DEFAULT_CAMERAS)], "mood": mood if mood in MOODS else "calm", "importance": importance,
-        })
+        mood = mood if mood in MOODS else "calm"
+        shot = clean_shot(s.get("shot"), bible) if isinstance(s.get("shot"), dict) else {}
+        if shot.get("action"):
+            for cid in shot.get("expressions", {}):  # a face described in the shot is a face in the picture
+                if cid not in ids and len(ids) < 3:
+                    ids.append(cid)
+            image_prompt = compose_image_prompt(shot, bible, ids)
+        else:
+            shot, image_prompt = {}, _clean(s.get("image_prompt"), 700)
+        scene = {
+            "type": "story", "narration": narration, "image_prompt": image_prompt, "characters": ids[:3],
+            "camera": camera if camera in CAMERAS else DEFAULT_CAMERAS[i % len(DEFAULT_CAMERAS)], "mood": mood, "importance": importance,
+            "delivery": voiceover.clean_delivery(s.get("delivery"), narration, mood),
+        }
+        if shot:
+            scene["shot"] = shot
+            scene["location"] = shot.get("location", "")
+        scenes.append(scene)
     if len(scenes) < 5:
         raise ValueError(f"only {len(scenes)} usable scenes")
     hindi = sum(1 for s in scenes if DEVANAGARI.search(s["narration"]))
@@ -160,6 +242,7 @@ def write_part(*, bible: dict[str, Any], part: int, seconds: float, recap: list[
     prompt = PROMPT.format(
         part_label=f"Part {part} of {total}" if total > 1 else "the complete story", bible=_bible_for_prompt(bible), part_brief=part_brief(bible, part), scenes=n,
         max_words=word_budget(seconds, n), seconds=int(seconds), ending_rule=_ending_rule(part, total), cameras=", ".join(CAMERAS), moods=", ".join(MOODS), recap_block=recap_block,
+        tones=", ".join(voiceover.TONES), shot_types=", ".join(SHOT_TYPES),
     )
     last: Exception | None = None
     for i in range(3):
@@ -184,10 +267,11 @@ Check and fix, then return the improved JSON:
 2. SENSE AND COMPLETENESS: a viewer who knows nothing must understand who everyone is, what they want, what goes wrong and why it matters. No gaps, no jumps. Every beat in this part's list is covered, in order.
 3. ENDING: {ending_check}
 4. FEELING: add one vivid sensory detail or emotional line where the story is flat; cut filler and repeated ideas; keep sentences short and speakable.
-5. SYNC: each scene's image_prompt must show exactly the moment its narration describes (same people, same action, same place). Fix any picture that disagrees with its words. Characters listed must really be in the picture.
-6. FACTS: follow the tradition ({source}); remove anything you are not sure of. Narration stays natural Hindi in Devanagari, no emojis.
-7. LENGTH: whole narration at most {max_words} words (now {words}).
-Respond with ONLY the improved JSON object (same keys), no commentary.
+5. SYNC AND SHOTS: each scene's shot must show exactly the moment its voiceover describes (same people, same action, same place). Fix any picture that disagrees with its words. Characters listed must really be in the picture, shot types vary, expressions fit the moment.
+6. FACTS: follow the tradition ({source}); remove anything you are not sure of. Each voiceover stays pure spoken Hindi in Devanagari: no directions, labels, picture notes, digits or emojis; those belong in their own layer.
+6b. CHARACTERS AND DELIVERY: quoted lines sound like the speaker (see "speech" in the bible), actions fit their personality, delivery tones fit the moment and vary.
+7. LENGTH: whole voiceover at most {max_words} words (now {words}).
+Respond with ONLY the improved JSON object (same layered keys), no commentary.
 """
 
 
@@ -223,7 +307,7 @@ def rewrite_with_fixes(script: dict[str, Any], fixes: list[str], *, bible: dict[
     total = int(bible["parts_total"])
     n = len(script["scenes"])
     prompt = (f"Rewrite this Hindi story Short script applying the editor's fixes. Same JSON keys, same {n} scenes, same characters. {_ending_rule(part, total)}\n"
-              f"Narration stays natural spoken Hindi in Devanagari, at most {word_budget(seconds, n)} words in total; each picture must show exactly its scene's moment; follow the tradition ({bible.get('source', '')}).\n"
+              f"Each voiceover stays pure spoken Hindi in Devanagari (no directions, labels or picture notes), at most {word_budget(seconds, n)} words in total; each shot must show exactly its scene's moment; follow the tradition ({bible.get('source', '')}).\n"
               f"STORY BIBLE: {_bible_for_prompt(bible)}\n{part_brief(bible, part)}\nFixes: " + " | ".join(fixes) + "\nSCRIPT:\n" + _dump(script) + "\nReply ONLY the JSON.")
     data = llm.generate_json(prompt, api_key, temperature=0.5)
     return normalize_script(data, bible)

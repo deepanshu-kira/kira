@@ -4,6 +4,10 @@ import { alertMin, applyAll, isStatus, jobCounts, listJobs, setStatus, setStatus
 import { listShorts, streak, todaysShort } from '../shorts/store.ts';
 import { dispatchConfigured, triggerShort } from '../shorts/dispatch.ts';
 import { triggerJobFinder } from '../jobs/dispatch.ts';
+import { autoAppliedToday, getAutoApply, saveAutoApply } from '../jobs/autoapply.ts';
+import { loadResumeFile } from '../jobs/resumefile.ts';
+import { loadProfile } from '../jobs/profile.ts';
+import { dropSession, isSite, listSessions, SESSION_SITES } from '../jobs/sessions.ts';
 import { dayOf, THEMES } from '../shorts/plan.ts';
 import { istDateKey } from '../lib/time.ts';
 import { ToolRefusal } from '../tools/errors.ts';
@@ -53,6 +57,21 @@ export function mountJobs(app: App): void {
 
   // One click: queue the best new jobs. The page then opens their links and offers "Sab applied".
   app.post('/jobs/find', async (c) => c.json(await triggerJobFinder(c.env)));
+
+  // Auto apply switch (v5.17): on/off, minimum match, daily cap. `ready` says whether a PDF resume and name/email/phone are saved, which the pipeline needs.
+  const autoView = async (c: any) => {
+    const [cfg, done, pdf, { profile }] = await Promise.all([getAutoApply(c.env), autoAppliedToday(c.env), loadResumeFile(c.env), loadProfile(c.env)]);
+    const missing = [!pdf && 'PDF resume', !profile.name && 'naam', !profile.email && 'email', !profile.phone && 'phone'].filter(Boolean);
+    return { ...cfg, applied_today: done, ready: !missing.length, missing, can_run: dispatchConfigured(c.env), sessions: await listSessions(c.env), sites: Object.fromEntries(Object.entries(SESSION_SITES).map(([k, v]) => [k, v.label])), can_store_sessions: !!c.env.TOKEN_ENC_KEY };
+  };
+  app.get('/jobs/auto-apply', async (c) => c.json(await autoView(c)));
+  app.post('/jobs/auto-apply', async (c) => {
+    const b = await json(c);
+    await saveAutoApply(c.env, { enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined, min: b.min, limit: b.limit });
+    return c.json({ ok: true, ...(await autoView(c)) });
+  });
+
+  app.post('/jobs/sessions/delete', async (c) => { const b = await json(c); if (isSite(b.site)) await dropSession(c.env, b.site); return c.json({ ok: true, sessions: await listSessions(c.env) }); });
 
   app.post('/jobs/apply-all', async (c) => {
     const b = await json(c);

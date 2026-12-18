@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from . import script_writer, content_safety_check, music, pacing, quality, stories, story_art, story_bible, story_script, thumbnail_generator, tts
+from . import script_writer, voiceover, content_safety_check, music, pacing, quality, stories, story_art, story_bible, story_script, thumbnail_generator, tts
 from . import captions as captions_mod
 from .scene_renderer import render_story
 
@@ -62,6 +62,12 @@ def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entr
         s["captions"] = captions_mod.chunk_words(s["words"], float(s["duration_seconds"]))
     print(f"[3/7] Voice ({engine}): {total:.1f}s" + (f", sped up {factor}x" if factor > 1.001 else "") + (f", dropped {dropped} scene(s)" if dropped else ""))
 
+    try:  # the layers as separate files: voiceover.txt is ONLY the spoken words, shotlist = pictures, characters.json = the bible
+        pack = voiceover.export(script, work_dir / "script_pack", bible)
+    except Exception as e:  # noqa: BLE001
+        print(f"      Script pack skipped ({type(e).__name__}: {str(e)[:120]})")
+        pack = {}
+
     # 4. pictures
     sheets_dir = stories.assets_path(data_dir / "stories", series_id)
     counts = story_art.add_story_images(scenes, bible, work_dir / "images", sheets_dir, api_key)
@@ -95,7 +101,7 @@ def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entr
     story_info = {"series_id": series_id, "theme_key": plan_entry.get("story_theme", ""), "theme": plan_entry.get("theme", ""), "part": part, "parts_total": total_parts,
                   "bible": None if series else bible, "summary": bible["parts"][part - 1]["summary"], "last_line": scenes[-1]["narration"]}
     return {"theme": plan_entry.get("theme", "Story"), "topic_data": {"topic": f"{bible['title']} (Part {part}/{total_parts})" if total_parts > 1 else bible["title"], "angle": bible["parts"][part - 1]["summary"][:200]},
-            "script": script, "final_mp4": final_mp4, "thumbnail_path": thumb, "safety": safety, "total": total, "score": score, "notes": notes, "story": story_info}
+            "script": script, "script_pack": pack, "final_mp4": final_mp4, "thumbnail_path": thumb, "safety": safety, "total": total, "score": score, "notes": notes, "story": story_info}
 
 
 def record_after_upload(store: dict[str, Any], story: dict[str, Any], *, video_id: str | None, day_key: str, title: str, privacy: str) -> None:

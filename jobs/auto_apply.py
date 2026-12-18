@@ -7,7 +7,10 @@ How it is used by run.py:
   applier = AutoApplier.start(log)      # None when auto apply is off / not ready
   applier.offer(new_jobs)               # right after each job site is searched: applies to the good new ones at once
   applier.backlog()                     # at the end: older NEW jobs KIRA is still holding
-  applier.close()
+  applier.close()                       # sends the run's result to KIRA (dashboard + Telegram)
+
+"Auto apply abhi chalao" (dashboard / Telegram) gives KIRA's plan {"now": true}: that one run applies even though the saved switch is off, and
+the result is always reported, also when nothing could be done (with the reason).
 """
 from __future__ import annotations
 
@@ -48,6 +51,21 @@ class SessionExpired(Exception):
 
 APPLY_BTN = re.compile(r"^\s*(easy |1-?click |quick )?apply( now)?\s*$", re.I)
 APPLIED_RE = re.compile(r"applied successfully|successfully applied|application (has been |was )?(sent|submitted)|you('ve| have) (already )?applied|thank you for applying", re.I)
+
+
+def _report(body: dict) -> None:
+    """Sends the run's result to KIRA, which shows it on the dashboard and in Telegram. Never raises."""
+    try:
+        _call("/ingest/auto-apply/result", body, timeout=30)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _skip(plan: dict, log, reason: str) -> None:
+    """Auto apply did not run. Quiet for a scheduled run; a run Boss asked for ("now") reports why."""
+    log(f"Auto apply off: {reason}")
+    if plan.get("now"):
+        _report({"manual_run": True, "applied": 0, "manual": 0, "error": 0, "found": 0, "reason": reason, "items": []})
 
 
 def _submit_logged_in(page, url: str) -> bool:
@@ -117,6 +135,10 @@ class AutoApplier:
         self.sessions: dict[str, Path] = {}  # site -> saved login (storage_state file)
         self.tried: set[str] = set()
         self.applied = self.manual = 0
+        self.now = bool(plan.get("now"))  # pressed "Auto apply abhi chalao": always report
+        self.items: list[dict] = []  # one line per job this run tried: company, title, match, outcome (applied / manual / error), note
+        self.found = 0  # good jobs (match + supported form) this run looked at
+        self.reason = ""  # why the run stopped early (daily limit, time limit, browser)
         self.deadline = time.monotonic() + MAX_MINUTES * 60
         self._pw = self._browser = None
 
@@ -135,16 +157,16 @@ class AutoApplier:
             log("Auto apply is OFF (turn it on: dashboard > Jobs > Auto Apply)")
             return None
         if int(plan.get("left") or 0) < 1:
-            log(f"Auto apply: today's limit of {plan.get('limit')} is already used")
+            _skip(plan, log, f"aaj ki limit ({plan.get('limit')} apply) poori ho chuki hai")
             return None
         try:
             d = _call("/ingest/job-resume", timeout=30)
         except Exception as e:  # noqa: BLE001
-            log(f"Auto apply off: could not read the resume from KIRA ({explain(e)})")
+            _skip(plan, log, f"resume KIRA se nahi padh paaya ({explain(e)})")
             return None
         who = {k: (d.get(k) or "").strip() for k in ("name", "email", "phone")}
         if not d.get("b64") or not all(who.values()):
-            log("Auto apply off: upload your PDF resume in the dashboard and fill name, email, phone")
+            _skip(plan, log, "PDF resume upload karo aur naam, email, phone bharo (dashboard > Jobs > Profile)")
             return None
         # a private temp file: never overwrites a resume you keep in input/
         resume = Path(tempfile.mkdtemp(prefix="kira_resume_")) / "resume.pdf"
@@ -174,8 +196,12 @@ class AutoApplier:
             self._browser = self._pw.chromium.launch()
         except Exception as e:  # noqa: BLE001
             self.log(f"Auto apply off: browser could not start ({type(e).__name__})")
+            self.reason = "browser GitHub par start nahi hua"
             self.left = 0
         return self._browser
+
+    def _note(self, job: JobRecord, outcome: str, note: str = "") -> None:
+        self.items.append({"company": job.company[:80], "title": job.title[:120], "match": int(job.match_pct or 0), "outcome": outcome, "note": note[:120]})
 
     def _apply_one(self, job: JobRecord) -> None:
         browser = self._browser_or_none()
@@ -187,20 +213,24 @@ class AutoApplier:
                 return  # already handled earlier, or today's limit is reached: never apply twice
             self.left -= 1
             site = site_of(job.apply_link)
+            expired = False
             context = browser.new_context(storage_state=str(self.sessions[site])) if site else browser.new_context()
             page = context.new_page()
             try:
                 ok = _submit_logged_in(page, job.apply_link) if site else _submit(page, job.apply_link, self.who, self.resume)
             except SessionExpired:
                 self._expired(site, job)
-                ok = False
+                ok, expired = False, True
             finally:
                 context.close()
             _call("/ingest/jobs/apply", {**body, "state": "applied" if ok else "manual"})
             self.applied, self.manual = self.applied + ok, self.manual + (not ok)
+            self._note(job, "applied" if ok else "manual",
+                       "" if ok else f"{site} ka login expire, login_once.py dobara" if expired else "login wali site: khud apply karo" if site else "captcha ya extra sawal wala form: khud apply karo")
             self.log(f"Auto apply {job.company} ({job.title}): {'APPLIED' if ok else 'manual'}")
         except Exception as e:  # noqa: BLE001 - the job stays queued for manual apply
             self.manual += 1
+            self._note(job, "error", f"{type(e).__name__}: job queue mein hai, khud check karo")
             self.log(f"Auto apply {job.company}: check manually ({type(e).__name__})")
 
     def _expired(self, site: str, job: JobRecord) -> None:
@@ -221,8 +251,10 @@ class AutoApplier:
             if key in self.tried or (site and site not in self.sessions):  # login died earlier in this loop: do not claim
                 continue
             if self.left < 1 or time.monotonic() > self.deadline:
+                self.reason = self.reason or ("aaj ki limit poori ho gayi, baaki jobs agle run mein" if self.left < 1 else f"{MAX_MINUTES} minute ka time poora ho gaya, baaki jobs agle run mein")
                 return
             self.tried.add(key)
+            self.found += 1
             self._apply_one(job)
 
     def backlog(self) -> None:
@@ -233,9 +265,16 @@ class AutoApplier:
             self.log(f"Auto apply: {len(old)} older job(s) waiting")
             self.offer(old)
 
+    def summary(self) -> dict:
+        count = lambda o: sum(1 for i in self.items if i["outcome"] == o)  # noqa: E731
+        return {"manual_run": self.now, "applied": count("applied"), "manual": count("manual"), "error": count("error"), "found": self.found,
+                "reason": self.reason, "items": self.items[:40]}
+
     def close(self) -> None:
         if self.applied or self.manual:
             self.log(f"Auto apply summary: {self.applied} applied, {self.manual} left for manual apply")
+        if self.items or self.now:  # a scheduled run that did nothing stays quiet; a run Boss asked for always answers
+            _report(self.summary())
         for closer in (getattr(self._browser, "close", None), getattr(self._pw, "stop", None)):
             try:
                 if closer:

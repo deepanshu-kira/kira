@@ -24,6 +24,7 @@ class FakeKira:
         self.plan = {"enabled": True, "min": 70, "limit": 5, "left": 5, "backlog": [], **(plan or {})}
         self.resume = resume
         self.calls = []
+        self.reports = []  # what the run sent to /ingest/auto-apply/result
         self.state = {}  # (company, title) -> new / queued / applied
 
     def __call__(self, path, body=None, timeout=20):
@@ -31,6 +32,9 @@ class FakeKira:
             return self.plan
         if path == "/ingest/job-resume":
             return {"b64": base64.b64encode(b"%PDF-1.4").decode() if self.resume else "", "name": "Deep Yadav", "email": "d@x.in", "phone": "9999999999"}
+        if path == "/ingest/auto-apply/result":
+            self.reports.append(body)
+            return {"ok": True}
         key = (body["company"], body["title"])
         self.calls.append((key[1], body["state"]))
         cur = self.state.get(key, "new")
@@ -246,3 +250,58 @@ def test_logged_in_flow_on_a_real_page(monkeypatch):
             page.close()
         b.close()
     assert results == {"/ok": True, "/ask": False, "/company": False, "/login": "expired"}
+
+
+# ------------------------------------------------------------------ the run's result (dashboard + Telegram)
+def test_close_reports_every_job_with_its_outcome(monkeypatch):
+    kira = FakeKira()
+    applier, _ = make(monkeypatch, kira)
+    ok = iter([True, False])
+    monkeypatch.setattr(auto_apply, "_submit", lambda page, url, who, resume: next(ok))
+    applier.offer([job(1, 95), job(2, 80)])
+    applier.close()
+    (rep,) = kira.reports
+    assert (rep["applied"], rep["manual"], rep["error"], rep["found"], rep["manual_run"]) == (1, 1, 0, 2, False)
+    assert [(i["title"], i["outcome"], i["match"]) for i in rep["items"]] == [("Dev 1", "applied", 95), ("Dev 2", "manual", 80)]
+    assert rep["items"][1]["note"] and not rep["items"][0]["note"]
+
+
+def test_a_crash_is_reported_as_error_and_a_quiet_scheduled_run_sends_nothing(monkeypatch):
+    kira = FakeKira()
+    applier, _ = make(monkeypatch, kira, submit_ok=RuntimeError("boom"))
+    applier.offer([job(1)])
+    applier.close()
+    assert kira.reports[0]["error"] == 1 and kira.reports[0]["applied"] == 0 and "RuntimeError" in kira.reports[0]["items"][0]["note"]
+    quiet = FakeKira()
+    applier, _ = make(monkeypatch, quiet)
+    applier.offer([job(1, 10)])  # below the minimum match: nothing is tried
+    applier.close()
+    assert quiet.reports == []
+
+
+def test_a_pressed_run_always_answers_even_when_nothing_fits_or_it_cannot_start(monkeypatch):
+    kira = FakeKira({"now": True, "enabled": True})
+    applier, _ = make(monkeypatch, kira)
+    applier.offer([job(1, 10)])
+    applier.close()
+    assert kira.reports == [{"manual_run": True, "applied": 0, "manual": 0, "error": 0, "found": 0, "reason": "", "items": []}]
+    for plan, resume, word in (({"now": True, "left": 0, "limit": 5}, True, "limit"), ({"now": True}, False, "resume")):
+        k = FakeKira(plan, resume=resume)
+        applier, _ = make(monkeypatch, k)
+        assert applier is None and k.reports[0]["manual_run"] is True and word in k.reports[0]["reason"]
+    off = FakeKira({"enabled": False, "left": 0})  # a scheduled run that cannot start stays quiet
+    make(monkeypatch, off)
+    assert off.reports == []
+
+
+def test_reason_when_the_daily_budget_runs_out_and_a_failing_report_never_breaks_the_run(monkeypatch):
+    kira = FakeKira({"left": 1})
+    applier, _ = make(monkeypatch, kira)
+    applier.offer([job(1, 90), job(2, 85)])
+    applier.close()
+    assert "limit" in kira.reports[0]["reason"] and kira.reports[0]["applied"] == 1
+
+    def boom(path, body=None, timeout=20):
+        raise OSError("offline")
+    monkeypatch.setattr(auto_apply, "_call", boom)
+    auto_apply._report({"applied": 1})  # must not raise

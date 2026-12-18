@@ -9,6 +9,14 @@ export const AUTO_HOSTS = ['boards.greenhouse.io', 'job-boards.greenhouse.io', '
 export const AUTO_DEFAULTS = { enabled: false, min: 70, limit: 15 } as const;
 const DAY = 86_400_000;
 
+// "Auto apply abhi chalao" (src/jobs/autorun.ts) stores the time it was pressed; for NOW_WINDOW_MS that gives the finder permission for ONE run.
+export const NOW_KEY = 'jobs_auto_now';
+export const NOW_WINDOW_MS = 90 * 60_000;
+export async function autoNowActive(env: Env, now = Date.now()): Promise<boolean> {
+  const at = Number(await getSetting(env, NOW_KEY));
+  return Number.isFinite(at) && at > 0 && now - at >= 0 && now - at < NOW_WINDOW_MS;
+}
+
 export interface AutoApplyConfig { enabled: boolean; min: number; limit: number }
 
 const clampTo = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number(v))));
@@ -52,11 +60,13 @@ export async function autoBacklog(env: Env, min: number, max: number, sites: str
 
 /** Everything the pipeline needs in one call: switch, minimum match, how many it may still apply to today, and the old jobs waiting. */
 export async function autoPlan(env: Env, now = Date.now()) {
-  const cfg = await getAutoApply(env);
+  const saved = await getAutoApply(env);
+  const pressed = await autoNowActive(env, now);
+  const cfg = { ...saved, enabled: saved.enabled || pressed }; // "Auto apply abhi chalao" gives ONE run permission without touching the saved switch
   const done = await autoAppliedToday(env, now);
   const left = Math.max(0, cfg.limit - done);
   const sites = (await listSessions(env)).map((x) => x.site);
-  return { ...cfg, applied_today: done, left, sites, backlog: cfg.enabled && left ? await autoBacklog(env, cfg.min, left, sites) : [] };
+  return { ...cfg, now: pressed, applied_today: done, left, sites, backlog: cfg.enabled && left ? await autoBacklog(env, cfg.min, left, sites) : [] };
 }
 
 export function autoText(c: AutoApplyConfig, done: number): string {

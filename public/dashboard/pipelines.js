@@ -105,6 +105,29 @@ async function jobsTab(v) {
   ]));
 }
 
+// The last auto apply run: what was applied, what is left for Boss to do by hand, and why a run did not happen. While a pressed run is going, the card checks again every 20 s.
+function autoResultBlock(a) {
+  const r = a.last;
+  const when = r ? new Date(r.ts).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const tag = { applied: ['ok', 'Apply ho gaya'], manual: ['', 'Khud apply karo'], error: ['bad', 'Check karo'] };
+  return el('div', { class: 'stack', 'data-auto-result': a.running ? 'running' : '' },
+    el('div', { class: 'lbl' }, 'Pichhla auto apply result'),
+    a.running ? el('div', { class: 'row' }, el('span', { class: 'pill' }, el('i', { class: 'dot' }), 'Chal raha hai: 10-25 minute lagte hain, result yahin aayega')) : null,
+    r ? el('div', { class: 'stack' },
+      el('div', { class: 'row' },
+        el('span', { class: 'pill ok' }, `${r.applied} apply hue`),
+        r.manual ? el('span', { class: 'pill' }, `${r.manual} khud karne hain`) : null,
+        r.error ? el('span', { class: 'pill bad' }, `${r.error} mein gadbad`) : null,
+        el('span', { class: 'faint' }, when)),
+      r.reason && !r.items.length ? el('p', { class: 'dim' }, r.reason) : null,
+      r.items.length ? el('div', { class: 'list' }, r.items.map((i) =>
+        el('div', { class: 'li' },
+          el('span', { class: 'pill ' + tag[i.outcome][0] }, tag[i.outcome][1]),
+          el('div', { class: 'body grow' }, el('b', {}, i.company), el('div', { class: 'faint' }, `${i.title} · ${i.match}%${i.note ? ' · ' + i.note : ''}`))))) : null,
+      !r.items.length && !r.reason ? el('p', { class: 'dim' }, 'Is run mein koi naya job nahi mila jo match aur form dono par khara utre.') : null)
+      : el('p', { class: 'faint' }, 'Abhi tak koi run nahi hua. "Auto apply abhi chalao" dabao.'));
+}
+
 function autoApplyCard(a, refresh) {
   const save = async (patch) => { const r = await plPost('/jobs/auto-apply', patch); return r; };
   const toggle = el('button', { class: 'switch' + (a.enabled ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(!!a.enabled), 'aria-label': 'Auto apply' });
@@ -131,16 +154,24 @@ function autoApplyCard(a, refresh) {
     el('p', { class: 'dim' }, a.can_store_sessions
       ? 'Apne computer par terminal mein chalao: python login_once.py naukri (ya internshala, foundit, shine). Browser khulega, aap khud login karo (OTP/captcha aapke), phir Enter dabao. Password KIRA ko nahi jata, sirf browser ka login session, encrypted. LinkedIn par yeh jaan-bujhkar nahi hai: wahan automation se account band hone ka darr rehta hai.'
       : 'Login save karne ke liye Worker mein TOKEN_ENC_KEY secret set karo (32 random bytes, base64). Uske bina KIRA login session store nahi karti.'));
-  return card('zap', 'Auto Apply', [
+  if (a.running) setTimeout(() => { if (box && box.isConnected) refresh(); }, 20000);
+  const box = card('zap', 'Auto Apply', [
     el('div', { class: 'setrow' }, el('div', { class: 't' }, el('b', {}, 'Khud apply karo'), el('span', {}, 'Job finder jaise hi naya acha job dhoondhta hai, usi waqt apply kar deta hai. Purane bache jobs bhi.')), toggle),
     el('div', { class: 'two' }, field('Kam se kam match', min), field('Roz ke max apply', limit)),
     el('div', { class: 'row' },
       plButton('Settings save karo', async () => { await save({ min: Number(min.value), limit: Number(limit.value) }); toast('Auto apply settings save ho gayi'); refresh(); }, '', 'check'),
-      plButton('Abhi dhoondo aur apply karo', async () => { const r = await plPost('/jobs/find', {}); toast(r.message, r.ok ? undefined : 'bad'); }, 'pri', 'zap'),
+      plButton(a.running ? 'Auto apply chal raha hai...' : 'Auto apply abhi chalao', async () => {
+        if (a.running) { toast('Chal raha hai. Result aate hi yahin dikhega aur Telegram par aayega.'); return; }
+        if (!(await confirmDialog('Auto apply abhi chalayein?', `${a.min}%+ match ke jobs par aaj ${Math.max(0, a.limit - a.applied_today)} tak apply honge${a.enabled ? '' : ' (switch band hai, sirf is baar chalega)'}.`, 'Haan, chalao', false))) return;
+        try { const r = await plPost('/jobs/auto-apply/run', {}); toast(r.message, r.ok ? undefined : 'bad'); } catch (e) { toast(String((e && e.message) || e), 'bad'); }
+        refresh();
+      }, 'pri', 'zap'),
       el('span', { class: 'pill ' + (a.ready ? 'ok' : 'bad') }, el('i', { class: 'dot' }), a.ready ? 'Resume aur details taiyaar' : 'Baaki: ' + a.missing.join(', '))),
+    autoResultBlock(a),
     loginBox,
     el('p', { class: 'dim' }, `Aaj (24 ghante) ${a.applied_today}/${a.limit} apply hue. Company forms (Greenhouse, Lever) par seedha, aur connected login wali sites par ek-click Apply wale jobs par chalta hai; captcha ya extra sawal wala form "Queue mein" chala jata hai aur aapko khud apply karna hota hai.`),
   ], null, a.enabled ? 'hl' : '');
+  return box;
 }
 
 function jobRow(j, refresh, compact) {

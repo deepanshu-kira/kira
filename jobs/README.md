@@ -418,6 +418,11 @@ easier to read.
 Auto Apply is **off until you switch it on**: dashboard > Jobs > **Auto Apply** (or Telegram `/jobs auto on`).
 There you also set the minimum match % and a daily cap. No GitHub variable is needed any more.
 
+**Run it now and see the result.** The **Auto apply abhi chalao** button (dashboard > Jobs > Auto Apply) or Telegram `/jobs auto run` starts the
+finder right away and lets it apply for that one run, even if the switch is off (the saved switch is not changed; the minimum match and the daily
+cap still apply). When the run ends, KIRA shows the result in the same card (who was applied to, what is left for you to do by hand, and why a run did
+not happen) and sends the same summary to Telegram. `/jobs auto result` shows the last one again. A normal scheduled run reports only when it did something.
+
 - While the finder searches, every new job at or above your match % is applied to **right after its site is searched**, not at the end.
   Older jobs KIRA still holds as NEW are tried last with whatever budget is left.
 - Works on Greenhouse and Lever company forms only. Login/captcha sites (LinkedIn, Naukri ...) and any form with an extra required

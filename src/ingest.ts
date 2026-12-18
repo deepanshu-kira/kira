@@ -3,6 +3,7 @@ import type { Env } from './types.ts';
 import { safeEqual } from './security/auth.ts';
 import { upsertJobs, MAX_INGEST, jobKey, setStatus } from './jobs/store.ts';
 import { autoAllowed, autoAppliedToday, autoPlan, getAutoApply } from './jobs/autoapply.ts';
+import { saveAutoResult } from './jobs/autorun.ts';
 import { dropSession, isSite, listSessions, loadSession, saveSession, SESSION_SITES } from './jobs/sessions.ts';
 import { proactive } from './friday/notify.ts';
 import { sendReview } from './shorts/review.ts';
@@ -77,6 +78,18 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
   });
 
   // What the job finder should do about auto apply: switch, minimum match, how many it may still apply to today, and older NEW jobs still waiting.
+  // v5.18: what an auto apply run did (applied / left for manual / why it did not run). Stored for the dashboard and sent to Telegram.
+  app.post('/ingest/auto-apply/result', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    const body = await c.req.text();
+    if (body.length > 30_000) return c.text('too large', 413);
+    let data: any; try { data = JSON.parse(body); } catch { return c.json({ ok: false, error: 'bad json' }, 400); }
+    const r = await saveAutoResult(c.env, data);
+    return r ? c.json({ ok: true }) : c.json({ ok: false, error: 'invalid result' }, 400);
+  });
+
   app.get('/ingest/auto-apply', async (c) => {
     const a = await authed(c.env, c.req.header('x-ingest-key'));
     if (a === 'off') return c.text('not found', 404);

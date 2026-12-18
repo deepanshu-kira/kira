@@ -2,6 +2,8 @@ name: Job finder
 
 # Searches the job sites twice a day and pushes the matches to KIRA (Jobs tab + Telegram).
 # With Auto Apply on, each good new job on a Greenhouse/Lever form is applied to the moment it is found.
+# The dashboard button "Auto apply abhi chalao" (or /jobs auto run) starts this workflow with a one-run permission kept in KIRA; every run that applies
+# reports its result to KIRA (dashboard Jobs > Auto Apply + Telegram).
 # KIRA keeps each job's status (new / queued / applied / interview ...), so a job that shows up again is never reset.
 on:
   schedule:

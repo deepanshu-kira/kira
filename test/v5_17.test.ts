@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Hono } from 'hono';
 import { makeDb, makeEnv, stubFetch } from './helpers.ts';
 import { mountIngest } from '../src/ingest.ts';
-import { upsertJobs, getJob, jobKey } from '../src/jobs/store.ts';
+import { upsertJobs, getJob, jobKey, setStatus } from '../src/jobs/store.ts';
 import { autoBacklog, autoPlan, autoSupported, getAutoApply, saveAutoApply } from '../src/jobs/autoapply.ts';
 import { jobsCommand } from '../src/jobs/commands.ts';
 
@@ -162,4 +162,103 @@ test('ingest: /ingest/short/queue stores the list of Shorts made in advance; /in
   assert.equal((await (await call('/ingest/short/idea')).json() as any).idea.id, a.idea.id);
   assert.equal((await (await call(`/ingest/short/idea?skip=${a.idea.id}`)).json() as any).idea.id, b.idea.id);
   assert.equal((await (await call(`/ingest/short/idea?skip=${a.idea.id},${b.idea.id},x`)).json() as any).idea, null);
+});
+
+// ------------------------------------------------------------------ v5.18: "Auto apply abhi chalao" + its result on the dashboard and in Telegram
+import { runAutoNow, saveAutoResult, getAutoResult, autoNowActive, cleanResult, resultText, NOW_WINDOW_MS } from '../src/jobs/autorun.ts';
+import { saveEdits } from '../src/jobs/profile.ts';
+import { saveResumeFile } from '../src/jobs/resumefile.ts';
+
+const REPORT = { manual_run: true, applied: 2, manual: 1, error: 0, found: 3, reason: '', items: [
+  { company: 'Acme', title: 'Backend Engineer', match: 91, outcome: 'applied', note: '' },
+  { company: 'Beta', title: 'Dev', match: 84, outcome: 'applied', note: '' },
+  { company: 'Gamma', title: 'SDE', match: 77, outcome: 'manual', note: 'captcha ya extra sawal wala form: khud apply karo' },
+] };
+
+test('auto apply now: refuses without GitHub or resume, then gives ONE run permission without touching the saved switch', async () => {
+  const { env } = setup();
+  assert.match((await runAutoNow(env)).message, /GITHUB_TOKEN/);
+  const e = { ...env, GITHUB_TOKEN: 'ghp_x', GITHUB_REPO: 'me/kira' } as any;
+  assert.match((await runAutoNow(e)).message, /Pehle bharo: PDF resume, naam, email, phone/);
+  await saveResumeFile(e, Buffer.from('%PDF-1.4').toString('base64'));
+  await saveEdits(e, { name: 'Deep Yadav', email: 'd@x.in', phone: '9999999999' });
+  const calls: string[] = [];
+  const t = stubFetch({ 'workflows/jobs.yml/dispatches': () => { calls.push('dispatch'); return new Response(null, { status: 204 }); } });
+  try {
+    assert.equal((await autoPlan(e)).enabled, false);
+    const r = await runAutoNow(e);
+    assert.equal(r.ok, true); assert.match(r.message, /result yahin aur Telegram/);
+    assert.deepEqual(calls, ['dispatch']);
+    const p: any = await autoPlan(e);
+    assert.equal(p.enabled, true); assert.equal(p.now, true);
+    assert.equal((await getAutoApply(e)).enabled, false, 'the saved switch stays OFF');
+    assert.match((await runAutoNow(e)).message, /abhi chal raha hai/, 'no second run while one is going');
+    assert.equal(await autoNowActive(e, Date.now() + NOW_WINDOW_MS + 1000), false, 'the permission expires');
+    assert.equal((await autoPlan(e, Date.now() + NOW_WINDOW_MS + 1000)).enabled, false);
+  } finally { t.restore?.(); }
+});
+
+test('auto apply now: a failed GitHub call gives the permission back; a used-up daily limit is explained', async () => {
+  const { env } = setup();
+  const e = { ...env, GITHUB_TOKEN: 'ghp_x', GITHUB_REPO: 'me/kira' } as any;
+  await saveResumeFile(e, 'JVBERg==');
+  await saveEdits(e, { name: 'D', email: 'd@x.in', phone: '99' });
+  const t = stubFetch({ 'workflows/jobs.yml/dispatches': () => new Response('no', { status: 404 }) });
+  try {
+    assert.equal((await runAutoNow(e)).ok, false);
+    assert.equal(await autoNowActive(e), false, 'nothing is left switched on after a failure');
+    await saveAutoApply(e, { limit: 1 });
+    await upsertJobs(e, [J()]);
+    await call_applied(e);
+    assert.match((await runAutoNow(e)).message, /limit \(1 apply\) poori/);
+  } finally { t.restore?.(); }
+});
+async function call_applied(env: any) {
+  await setStatus(env, (await env.DB.prepare('SELECT id FROM jobs').first()).id, 'applied', 'auto applied');
+}
+
+test('the result: saved for the dashboard, sent to Telegram once, ends the running state; junk is refused', async () => {
+  const { env, call } = setup();
+  const t = stubFetch({});
+  try {
+    await (await import('../src/jobs/autorun.ts')).markAutoNow(env);
+    assert.equal(await autoNowActive(env), true);
+    const r = await call('/ingest/auto-apply/result', REPORT);
+    assert.equal(r.status, 200);
+    const last = (await getAutoResult(env))!;
+    assert.equal(last.applied, 2); assert.equal(last.manual, 1); assert.equal(last.items.length, 3); assert.equal(last.manual_run, true);
+    assert.equal(await autoNowActive(env), false, 'running state ended');
+    const msg = t.sent.filter((m) => /Auto apply ka result/.test(m.text));
+    assert.equal(msg.length, 1);
+    assert.match(msg[0].text, /2 apply ho gaye, 1 aapko khud karne hain/); assert.match(msg[0].text, /\[OK\] Acme \(Backend Engineer\) 91%/); assert.match(msg[0].text, /\[khud\] Gamma/);
+    assert.equal((await call('/ingest/auto-apply/result', 'junk')).status, 400);
+    assert.equal((await call('/ingest/auto-apply/result', null as any)).status, 400);
+    assert.equal(cleanResult({ applied: 99999, items: [{ company: 'x'.repeat(500), title: 't', match: 900, outcome: 'applied' }, { company: 'y', outcome: 'hack' }, 5] })!.items.length, 1);
+    assert.equal(cleanResult({ applied: 99999 })!.applied, 500, 'clamped');
+  } finally { t.restore?.(); }
+});
+
+test('the result: a scheduled run that did nothing is stored quietly; a pressed run that could not start says why', async () => {
+  const { env, call } = setup();
+  const t = stubFetch({});
+  try {
+    await call('/ingest/auto-apply/result', { applied: 0, manual: 0, items: [] });
+    assert.equal(t.sent.length, 0, 'no Telegram noise');
+    await call('/ingest/auto-apply/result', { manual_run: true, reason: 'PDF resume upload karo aur naam, email, phone bharo', items: [] });
+    assert.match(t.sent.at(-1)!.text, /Auto apply nahi chala, Boss: PDF resume/);
+    assert.match(resultText(cleanResult({ manual_run: true, items: [] })!), /Koi naya job nahi mila/);
+  } finally { t.restore?.(); }
+});
+
+test('/jobs auto run and /jobs auto result (Telegram) + the status line', async () => {
+  const { env } = setup();
+  const t = stubFetch({});
+  try {
+    assert.match((await jobsCommand(env, '/jobs auto result'))!, /Abhi tak koi auto apply run nahi/);
+    assert.match((await jobsCommand(env, '/jobs auto run'))!, /GITHUB_TOKEN/);
+    await saveAutoResult(env, REPORT);
+    assert.match((await jobsCommand(env, '/jobs auto result'))!, /IST\n.*2 apply ho gaye/s);
+    assert.match((await jobsCommand(env, '/jobs auto'))!, /Pichhla run: 2 apply, 1 khud karne hain/);
+    assert.match((await jobsCommand(env, '/jobs help'))!, /\/jobs auto run/);
+  } finally { t.restore?.(); }
 });

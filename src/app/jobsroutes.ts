@@ -5,6 +5,7 @@ import { getQueue, listShorts, streak, todaysShort } from '../shorts/store.ts';
 import { dispatchConfigured, triggerShort } from '../shorts/dispatch.ts';
 import { triggerJobFinder } from '../jobs/dispatch.ts';
 import { autoAppliedToday, getAutoApply, saveAutoApply } from '../jobs/autoapply.ts';
+import { autoMissing, autoNowActive, getAutoResult, resultText, runAutoNow } from '../jobs/autorun.ts';
 import { loadResumeFile } from '../jobs/resumefile.ts';
 import { loadProfile } from '../jobs/profile.ts';
 import { dropSession, isSite, listSessions, SESSION_SITES } from '../jobs/sessions.ts';
@@ -60,11 +61,12 @@ export function mountJobs(app: App): void {
 
   // Auto apply switch (v5.17): on/off, minimum match, daily cap. `ready` says whether a PDF resume and name/email/phone are saved, which the pipeline needs.
   const autoView = async (c: any) => {
-    const [cfg, done, pdf, { profile }] = await Promise.all([getAutoApply(c.env), autoAppliedToday(c.env), loadResumeFile(c.env), loadProfile(c.env)]);
-    const missing = [!pdf && 'PDF resume', !profile.name && 'naam', !profile.email && 'email', !profile.phone && 'phone'].filter(Boolean);
-    return { ...cfg, applied_today: done, ready: !missing.length, missing, can_run: dispatchConfigured(c.env), sessions: await listSessions(c.env), sites: Object.fromEntries(Object.entries(SESSION_SITES).map(([k, v]) => [k, v.label])), can_store_sessions: !!c.env.TOKEN_ENC_KEY };
+    const [cfg, done, missing, running, last] = await Promise.all([getAutoApply(c.env), autoAppliedToday(c.env), autoMissing(c.env), autoNowActive(c.env), getAutoResult(c.env)]);
+    return { ...cfg, applied_today: done, running, last: last ? { ...last, text: resultText(last, 40) } : null, ready: !missing.length, missing, can_run: dispatchConfigured(c.env), sessions: await listSessions(c.env), sites: Object.fromEntries(Object.entries(SESSION_SITES).map(([k, v]) => [k, v.label])), can_store_sessions: !!c.env.TOKEN_ENC_KEY };
   };
   app.get('/jobs/auto-apply', async (c) => c.json(await autoView(c)));
+  // "Auto apply abhi chalao": one run now (works even when the switch is off); the result comes back through /ingest/auto-apply/result.
+  app.post('/jobs/auto-apply/run', async (c) => { const r = await runAutoNow(c.env); return c.json({ ...r, ...(await autoView(c)) }, r.ok ? 200 : 422); });
   app.post('/jobs/auto-apply', async (c) => {
     const b = await json(c);
     await saveAutoApply(c.env, { enabled: typeof b.enabled === 'boolean' ? b.enabled : undefined, min: b.min, limit: b.limit });

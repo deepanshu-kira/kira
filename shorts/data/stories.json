@@ -70,11 +70,20 @@
           "summary": "Karna, known for his morning charity, prepares to give alms after his daily sun worship. An old Brahmin approaches him with a strange request. Karna senses something unusual but remains committed to his vow of never turning away a seeker. The Brahmin asks for the kavach-kundal, the source of Karna's immortality.",
           "last_line": "क्या दानवीर कर्ण अपना प्राण त्याग देंगे? जानने के लिए अगला भाग देखिए।",
           "privacy": "private"
+        },
+        {
+          "part": 2,
+          "video_id": "4tR-m-bvabs",
+          "day": "2026-12-18",
+          "title": "Karna's Ultimate Sacrifice: The Unseen Truth (Part 2/2)",
+          "summary": "Karna decides to fulfill the Brahmin's wish despite knowing the danger it brings. With a steady hand, he uses a knife to peel the divine armor from his own body. Indra, revealed in his true form, is stunned by such an immense sacrifice. Karna blesses the king of gods, proving that his character is greater than his weapons.",
+          "last_line": "कवच गंवाकर भी कर्ण अमर हुए; निस्वार्थ दान ही सबसे बड़ा कवच है।",
+          "privacy": "private"
         }
       ],
-      "status": "open",
-      "next_part": 2,
-      "due_day": "2026-12-18"
+      "status": "done",
+      "next_part": null,
+      "due_day": null
     }
   ]
 }

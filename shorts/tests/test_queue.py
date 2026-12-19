@@ -268,6 +268,8 @@ def test_too_long_voice_is_rewritten_shorter_and_the_limit_is_capped_at_59_secon
     assert pkg["total"] <= pacing.HARD_CAP_SECONDS + 0.5, pkg["total"]  # story_max_seconds 240 in the settings is ignored above 59
     assert sum(len(s["narration"].split()) for s in pkg["script"]["scenes"]) <= 60
     assert json.loads((tmp_path / "data" / "voice_rate.json").read_text(encoding="utf-8"))["wps"] > 0  # the speaking speed was learned for next time
+    saved = json.loads((tmp_path / "data" / "characters.json").read_text(encoding="utf-8"))["characters"]  # the story's people joined the channel library
+    assert {"vikram", "betaal"} <= {c["id"] for c in saved} and all(c["kind"] == "story" and c["look"] and c["appearances"] == 1 for c in saved)
 
 
 def test_a_video_that_cannot_be_made_to_fit_is_never_produced(tmp_path, monkeypatch):

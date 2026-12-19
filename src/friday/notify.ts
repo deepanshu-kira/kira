@@ -14,7 +14,7 @@ import { fmt12 } from '../lib/time.ts';
 export type Urgency = 'normal' | 'urgent' | 'silent';
 export const DEFAULT_QUIET = { start: 23 * 60, end: 7 * 60 };
 const HELD_CAP = 40;
-const KEEP_PROACTIVE = /^(brief:|automation|youtube|rules)/;
+const KEEP_PROACTIVE = /^(brief:|automation|youtube|instagram|rules)/;
 
 export async function getQuiet(env: Env): Promise<{ start: number | null; end: number | null }> {
   const s = await getSetting(env, 'quiet_start'), e = await getSetting(env, 'quiet_end');

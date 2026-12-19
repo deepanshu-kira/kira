@@ -20,6 +20,7 @@ import { webBrainTools } from './web.ts';
 import { studioTools } from './studio.ts';
 import { ytProTools } from './ytpro.ts';
 import { ytLabTools } from './ytlab.ts';
+import { igTools } from './instagram.ts';
 import { automationTools } from './automation.ts';
 import { opsTools } from './ops.ts';
 import { lifeTools } from './life.ts';
@@ -221,6 +222,7 @@ const tools: Tool[] = [
   ...studioTools,
   ...ytProTools,
   ...ytLabTools,
+  ...igTools,
   ...automationTools,
   ...opsTools,
   ...lifeTools,

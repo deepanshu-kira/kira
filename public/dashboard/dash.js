@@ -968,7 +968,7 @@ const TABS = {
   Results: async (v) => {
     const { items } = await getJson('/results');
     send('/results/seen', 'POST', {}).then(() => setResultsBadge(0)).catch(() => undefined);
-    const SRC = { automation: 'Automation', team: 'Teammate', tool: 'KIRA ka kaam', brief: 'Brief', youtube: 'YouTube', chat: 'Chat se rakha', rules: 'Alert', dashboard: 'Dashboard' };
+    const SRC = { automation: 'Automation', team: 'Teammate', tool: 'KIRA ka kaam', brief: 'Brief', youtube: 'YouTube', instagram: 'Instagram', chat: 'Chat se rakha', rules: 'Alert', dashboard: 'Dashboard' };
     const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1000)) + ' KB');
     v.append(el('p', { class: 'dim' }, 'Yahan har wo jawab aur file milti hai jo KIRA ne khud banayi (automation, brief, teammate, YouTube draft) ya aapne dashboard mein banayi (video, thumbnail). Chat saaf ho jaye ya phone lock ho, ye yahin rehti hain. Files 14 din, jawab 60 din.'));
     if (!items.length) return v.append(card('', '', empty('archive', 'Abhi kuch nahi hai', 'Automation, brief ya YouTube ka kaam hote hi yahan dikhega. Chat ke kisi jawab ko yahan rakhne ke liye uske neeche wala archive button dabao.')));
@@ -1372,6 +1372,7 @@ const TABS = {
     v.append(openApp);
   },
   YouTube: (v) => youtubeTab(v), // youtube.js
+  Instagram: (v) => instagramTab(v), // instagram.js (v5.17)
   Shorts: (v) => shortsTab(v), // pipelines.js (v5.16)
   Jobs: (v) => jobsTab(v), // pipelines.js (v5.16)
   IdeaLab: (v) => ideaLabTab(v), // youtube.js (v5.5)
@@ -1455,7 +1456,7 @@ const TABS = {
 
 // ================= shell: navigation, palette, router =================
 const NAV = [
-  ['Main', [['Home', 'home', 'Home'], ['Chat', 'chat', 'Chat'], ['Results', 'archive', 'Nateeje'], ['Life', 'heart', 'Life'], ['Fitness', 'flame', 'Fitness'], ['YouTube', 'video', 'YouTube'], ['Shorts', 'zap', 'Roz ka Short'], ['Jobs', 'briefcase', 'Jobs'], ['IdeaLab', 'bulb', 'Idea Lab'], ['Commands', 'terminal', 'Commands']]],
+  ['Main', [['Home', 'home', 'Home'], ['Chat', 'chat', 'Chat'], ['Results', 'archive', 'Nateeje'], ['Life', 'heart', 'Life'], ['Fitness', 'flame', 'Fitness'], ['YouTube', 'video', 'YouTube'], ['Instagram', 'camera', 'Instagram'], ['Shorts', 'zap', 'Roz ka Short'], ['Jobs', 'briefcase', 'Jobs'], ['IdeaLab', 'bulb', 'Idea Lab'], ['Commands', 'terminal', 'Commands']]],
   ['Inbox', [['Approvals', 'shield', 'Approvals'], ['Mail', 'mail', 'Mail'], ['Feed', 'inbox', 'Feed'], ['Meetings', 'video', 'Meetings']]],
   ['Money', [['Portfolio', 'trending', 'Portfolio']]],
   ['Brain', [['AI', 'cpu', 'AI engines'], ['Memory', 'database', 'Memory']]],

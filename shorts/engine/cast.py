@@ -50,6 +50,11 @@ PROFILES: dict[str, dict[str, Any]] = {
         "poses": ("point_up", "think", "present"), "voice_tone": ("curious", "excited", "serious"),
     },
 }
+# The saved cast of the channel (engine/characters.py): characters created by the casting director and kept in data/characters.json.
+# {id: profile}. The profile has the same keys as PROFILES plus `style` (how the renderer draws them), `voice` and `catchphrase`.
+# It is filled for ONE run by `register_custom`, so a saved character can be picked by the writer and drawn by the renderer.
+CUSTOM: dict[str, dict[str, Any]] = {}
+
 TONE_EMOTION = {"neutral": "neutral", "excited": "excited", "curious": "think", "dramatic": "shock", "warm": "happy", "reverent": "happy",
                 "serious": "neutral", "playful": "happy", "hushed": "scared", "urgent": "angry", "sad": "sad"}
 EMOTIONS = ("neutral", "happy", "excited", "shock", "angry", "sad", "think", "smug", "scared")
@@ -87,11 +92,35 @@ EMOTION_WORDS: dict[str, tuple[str, ...]] = {
 }
 
 
-def profile_block() -> str:
-    """The cast as a paragraph for the writer prompt: who each character is, how they talk, and when to use them."""
-    return "\n".join(
-        f"- {k} ({p['name']}): {p['role']}. Looks: {p['look']}. Personality: {p['personality']}. Speaks: {p['speaks']}. Use for: {p['use_for']}. "
-        f"Best emotions: {', '.join(p['emotions'])}." for k, p in PROFILES.items())
+def register_custom(profiles: dict[str, dict[str, Any]]) -> None:
+    """Makes the saved characters known for this run (replaces the previous set). Ids of the four mascots can never be replaced."""
+    CUSTOM.clear()
+    for cid, p in profiles.items():
+        if cid not in CHARACTERS and isinstance(p, dict) and p.get("style"):
+            CUSTOM[cid] = p
+
+
+def known_ids() -> set[str]:
+    """Every character id the writer may pick and the renderer can draw: the four mascots plus the saved cast."""
+    return set(CHARACTERS) | set(CUSTOM)
+
+
+def profile_block(ids: list[str] | None = None) -> str:
+    """The cast as a paragraph for the writer prompt: who each character is, how they talk, and when to use them.
+    `ids` = only these characters (this Short's casting plan); None = the four mascots and every saved character."""
+    pool: dict[str, dict[str, Any]] = {**PROFILES, **CUSTOM}
+    keys = [k for k in ids if k in pool] if ids else list(pool)
+    rows = []
+    for k in keys:
+        p = pool[k]
+        row = (f"- {k} ({p['name']}): {p['role']}. Looks: {p['look']}. Personality: {p['personality']}. Speaks: {p.get('speaks', '')}. Use for: {p.get('use_for', '')}. "
+               f"Best emotions: {', '.join(p['emotions'])}.")
+        if p.get("voice"):
+            row += f" Voice: {p['voice']}."
+        if p.get("catchphrase"):
+            row += f" Catchphrase: {p['catchphrase']}."
+        rows.append(row)
+    return "\n".join(rows)
 
 
 BRIEF_KEYS = ("setting", "time", "light", "mood", "focus")
@@ -165,7 +194,7 @@ def clean_cast(raw: Any) -> dict[str, str]:
     """The model's (untrusted) cast fields -> only values the renderer can draw."""
     raw = raw if isinstance(raw, dict) else {}
     out: dict[str, str] = {}
-    for key, allowed in (("character", CHARACTERS), ("emotion", EMOTIONS), ("pose", POSES), ("backdrop", BACKDROPS)):
+    for key, allowed in (("character", known_ids()), ("emotion", EMOTIONS), ("pose", POSES), ("backdrop", BACKDROPS)):
         v = str(raw.get(key, "")).strip().lower().replace(" ", "_")
         if v in allowed:
             out[key] = v

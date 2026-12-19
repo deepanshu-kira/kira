@@ -29,6 +29,8 @@ export interface Env {
   INGEST_KEY?: string;
   /** v5.16: lets KIRA start the daily-Short workflow ("/short now"). GITHUB_TOKEN = fine-grained token with Actions: read and write on that repo; GITHUB_REPO = "owner/repo"; GITHUB_REF = branch (default main). */
   GITHUB_TOKEN?: string; GITHUB_REPO?: string; GITHUB_REF?: string;
+  /** v5.17 Instagram (src/instagram/): the Instagram app id + secret from Meta App Dashboard > Instagram > API setup with Instagram login (only for the "Instagram se login" button; pasting a token needs just TOKEN_ENC_KEY). IG_GRAPH_VERSION optional, like v27.0. */
+  META_APP_ID?: string; META_APP_SECRET?: string; IG_GRAPH_VERSION?: string;
   MODEL_LIVE?: string;
   /** v5.11 YouTube quota (see src/google/ytquota.ts): YT_QUOTA_MODE=legacy only for a project still on the old single bucket; YT_SEARCH_DAILY / YT_UPLOAD_DAILY if Google raised those limits for the project (default 100 each). */
   YT_QUOTA_MODE?: string; YT_SEARCH_DAILY?: string; YT_UPLOAD_DAILY?: string;

@@ -218,7 +218,7 @@ def test_trim_never_touches_first_last_or_teaching_scenes():
 
 
 def test_estimate_seconds_counts_words():
-    assert pacing.estimate_seconds([{"narration": " ".join(["w"] * 25)}]) == pytest.approx(10.35)
+    assert pacing.estimate_seconds([{"narration": " ".join(["w"] * 25)}]) == pytest.approx(10.15)
 
 
 # ---------------------------------------------------------------- editor pass + metadata
@@ -372,7 +372,7 @@ def test_pipeline_idea_id_from_dashboard_marks_queue_source(pipeline):
 
 
 def test_pipeline_trims_to_under_60s_and_tags_shorts(pipeline):
-    rec = main.run(dry_run=False, manual_topic="idea", force=True)  # 6+20+12+9+6 + pads = 55 s + 5*0.35: over 58, so one filler scene must go
+    rec = main.run(dry_run=False, manual_topic="idea", force=True)  # 6+20+12+9+6 = 53 s of voice + 5 pads: it must come out at 58 s or less
     assert rec["seconds"] <= 58
     sent = pipeline["uploads"][0]
     assert len(sent["title"]) <= 100
@@ -466,3 +466,35 @@ def test_hindi_narration_never_becomes_on_screen_text():
         {"type": "text_point", "narration": "यह हिंदी है", "visual": {}}, {"type": "text_point", "narration": "यह भी", "visual": {}}, {"type": "text_point", "narration": "और यह", "visual": {}}]}
     out = script_writer.normalize_script(data)
     assert all(s["visual"]["text"] == "" for s in out["scenes"])
+
+
+# ---------------------------------------------------------------- character layer inside a normal Short
+def test_pipeline_casts_creates_saves_and_reuses_a_character(pipeline, tmp_path, monkeypatch):
+    import json as _json
+    from engine import characters as ch
+
+    zippy = ch.clean_created({"id": "zippy", "name": "Zippy", "role": "a courier who spreads rumours", "personality": "quick, nosy, cheerful", "voice": "quick and bright",
+                              "appearance": {"face": "round freckled face", "build": "small", "hair": "messy green hair", "attire": "yellow jacket", "colors": "yellow, green"},
+                              "style": {"suit": "#ffd400", "hair": "#2e8b57"}}, set(), "2026-12-19")
+    plans, seen = [{"ids": ["vee", "zippy"], "jobs": {"zippy": "spreads the rumour"}, "new": [zippy]}, {"ids": ["vee", "zippy"], "jobs": {}, "new": []}], []
+    monkeypatch.setattr(main.characters, "make_cast", lambda **kw: plans.pop(0))
+    base_script = main.script_writer.write_script
+
+    def writer(**kw):
+        seen.append(kw["cast_plan"]["ids"])
+        out = base_script(**kw)
+        for i, s in enumerate(out["scenes"]):
+            s["cast"] = {"character": "zippy" if i == 1 else "vee"}
+        return out
+
+    monkeypatch.setattr(main.script_writer, "write_script", writer)
+    main.run(dry_run=True, manual_topic="idea", force=True)
+    saved = _json.loads((tmp_path / "characters.json").read_text(encoding="utf-8"))["characters"]
+    assert [c["id"] for c in saved] == ["zippy"] and saved[0]["appearances"] == 1 and saved[0]["topics"] == ["Brief topic"]
+    assert seen == [["vee", "zippy"]]
+    packs = list((tmp_path / "out").glob("*/script_pack/characters.json"))
+    assert packs and {c["id"] for c in _json.loads(packs[0].read_text(encoding="utf-8"))["characters"]} == {"vee", "zippy"}
+
+    main.run(dry_run=True, manual_topic="idea 2", force=True)  # the next Short reuses the saved character: no new one, one more appearance
+    saved = _json.loads((tmp_path / "characters.json").read_text(encoding="utf-8"))["characters"]
+    assert len(saved) == 1 and saved[0]["appearances"] == 2 and saved[0]["style"]["suit"] == "#ffd400"

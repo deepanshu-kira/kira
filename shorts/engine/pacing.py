@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 WORDS_PER_SECOND = 2.5
-TAIL_PAD_SECONDS = 0.35  # same pad scene_renderer adds after each scene
+TAIL_PAD_SECONDS = 0.15  # same pad scene_renderer adds after each scene (the voice files already keep their own short breath: engine/pace.py)
 MAX_SECONDS = 58.0  # leave 2 s of safety under the 60 s limit
 HARD_CAP_SECONDS = 59.0  # no setting can push a Short past this
 

@@ -158,5 +158,7 @@ jobs:
           git add data/state.json
           [ -e data/stories.json ] && git add data/stories.json
           [ -e data/voice_rate.json ] && git add data/voice_rate.json
+          [ -e data/characters.json ] && git add data/characters.json
+          [ -d data/characters ] && git add -A data/characters
           [ -d data/stories ] && git add -A data/stories
           git diff --staged --quiet || { git commit -m "chore: record Short run" && git pull --rebase -q && git push; }

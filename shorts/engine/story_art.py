@@ -13,6 +13,7 @@ import base64
 import math
 import os
 import random
+import shutil
 import subprocess
 import time
 import zlib
@@ -73,8 +74,11 @@ def _inline(path: Path) -> dict[str, Any]:
     return {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(path.read_bytes()).decode()}}
 
 
-def make_sheets(bible: dict[str, Any], sheets_dir: Path, key: str, *, max_sheets: int = 3) -> dict[str, Path]:
-    """Reference picture per character (reuses files already saved by Part 1). Failures are skipped: that character is then drawn from text alone."""
+def make_sheets(bible: dict[str, Any], sheets_dir: Path, key: str, *, max_sheets: int = 3, library_dir: Path | None = None,
+                reuse: set[str] | None = None, save: set[str] | None = None) -> dict[str, Path]:
+    """Reference picture per character (reuses files already saved by Part 1). Failures are skipped: that character is then drawn from text alone.
+    Channel library (engine/characters.py): a picture saved in `library_dir` for a person in `reuse` is copied in instead of drawn again (so Krishna has one face
+    in every story), and a newly drawn picture of a person in `save` is also kept in `library_dir` for the next story."""
     style = bible.get("art_style") or DEFAULT_STYLE
     sheets_dir.mkdir(parents=True, exist_ok=True)
     out: dict[str, Path] = {}
@@ -84,6 +88,11 @@ def make_sheets(bible: dict[str, Any], sheets_dir: Path, key: str, *, max_sheets
         if path.is_file() and path.stat().st_size > 2000:
             out[c["id"]] = path
             continue
+        shared = library_dir / f"{c['id']}.jpg" if library_dir else None
+        if shared and reuse and c["id"] in reuse and shared.is_file() and shared.stat().st_size > 2000:
+            shutil.copyfile(shared, path)  # the saved face of this person: never drawn twice
+            out[c["id"]] = path
+            continue
         if made >= max_sheets:
             continue
         try:
@@ -91,6 +100,9 @@ def make_sheets(bible: dict[str, Any], sheets_dir: Path, key: str, *, max_sheets
             _ffmpeg_jpeg(blob, path, 576, 1024, quality=4)
             out[c["id"]] = path
             made += 1
+            if shared and save and c["id"] in save:
+                shared.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, shared)
             time.sleep(PAUSE_BETWEEN_CALLS)
         except Exception as e:  # noqa: BLE001
             print(f"      character sheet skipped for {c['name']} ({type(e).__name__})")
@@ -177,13 +189,14 @@ def save_fallback(scene: dict[str, Any], seed: int, out: Path) -> None:
     scene["image_path"] = str(svg_path)
 
 
-def add_story_images(scenes: list[dict[str, Any]], bible: dict[str, Any], work_dir: Path, sheets_dir: Path, key: str | None) -> dict[str, int]:
+def add_story_images(scenes: list[dict[str, Any]], bible: dict[str, Any], work_dir: Path, sheets_dir: Path, key: str | None, *, library_dir: Path | None = None,
+                     shared_ids: set[str] | None = None) -> dict[str, int]:
     """Gives every scene an image_path. Returns counts {"ai": n, "fallback": m, "sheets": k}."""
     work_dir.mkdir(parents=True, exist_ok=True)
     sheets: dict[str, Path] = {}
     use_ai = bool(key) and os.environ.get("STORY_IMAGES", "ai") != "off"
     if use_ai:
-        sheets = make_sheets(bible, sheets_dir, key, max_sheets=int(os.environ.get("STORY_SHEETS", "3")))
+        sheets = make_sheets(bible, sheets_dir, key, max_sheets=int(os.environ.get("STORY_SHEETS", "3")), library_dir=library_dir, reuse=shared_ids, save=shared_ids)
     ai = fb = 0
     ai_alive = use_ai
     for i, scene in enumerate(scenes):

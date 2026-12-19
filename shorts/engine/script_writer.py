@@ -15,7 +15,7 @@ import json
 import re
 from typing import Any
 
-from . import cast, llm, script_lint, voiceover
+from . import cast, characters, llm, script_lint, voiceover
 
 SCENE_FIELDS: dict[str, tuple[str, ...]] = {
     "title_card": ("title", "subtitle"),
@@ -50,14 +50,24 @@ DELIVERY_RULE = (
     "\"emphasis\": [up to 3 words copied exactly from THAT voiceover]}. Direct the voice like an actor: curious in the set-up, dramatic at the turn, warm at the end; "
     "never the same tone in every scene."
 )
-CAST_RULE = (
-    "CHARACTERS (stage layer; values in English/Latin). The cast is fixed, treat them as actors with a job:\n" + cast.profile_block() + "\n"
-    "Pick the character whose personality fits what the line says, and change character when the viewpoint changes (claim, then Pixel's evidence, then Shade's other side, then Vee's verdict). "
-    "At least 2 different characters in the Short; vee opens and closes. "
-    "\"emotion\" = " + "|".join(cast.EMOTIONS) + " and must match the delivery tone. \"pose\" = " + "|".join(cast.POSES) + ", never the same pose twice in a row. "
-    "\"backdrop\" = the animated place that fits the scene: " + "|".join(cast.BACKDROPS) + ". "
-    "\"action\" = what that character is DOING at the moment the voiceover is said, 3 to 9 English words, concrete and visible ('holds a magnifier up to a glowing disc'), not a feeling."
-)
+def cast_rule(plan: dict[str, Any] | None = None) -> str:
+    """The CHARACTERS rule of the writer prompt. Without a casting plan: the four mascots and every saved character. With one (engine/characters.py `make_cast`):
+    only the characters chosen for THIS Short, each with the job the casting director gave them, so the writer writes every line in the right character's voice."""
+    ids = list((plan or {}).get("ids") or [])
+    plan_block = (characters.cast_block(ids, (plan or {}).get("jobs") or {}) + "\n") if ids else ""
+    return (
+        "CHARACTERS (stage layer; values in English/Latin). The cast is fixed, treat them as actors with a job:\n" + cast.profile_block(ids or None) + "\n" + plan_block +
+        "Write each line in the voice of the character who says it (their personality and way of speaking above; a catchphrase may be used once, never forced). "
+        "Pick the character whose personality fits what the line says, and change character when the viewpoint changes " +
+        ("(claim, then the evidence, then the other side, then the verdict). " if ids else "(claim, then Pixel's evidence, then Shade's other side, then Vee's verdict). ") +
+        "At least 2 different characters in the Short; vee opens and closes. "
+        "\"emotion\" = " + "|".join(cast.EMOTIONS) + " and must match the delivery tone. \"pose\" = " + "|".join(cast.POSES) + ", never the same pose twice in a row. "
+        "\"backdrop\" = the animated place that fits the scene: " + "|".join(cast.BACKDROPS) + ". "
+        "\"action\" = what that character is DOING at the moment the voiceover is said, 3 to 9 English words, concrete and visible ('holds a magnifier up to a glowing disc'), not a feeling."
+    )
+
+
+CAST_RULE = cast_rule()  # the default (no casting plan); kept for older callers and tests
 SCENE_RULE = (
     "SCENE BUILDING (picture layer, English): \"image_query\" = 2-4 English words to find a REAL freely licensed photo or old artwork of a place, object, animal or event "
     "(no brand or character names), or an empty string. \"scene\" = a brief for an ORIGINAL comic-style background picture: "
@@ -266,10 +276,10 @@ DEFAULT_RULES = "Only state things you are sure are correct. No invented statist
 
 
 def write_script(*, topic: str, angle: str, niche_config: dict[str, Any], target_seconds: int = 45, api_key: str | None = None,
-                 plan_entry: dict[str, Any] | None = None, brief: dict[str, Any] | None = None) -> dict[str, Any]:
+                 plan_entry: dict[str, Any] | None = None, brief: dict[str, Any] | None = None, cast_plan: dict[str, Any] | None = None) -> dict[str, Any]:
     plan_entry = plan_entry or {}
     prompt = PROMPT_TEMPLATE.format(
-        language=LANGUAGE_RULE, voiceover_rule=VOICEOVER_RULE, delivery_rule=DELIVERY_RULE, cast_rule=CAST_RULE, scene_rule=SCENE_RULE, style_rules=STYLE_RULES,
+        language=LANGUAGE_RULE, voiceover_rule=VOICEOVER_RULE, delivery_rule=DELIVERY_RULE, cast_rule=cast_rule(cast_plan), scene_rule=SCENE_RULE, style_rules=STYLE_RULES,
         example=EXAMPLE_SCRIPT, format_hint=plan_entry.get("format_hint") or "any concrete, visual story", topic=topic, angle=angle, audience=niche_config["audience"],
         tone=niche_config["tone"], target_seconds=target_seconds, theme=plan_entry.get("theme", "General"),
         scene_mix=", ".join(plan_entry.get("scene_mix", [])) or "your choice", scene_types=SCENE_TYPES, brief_block=brief_block(brief), max_words=MAX_WORDS,
@@ -316,14 +326,15 @@ Respond with ONLY the improved JSON object (same keys: title, description, tags,
 """
 
 
-def review_script(script: dict[str, Any], *, topic: str, niche_config: dict[str, Any], brief: dict[str, Any] | None = None, api_key: str | None = None) -> tuple[dict[str, Any], bool]:
+def review_script(script: dict[str, Any], *, topic: str, niche_config: dict[str, Any], brief: dict[str, Any] | None = None, api_key: str | None = None,
+                  cast_plan: dict[str, Any] | None = None) -> tuple[dict[str, Any], bool]:
     """One editor pass. Returns (script, improved). Any failure or a worse result keeps the original: the review can only help, never block."""
     from .pacing import estimate_seconds
 
     words = sum(len(s["narration"].split()) for s in script["scenes"])
     issues = script_lint.lint(script)
     prompt = REVIEW_TEMPLATE.format(
-        language=LANGUAGE_RULE, voiceover_rule=VOICEOVER_RULE, delivery_rule=DELIVERY_RULE, cast_rule=CAST_RULE, scene_rule=SCENE_RULE, style_rules=STYLE_RULES,
+        language=LANGUAGE_RULE, voiceover_rule=VOICEOVER_RULE, delivery_rule=DELIVERY_RULE, cast_rule=cast_rule(cast_plan), scene_rule=SCENE_RULE, style_rules=STYLE_RULES,
         known_issues="\n".join(f"- {m}" for m in script_lint.fixes_text(issues, 8)) or "- none found", topic=topic, audience=niche_config["audience"],
         level=(brief or {}).get("level", "intermediate"), draft=json.dumps(to_writer_shape(script), ensure_ascii=False), max_words=MAX_WORDS, words=words,
         rules=niche_config.get("rules", DEFAULT_RULES),

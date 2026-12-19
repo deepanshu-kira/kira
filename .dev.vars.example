@@ -29,3 +29,8 @@ INGEST_KEY=
 # Only for the "Abhi Short banao" button and "/short now". Token = GitHub fine-grained token, repo access to this repo, permission "Actions: Read and write".
 GITHUB_TOKEN=
 GITHUB_REPO=owner/repo
+
+# v5.17 Instagram (docs/INSTAGRAM.md). Only for the "Instagram se login" button; pasting a token in the dashboard needs just TOKEN_ENC_KEY.
+META_APP_ID=
+META_APP_SECRET=
+# IG_GRAPH_VERSION=v27.0

@@ -12,6 +12,7 @@ import { fridayCommand } from './friday/commands.ts';
 import { lifeCommand } from './life/commands.ts';
 import { fitCommand } from './fitness/commands.ts';
 import { startConnect, finishConnect, disconnect, isConnected, writeEnabled } from './google/client.ts';
+import { startConnect as igStart, igOauthReady, igStatus } from './instagram/client.ts';
 import { createPairCode, listDevices, revokeDevice } from './app/devices.ts';
 import { waAllow, waList } from './app/wa.ts';
 import { sendBackup } from './app/backup.ts';
@@ -98,6 +99,7 @@ Seedha likho ya VOICE MESSAGE bhejo (koi / command type karne ki zaroorat nahi):
 /automations - apne-aap chalne wale kaam
 /backup - abhi backup file maango (har Sunday apne-aap)
 /disconnect_google - Google hatao
+/connect_instagram - Instagram page jodo (dashboard ke Instagram tab ke liye)
 KIRA STOP / KIRA START - sab automation band / chalu`;
 
 export async function handleUpdate(env: Env, update: any): Promise<void> {
@@ -190,6 +192,14 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
       const write = text.endsWith('write');
       const url = await startConnect(env, write);
       await sendMessage(env, chatId, `Ye link 10 minute chalega. Browser mein kholo, apna Google account chuno aur Allow karo (${write ? 'padhne ke saath likhne ki permission, har kaam par approval lagega' : 'sirf padhne ki permission'}):\n\n${url}`);
+    } catch (e) { await sendMessage(env, chatId, `Setup adhura hai: ${String(e).slice(0, 150)}`); }
+    return;
+  }
+  if (text === '/connect_instagram') {
+    try {
+      if (!igOauthReady(env)) { await sendMessage(env, chatId, 'Instagram ka login button abhi set nahi hai (META_APP_ID, META_APP_SECRET, TOKEN_ENC_KEY). docs/INSTAGRAM.md dekho. Tab tak dashboard > Instagram mein token paste karke bhi jod sakte ho.'); return; }
+      if ((await igStatus(env)).connected) await sendMessage(env, chatId, 'Instagram pehle se jodi hui hai. Dobara jodna ho to ye link chalao.');
+      await sendMessage(env, chatId, `Ye link 10 minute chalega. Browser mein kholo, Instagram se login karo aur Allow karo. KIRA tumhara password kabhi nahi dekhti:\n\n${await igStart(env)}`);
     } catch (e) { await sendMessage(env, chatId, `Setup adhura hai: ${String(e).slice(0, 150)}`); }
     return;
   }

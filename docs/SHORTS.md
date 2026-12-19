@@ -108,3 +108,20 @@ Ab har scene ke 4 hisse alag-alag likhe jaate hain, taaki **voiceover mein sirf 
 - **Quality critic:** normal Shorts ke liye hook, clarity, accuracy, value, retention, voice, visuals; story ke liye hook, story_flow, emotion, fidelity, sync, characters, voiceover.
 - **Beats:** cue word thoda galat ho to sabse paas ka bola hua shabd chuna jaata hai; do beats ke beech kam se kam 0.9 second.
 - Purane (flat) JSON aur purani saved story bibles (Part 2 ke liye) ab bhi chalte hain. Naye tests: `shorts/tests/test_layers.py`.
+
+## v5.19: natural voice pace + saved characters
+
+**1. Natural pace (`shorts/engine/pace.py`).** Gemini ki awaaz har comma/full stop par 0.5 se 1.2 second chup rehti thi aur dheere bolti thi, isliye Short sust aur robotic lagta tha. Ab awaaz banne ke BAAD (Gemini aur edge-tts dono ke liye) har clip ko ye milta hai:
+- har lamba pause chhoti saans mein badal jaata hai (line ke andar kabhi `voice_pause_cap` = 0.30 s se lamba nahi; chhoti saans jaisi hai waisi rehti hai),
+- clip ke start/end ki chup trim hoti hai (end mein kitni chup rehti hai wo line ke `pause_after` se: none 0.04 s, short 0.12 s, long 0.28 s),
+- Gemini awaaz thodi tez ki jaati hai, pitch wahi rehti hai: `voice_speed` (normal Short, default 1.10) aur `story_voice_speed` (story, default 1.06); `1.0` = band. edge-tts ki apni `voice_rate` hai (story ka default ab `+4%`, pehle `-4%` tha),
+- caption aur on-screen beat ka timing **asli bole hue hisson** par bithaya jaata hai (chup ko ffmpeg se naapa jaata hai, punctuation par shabd baantne ki jagah), isliye captions awaaz se chipke rehte hain.
+Director's notes bhi badle: "never rushed" ki jagah "brisk, flowing, tiny breaths"; `slow` pace ab sirf `sad` tone ke liye hai. Scene ke beech ka extra pad 0.35 s se 0.15 s hua. Agar pace step fail ho to bani hui awaaz jaisi thi waisi rehti hai (Short kabhi nahi rukta). `data/voice_rate.json` (story ke liye seekhi hui words/second) ab 2.45 se shuru hoti hai aur har run ke saath seekhti rehti hai.
+
+**2. Character layer (`shorts/engine/characters.py`).** Poore channel ke liye ek library: `data/characters.json` (workflow ise commit karta hai) aur story characters ki reference pictures `data/characters/<id>.jpg`.
+- **Normal Short:** script se pehle ek chhota *casting call*: model topic aur saved cast dekhta hai (Vee, Spark, Shade, Pixel + library ke created characters) aur 2 se 4 characters chunta hai, har ek ka `job` is Short ke liye. Agar topic ko aisa role chahiye jo koi nibha nahi sakta (rival, sidekick, expert, witness) to wo ek **naya original character** banata hai: naam, role, personality, bolne ka tareeka, awaaz (`voice`, `voice_tone`), expressions, relations, catchphrase, fixed appearance, aur drawing style (rang, baal, emblem). Naya character turant save hota hai; ek Short mein zyada se zyada 2 (`max_new_characters`). Franchise ke naam (Batman, Spider-Man...) kabhi nahi bante.
+- **Writer ko kya milta hai:** "THIS SHORT'S CAST PLAN" + chune hue characters ka poora description, taaki script har character ki apni awaaz mein likhi jaye. Quality rewrite bhi wahi cast rakhta hai.
+- **Screen par:** saved character apne rang, baal, emblem aur chashme ke saath draw hota hai, neeche naam ka tag dikhta hai. Awaaz ke director's notes mein uski `voice` ka note jaata hai.
+- **Story Shorts:** bible ke har naam wale character (Krishna, Hanuman...) library mein save hote hain. Agla story jisme wahi person aaye, use saved id, look, personality aur speech wapas milte hain (library jeetti hai), aur reference picture dobara nahi banti. "king", "farmer" jaise generic roles share nahi hote.
+- **Yaad rakhna:** har Short ke baad appearances aur topics gin jaate hain; library bhar jaye (24 created, 80 story) to sabse kam istemal hone wale pehle hatte hain. `script_pack/characters.json` mein is Short ke characters ki poori profile bhi jaati hai. Dekhne ke liye: `python -m engine.characters` (shorts/ folder mein).
+- Naye tests: `shorts/tests/test_pace.py`, `shorts/tests/test_characters.py`.

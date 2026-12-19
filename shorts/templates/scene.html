@@ -27,6 +27,7 @@
   #stage.point #beat { top: 420px; height: 500px; flex-direction: column; }
   #stage.point #beat span { font-size: 130px; }
   .char { position: absolute; top: 1190px; width: 560px; height: 582px; transform-origin: 50% 100%; will-change: transform; }
+  .nametag { position: absolute; top: 1786px; width: 300px; text-align: center; font-size: 46px; line-height: 1.1; padding: 8px 10px; background: var(--accent); color: #140b33; border: 6px solid #140b33; border-radius: 22px; box-shadow: 0 8px 0 #140b33; display: none; white-space: nowrap; overflow: hidden; }
   #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 85% 70% at 50% 46%, rgba(0,0,0,0) 55%, rgba(0,0,0,.5) 100%); pointer-events: none; }
   #shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.35) 0, rgba(0,0,0,0) 18%, rgba(0,0,0,0) 62%, rgba(0,0,0,.55) 100%); pointer-events: none; }
   #swipe { position: absolute; top: -40px; bottom: -40px; left: -200px; width: 1500px; background: var(--accent); pointer-events: none; display: none; }
@@ -44,6 +45,8 @@
   <div id="shade"></div>
   <div id="ch1" class="char"></div>
   <div id="ch2" class="char"></div>
+  <div id="tag1" class="nametag"></div>
+  <div id="tag2" class="nametag"></div>
   <div id="swipe"></div>
   <div id="flash"></div>
 </div>
@@ -125,7 +128,8 @@ function placeChar(el, id, t, o) {
   const h = o.beatAt == null ? 1 : Math.min(1, (t - o.beatAt) / 0.45);
   const hop = Math.sin(h * Math.PI);  // hop with squash on each beat
   const mouth = o.speaking ? 0.25 + 0.75 * Math.abs(Math.sin(t * 17 + o.uid)) : 0;
-  el.innerHTML = drawCharacter(id, t, { mouth, emotion: o.emotion, pose: o.pose, uid: o.uid, look: [o.lookX || 0, 0] });
+  const custom = (SCENE.styles || {})[id];
+  el.innerHTML = drawCharacter(id, t, { mouth, emotion: o.emotion, pose: o.pose, uid: o.uid, look: [o.lookX || 0, 0], custom });
   el.style.left = o.x + "px";
   el.style.width = 600 * o.scale + "px";
   el.style.height = 624 * o.scale + "px";
@@ -146,7 +150,7 @@ function renderArt(t) {
   const speaking = (SCENE.words || []).some(w => t >= w.start && t < w.end);
   const beat = (SCENE.beats || []).filter(x => x.at <= t).pop();
   const side = i % 2 ? 1 : -1;
-  const second = cast.second && CHARACTERS[cast.second];
+  const second = cast.second && (CHARACTERS[cast.second] || (SCENE.styles || {})[cast.second]);
   const c2 = document.getElementById("ch2");
   if (second) {
     placeChar(document.getElementById("ch1"), cast.character, t, { x: -10, side: -1, scale: 0.95, emotion: cast.emotion, pose: cast.pose, uid: 1, speaking, lookX: 1, beatAt: beat && beat.at });
@@ -154,6 +158,21 @@ function renderArt(t) {
   } else {
     placeChar(document.getElementById("ch1"), cast.character, t, { x: side > 0 ? 330 : 60, side, scale: 1.15, emotion: cast.emotion, pose: cast.pose, uid: 1, speaking, lookX: -side, beatAt: beat && beat.at });
     c2.innerHTML = ""; c2.style.opacity = "0";
+  }
+  // name tag under every saved (library) character, so viewers learn the recurring cast
+  const tagFor = (el, id, x, w) => {
+    const info = (SCENE.styles || {})[id];
+    if (!info || !SCENE.names || !SCENE.names[id]) { el.style.display = "none"; return; }
+    el.textContent = SCENE.names[id];
+    el.style.display = "block"; el.style.left = x + "px"; el.style.width = w + "px";
+    el.style.opacity = String(Math.min(1, Math.max(0, (t - 0.3) / 0.3)));
+  };
+  if (second) {
+    tagFor(document.getElementById("tag1"), cast.character, 130, 300);
+    tagFor(document.getElementById("tag2"), cast.second, 640, 300);
+  } else {
+    tagFor(document.getElementById("tag1"), cast.character, side > 0 ? 470 : 200, 300);
+    tagFor(document.getElementById("tag2"), "", 0, 0);
   }
   // scene change: an accent-coloured swipe sweeps off the screen, plus a short white flash
   const sw = document.getElementById("swipe"), p = Math.min(1, t / 0.32);

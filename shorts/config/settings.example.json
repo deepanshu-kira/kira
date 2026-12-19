@@ -21,5 +21,9 @@
   "story_max_parts": 2,
   "story_music_volume": 0.16,
   "story_voice": "Charon",
-  "story_voice_rate": "-4%"
+  "story_voice_rate": "+4%",
+  "voice_speed": 1.1,
+  "story_voice_speed": 1.06,
+  "voice_pause_cap": 0.3,
+  "max_new_characters": 2
 }

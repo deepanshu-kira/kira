@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 from . import llm, script_lint
-from .script_writer import CAST_RULE, DELIVERY_RULE, LANGUAGE_RULE, SCENE_RULE, STYLE_RULES, VOICEOVER_RULE, normalize_script, to_writer_shape
+from .script_writer import cast_rule, DELIVERY_RULE, LANGUAGE_RULE, SCENE_RULE, STYLE_RULES, VOICEOVER_RULE, normalize_script, to_writer_shape
 
 KEYS = ("hook", "clarity", "accuracy", "value", "retention", "voice", "visuals")
 STORY_KEYS = ("hook", "story_flow", "emotion", "fidelity", "sync", "characters", "voiceover")
@@ -86,7 +86,7 @@ def critique(script, api_key=None, *, story: dict[str, Any] | None = None):
     return round(max(0.0, blended - min(1.5, 0.4 * len(warns))), 1), ([i["msg"][:150] for i in warns][:3] + fixes)[:5]
 
 
-def improve(script, *, api_key=None, minimum=7.5, rounds=2, story: dict[str, Any] | None = None):
+def improve(script, *, api_key=None, minimum=7.5, rounds=2, story: dict[str, Any] | None = None, cast_plan: dict[str, Any] | None = None):
     """Returns (script, score or None, notes). A failure never stops the Short: it still goes to review.
     `story` = {"bible":..., "part": n, "seconds": s} switches to the story rubric and the story rewriter."""
     try:
@@ -106,7 +106,7 @@ def improve(script, *, api_key=None, minimum=7.5, rounds=2, story: dict[str, Any
                 new["tags"] = new["tags"] or best[0]["tags"]
                 new["thumb_text"] = new["thumb_text"] or best[0]["thumb_text"]
             else:
-                prompt = "\n".join([LANGUAGE_RULE, VOICEOVER_RULE, DELIVERY_RULE, CAST_RULE, SCENE_RULE, STYLE_RULES,
+                prompt = "\n".join([LANGUAGE_RULE, VOICEOVER_RULE, DELIVERY_RULE, cast_rule(cast_plan), SCENE_RULE, STYLE_RULES,
                                     "Rewrite this YouTube Short script applying the fixes. Keep topic, the layered JSON shape and scene types; whole voiceover under 125 words; only correct facts. Reply ONLY the JSON.",
                                     "Fixes: " + " | ".join(best[2]), json.dumps(to_writer_shape(best[0]), ensure_ascii=False)])
                 new = script_lint.autofix(normalize_script(llm.generate_json(prompt, api_key)))[0]

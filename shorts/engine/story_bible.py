@@ -26,6 +26,7 @@ Audience: {audience}
 Tone: {tone}
 
 {story_choice}
+{known_characters}
 
 Decide how many parts the story needs. A Short part is about {part_seconds} seconds of narration (roughly {part_words} Hindi words, {scenes} picture scenes).
 {parts_rule}
@@ -197,7 +198,7 @@ def normalize_bible(data: Any, *, plan_entry: dict[str, Any], force_parts: int |
 
 
 def make_bible(*, idea: str | None, niche_config: dict[str, Any], plan_entry: dict[str, Any], recent_topics: list[str], target_seconds: float,
-               scenes: int, api_key: str | None, parts_hint: int | None = None) -> dict[str, Any]:
+               scenes: int, api_key: str | None, parts_hint: int | None = None, known_characters: str = "") -> dict[str, Any]:
     force = parts_hint or plan_entry.get("force_parts")
     max_parts = int(plan_entry.get("max_parts", 2))
     if parts_hint == 2:
@@ -212,7 +213,7 @@ def make_bible(*, idea: str | None, niche_config: dict[str, Any], plan_entry: di
               STORY_CHOICE_PICK.format(pools="\n".join(f"- {p}" for p in plan_entry.get("pools", [])), recent="\n".join(f"- {t}" for t in recent_topics[-30:]) or "(none yet)"))
     prompt = PROMPT.format(
         theme=plan_entry.get("theme", "Indian story"), tradition=plan_entry.get("tradition", ""), format_hint=plan_entry.get("format_hint", ""),
-        audience=niche_config["audience"], tone=niche_config["tone"], story_choice=choice, part_seconds=int(target_seconds), part_words=word_budget(target_seconds, scenes),
+        audience=niche_config["audience"], tone=niche_config["tone"], story_choice=choice, known_characters=known_characters, part_seconds=int(target_seconds), part_words=word_budget(target_seconds, scenes),
         scenes=scenes, parts_rule=parts_rule, rules=niche_config.get("rules", ""), max_characters=MAX_CHARACTERS, art_style=plan_entry.get("art_style", ""),
     )
     last: Exception | None = None

@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from . import script_writer, voiceover, content_safety_check, music, pacing, quality, stories, story_art, story_bible, story_script, thumbnail_generator, tts
+from . import characters, script_writer, voiceover, content_safety_check, music, pacing, quality, stories, story_art, story_bible, story_script, thumbnail_generator, tts
 from . import captions as captions_mod
 from .scene_renderer import render_story
 
@@ -62,13 +62,19 @@ def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entr
     scenes_n = story_script.scenes_for(seconds)
     print(f"      Length plan: aim {seconds:.0f}s, hard limit {limit:.0f}s, {scenes_n} scenes, at most {story_bible.word_budget(seconds, scenes_n)} words ({story_bible.WORDS_PER_SECOND:.2f} words/s)")
 
-    # 1. the bible (a new story) or the saved one (Part 2)
+    # 1. the bible (a new story) or the saved one (Part 2). The channel's saved characters (data/characters.json) are offered to the bible writer, and a person who
+    #    is already saved gets the saved face, clothes and personality back, so Krishna or Hanuman look the same in every story.
+    lib = characters.load(characters.path_in(data_dir))
     if series:
         bible, part = series["bible"], int(series["next_part"])
         series_id = series["id"]
         print(f"[1/7] Story: Part {part}/{bible['parts_total']} of {bible['title']!r} (series {series_id})")
     else:
-        bible = story_bible.make_bible(idea=idea, niche_config=niche_config, plan_entry=plan_entry, recent_topics=recent_topics, target_seconds=seconds, scenes=scenes_n, api_key=api_key, parts_hint=parts_hint)
+        bible = story_bible.make_bible(idea=idea, niche_config=niche_config, plan_entry=plan_entry, recent_topics=recent_topics, target_seconds=seconds, scenes=scenes_n, api_key=api_key, parts_hint=parts_hint,
+                                       known_characters=characters.known_for_story(lib, plan_entry))
+        restored = characters.apply_to_bible(bible, lib)
+        if restored:
+            print(f"      Saved characters brought back: {', '.join(restored)}")
         part, series_id = 1, stories.new_series_id(day_key, bible["title"])
         print(f"[1/7] Story: {bible['title']!r}, {bible['parts_total']} part(s), {len(bible['characters'])} characters, source: {bible['source']}")
     total_parts = int(bible["parts_total"])
@@ -95,7 +101,8 @@ def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entr
     tries = 0
     while True:
         engine = tts.narrate(api_key=api_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=audio_dir / f"try{tries}", rate=settings.get("voice_rate", "+0%"),
-                             story=True, story_voice=settings.get("story_voice"), story_rate=settings.get("story_voice_rate", "-4%"))
+                             story=True, story_voice=settings.get("story_voice"), story_rate=settings.get("story_voice_rate", "+4%"),
+                             speed=float(settings.get("story_voice_speed", 1.06)), pause_cap=float(settings.get("voice_pause_cap", 0.30)))
         scenes = script["scenes"]
         raw_total = pacing.story_total(scenes)
         if tries == 0 and pacing.voice_seconds(scenes) > 5:
@@ -134,8 +141,17 @@ def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entr
 
     # 4. pictures
     sheets_dir = stories.assets_path(data_dir / "stories", series_id)
-    counts = story_art.add_story_images(scenes, bible, work_dir / "images", sheets_dir, api_key)
+    counts = story_art.add_story_images(scenes, bible, work_dir / "images", sheets_dir, api_key, library_dir=data_dir / characters.SHEET_DIR, shared_ids=characters.shareable_ids(bible))
     print(f"      Pictures: {counts['ai']} AI, {counts['fallback']} painted fallback, {counts['sheets']} character sheets")
+
+    try:  # the story's people join the channel library (new ones with their fixed look, known ones count one more appearance)
+        topic_label = f"{bible['title']} (Part {part}/{total_parts})" if total_parts > 1 else bible["title"]
+        counts_lib = characters.remember_bible(lib, bible, day_key, topic_label)
+        characters.save(characters.path_in(data_dir), lib)
+        characters.prune_sheets(data_dir, lib)
+        print(f"      Character library: {counts_lib['new']} new, {counts_lib['seen']} seen again ({len(lib['characters'])} saved)")
+    except Exception as e:  # noqa: BLE001
+        print(f"      Character library not saved ({type(e).__name__}: {str(e)[:120]})")
 
     # 5. render + music
     meta = {"part": part, "parts_total": total_parts, "theme_label": bible.get("theme") or plan_entry.get("theme", ""), "title_hi": bible.get("title_hi") or bible["title"],

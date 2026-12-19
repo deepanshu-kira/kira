@@ -7,6 +7,7 @@ import { lifeTick } from './life/tick.ts';
 import { fitTick } from './fitness/tick.ts';
 import { jobsTick } from './jobs/tick.ts';
 import { shortsTick } from './shorts/tick.ts';
+import { igTick } from './instagram/tick.ts';
 import { expirePending } from './tools/exec.ts';
 import { getSetting, setSetting } from './db.ts';
 import { healthCheck } from './stockky/client.ts';
@@ -37,6 +38,9 @@ export async function dispatch(env: Env): Promise<void> {
   // v5.16: new job matches, 7-day follow-ups and company replies in Gmail (one D1 read per tick when idle), and the "no Short by 23:30" check (no database work before 23:30).
   await jobsTick(env).catch((e) => console.error('jobs tick failed', String(e).slice(0, 160)));
   await shortsTick(env).catch((e) => console.error('shorts tick failed', String(e).slice(0, 160)));
+
+  // v5.17 Instagram: due scheduled posts, Boss's own comment-reply rules, token refresh, Monday report (one settings read when Instagram is not connected).
+  await igTick(env).catch((e) => console.error('instagram tick failed', String(e).slice(0, 160)));
 
   // Reminders first: they are time-critical and always audible, even in quiet hours (Boss asked for that exact time).
   // At most 8 per tick (the rest follow 5 minutes later) so reminders can never eat the free 50-subrequest budget that briefs need.
@@ -75,6 +79,8 @@ export async function housekeeping(env: Env, now = Date.now()): Promise<boolean>
     env.DB.prepare("DELETE FROM outbox WHERE status IN ('done','failed','expired') AND created_at < ?").bind(old(7)),
     env.DB.prepare("DELETE FROM pending_actions WHERE status IN ('done','failed','rejected','expired') AND created_at < ?").bind(old(30)),
     env.DB.prepare('DELETE FROM ai_usage WHERE day < ?').bind(istDateKey(new Date(old(60)))),
+    env.DB.prepare('DELETE FROM ig_comment_seen WHERE ts < ?').bind(old(60)),
+    env.DB.prepare("DELETE FROM ig_posts WHERE status IN ('published','failed','cancelled') AND updated_at < ?").bind(old(90)),
   ]);
   return true;
 }

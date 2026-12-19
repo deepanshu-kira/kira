@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from engine import content_safety_check, notify, planner, script_writer, thumbnail_generator  # noqa: E402
 from engine import idea_brief, kira_sync, pacing, readyq, topic_generator, voice_generator  # noqa: E402
-from engine import cast, images, music, quality, script_lint, tts, voiceover  # noqa: E402
+from engine import cast, characters, images, music, quality, script_lint, tts, voiceover  # noqa: E402
 from engine import stories, story_pipeline, story_themes  # noqa: E402
 from engine.scene_renderer import render_video  # noqa: E402
 from engine.youtube_uploader import publish_video, upload_video  # noqa: E402
@@ -168,12 +168,23 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     topic_data = {"topic": brief["topic"], "angle": brief["angle"]}
     print(f"      Topic: {topic_data['topic']}")
 
+    # Casting call (engine/characters.py): who is in this Short and what each one does. A role nobody can play gets a NEW original character, saved for future Shorts.
+    lib = characters.load(characters.path_in(DATA_DIR))
+    cast_plan = characters.make_cast(topic=topic_data["topic"], angle=topic_data["angle"], niche_config=niche_config, lib=lib, day=day_key, plan_entry=plan_entry, brief=brief,
+                                     api_key=gemini_key, max_new=int(settings.get("max_new_characters", characters.MAX_NEW_PER_SHORT)))
+    if characters.add_created(lib, cast_plan["new"]):
+        characters.save(characters.path_in(DATA_DIR), lib)  # saved at once: even if this Short fails later, the character exists for the next one
+        print(f"      New character saved: {', '.join(r['name'] for r in cast_plan['new'])}")
+    characters.register(lib)  # saved characters become known to the writer and the renderer for this run
+    if cast_plan["ids"]:
+        print(f"      Cast: {', '.join(cast_plan['ids'])}")
+
     script = script_writer.write_script(
         topic=topic_data["topic"], angle=topic_data["angle"], niche_config=niche_config,
-        target_seconds=target_seconds, api_key=gemini_key, plan_entry=plan_entry, brief=brief,
+        target_seconds=target_seconds, api_key=gemini_key, plan_entry=plan_entry, brief=brief, cast_plan=cast_plan,
     )
-    script, improved = script_writer.review_script(script, topic=topic_data["topic"], niche_config=niche_config, brief=brief, api_key=gemini_key)
-    script, score, notes = quality.improve(script, api_key=gemini_key, minimum=float(settings.get("quality_min", 7.5)))
+    script, improved = script_writer.review_script(script, topic=topic_data["topic"], niche_config=niche_config, brief=brief, api_key=gemini_key, cast_plan=cast_plan)
+    script, score, notes = quality.improve(script, api_key=gemini_key, minimum=float(settings.get("quality_min", 7.5)), cast_plan=cast_plan)
     print(f"      Quality: {score} {notes}")
     script = script_writer.finalize_metadata(script)
     left = script_lint.lint(script)
@@ -185,11 +196,19 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     work_dir = OUTPUT_DIR / run_id
     tts.narrate(
         api_key=gemini_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=work_dir / "audio", rate=settings.get("voice_rate", "+0%"),
+        speed=float(settings.get("voice_speed", 1.10)), pause_cap=float(settings.get("voice_pause_cap", 0.30)),
     )
     script["scenes"], dropped, total = pacing.trim_to_fit(script["scenes"])
     print(f"[3/7] Voice generated: {total:.1f}s" + (f" (dropped {dropped} filler scene(s) to stay under 60s)" if dropped else ""))
 
     cast.assign(script["scenes"], topic_data["topic"])  # who is on screen, how they feel, which animated backdrop fits the words
+    try:  # saved characters that are really on screen count one more appearance (the least used are the first to go when the library is full)
+        used = characters.remember_use(lib, script, topic_data["topic"], day_key)
+        characters.save(characters.path_in(DATA_DIR), lib)
+        if used:
+            print(f"      Saved characters used: {', '.join(used)}")
+    except Exception as e:  # noqa: BLE001
+        print(f"      Character library not updated ({type(e).__name__}: {str(e)[:120]})")
     credits = images.add_images(script["scenes"], work_dir / "images", gemini_key)
     if credits:
         script["description"] = (script["description"] + "\n\nImages:\n" + "\n".join(credits))[:4900]
@@ -213,7 +232,7 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     )
     print(f"[6/7] Safety: safe={safety['safe']} concerns={safety['concerns']}")
 
-    pack = _export_script_pack(script, work_dir / "script_pack")
+    pack = _export_script_pack(script, work_dir / "script_pack", {"characters": characters.cast_sheet(lib, script), "locations": [], "art_style": ""})
     pkg = {"day_key": day_key, "theme": theme, "topic_data": topic_data, "script": script, "script_pack": pack, "run_id": run_id, "final_mp4": final_mp4, "thumbnail_path": thumbnail_path, "safety": safety, "source": source, "idea_id": idea_id, "total": total, "score": score, "notes": notes, "trending": trending}
     if prepare:
         _stash(pkg, day_key)

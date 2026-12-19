@@ -23,14 +23,16 @@ PACES = ("slow", "normal", "fast")
 PAUSES = ("none", "short", "long")
 
 TONE_FOR_MOOD = {"divine": "reverent", "battle": "urgent", "sorrow": "sad", "mystery": "hushed", "joy": "playful", "suspense": "hushed", "calm": "warm"}
-PACE_FOR_TONE = {"excited": "fast", "urgent": "fast", "playful": "fast", "hushed": "slow", "sad": "slow", "reverent": "slow", "serious": "slow", "dramatic": "slow"}
+# "slow" is only for real sorrow: a voice that is slow in every scene sounds sleepy (engine/pace.py also squeezes the pauses after the voice is made)
+PACE_FOR_TONE = {"excited": "fast", "urgent": "fast", "playful": "fast", "sad": "slow"}
 TONE_WORDS = {
     "neutral": "even and clear", "excited": "bright, energetic and amazed", "curious": "intrigued, leaning in, a question in the voice",
-    "dramatic": "dramatic, a held breath before the key word", "warm": "warm and friendly, like talking to a close friend",
+    "dramatic": "dramatic, a quick breath before the key word", "warm": "warm and friendly, like talking to a close friend",
     "reverent": "soft, respectful and full of wonder", "serious": "grave and steady", "playful": "light, smiling, a little cheeky",
-    "hushed": "low and hushed, as if sharing a secret", "urgent": "fast, tense, rising", "sad": "soft, slow and heavy with feeling",
+    "hushed": "low and hushed, as if sharing a secret", "urgent": "fast, tense, rising", "sad": "soft and heavy with feeling",
 }
-PAUSE_WORDS = {"none": "run straight into the next line", "short": "a short natural pause after the line", "long": "a long pause after the line to let it land"}
+PAUSE_WORDS = {"none": "run straight into the next line", "short": "only a tiny breath after the line", "long": "a brief beat after the line to let it land"}
+PACE_WORDS = {"slow": "a gentle but flowing pace", "normal": "a lively, natural pace", "fast": "a fast, energetic pace"}
 
 # --- what must never be spoken ---------------------------------------------------------------------------------------------------------
 _BRACKETS = re.compile(r"\[[^\]]{0,80}\]|\*[^*\n]{0,80}\*|\{[^}]{0,80}\}|\((?=[^)]*[A-Za-z])[^)\u0900-\u097f]{0,80}\)")
@@ -117,7 +119,7 @@ def clean_delivery(raw: Any, narration: str = "", mood: str | None = None) -> di
 def delivery_note(scene: dict[str, Any]) -> str:
     """One director's-note sentence for the voice engine. It goes into the 'do not speak' block of the TTS prompt, never into the transcript."""
     d = clean_delivery(scene.get("delivery"), str(scene.get("narration", "")), scene.get("mood"))
-    note = f"For this line: {TONE_WORDS[d['tone']]}; {d['pace']} pace; {PAUSE_WORDS[d['pause_after']]}."
+    note = f"For this line: {TONE_WORDS[d['tone']]}; {PACE_WORDS[d['pace']]}; {PAUSE_WORDS[d['pause_after']]}."
     if d["emphasis"]:
         note += " Lean on these words: " + ", ".join(d["emphasis"]) + "."
     return note

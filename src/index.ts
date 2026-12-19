@@ -11,6 +11,7 @@ import { VERSION } from './version.ts';
 import { alertBoss } from './alert.ts';
 import { getSetting } from './db.ts';
 import { mountIngest } from './ingest.ts';
+import { finishConnect as finishInstagram } from './instagram/client.ts';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -77,6 +78,22 @@ app.get('/oauth/google/callback', async (c) => {
   } catch (e) {
     console.error('oauth failed', String(e).slice(0, 200));
     return page('Connect nahi ho paya. KIRA app > Settings > Google jodo dobara try karo.', 500);
+  }
+});
+
+// Instagram login callback (v5.17). Same single-use state idea as Google; the code is exchanged here and only the encrypted token is kept.
+app.get('/oauth/instagram/callback', async (c) => {
+  const code = c.req.query('code') ?? '', state = c.req.query('state') ?? '';
+  const page = (msg: string, status = 200) => c.html(`<meta name="viewport" content="width=device-width"><body style="font-family:system-ui;background:#05030a;color:#c9b8ff;display:grid;place-items:center;min-height:100vh;text-align:center;padding:16px"><h2>${msg}</h2>`, status as 200);
+  if (c.req.query('error')) return page('Instagram login cancel ho gaya. KIRA dashboard > Instagram mein dobara try karo.', 400);
+  if (!code || !state) return page('Galat request.', 400);
+  try {
+    if (!(await finishInstagram(c.env, code, state))) return page('Link expire ho gaya ya galat hai. KIRA dashboard > Instagram > "Instagram jodo" dobara dabao.', 400);
+    c.executionCtx.waitUntil(notifyOwner(c.env, 'Instagram connect ho gaya, Boss. Ab dashboard ke Instagram tab se post schedule, comments aur numbers dekh sakti hoon.'));
+    return page('Instagram connected. Ab KIRA par wapas jao.');
+  } catch (e) {
+    console.error('instagram oauth failed', String(e).slice(0, 200));
+    return page('Connect nahi ho paya. KIRA dashboard > Instagram mein dobara try karo (ya token paste karo).', 500);
   }
 });
 

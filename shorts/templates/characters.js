@@ -70,6 +70,8 @@
     const s = `fill="${color}" stroke="${INK}" stroke-width="5" stroke-linejoin="round"`;
     if (kind === "bolt") return `<path d="M${x + 6} ${y - 26}L${x - 16} ${y + 4}H${x - 2}L${x - 8} ${y + 26}L${x + 18} ${y - 6}H${x + 3}Z" ${s}/>`;
     if (kind === "claw") return `<path d="M${x - 18} ${y - 24}Q${x - 6} ${y} ${x - 10} ${y + 24}M${x} ${y - 28}Q${x + 12} ${y} ${x + 6} ${y + 28}M${x + 18} ${y - 24}Q${x + 26} ${y} ${x + 20} ${y + 24}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round"/>`;
+    if (kind === "star") return `<path d="M${x} ${y - 27}L${x + 8} ${y - 9}L${x + 27} ${y - 7}L${x + 13} ${y + 7}L${x + 17} ${y + 27}L${x} ${y + 17}L${x - 17} ${y + 27}L${x - 13} ${y + 7}L${x - 27} ${y - 7}L${x - 8} ${y - 9}Z" ${s}/>`;
+    if (kind === "shield") return `<path d="M${x - 22} ${y - 24}H${x + 22}V${y + 4}Q${x + 22} ${y + 22} ${x} ${y + 30}Q${x - 22} ${y + 22} ${x - 22} ${y + 4}Z" ${s}/>`;
     return `<circle cx="${x}" cy="${y}" r="22" ${s}/><text x="${x}" y="${y + 13}" text-anchor="middle" font-family="Impact,Anton,sans-serif" font-size="36" fill="${INK}">?</text>`;
   }
 
@@ -159,9 +161,11 @@
   }
 
   // uid: unique per character on one page (clip-path ids); look: extra pupil offset
+  // custom: the saved drawing style of a library character (engine/characters.py): colours, hair, emblem... laid over a human body
   function drawCharacter(id, t, opts) {
     const o = Object.assign({ mouth: 0, emotion: "neutral", pose: "idle", uid: 0, look: [0, 0] }, opts || {});
-    const c = CHARACTERS[id] || CHARACTERS.vee;
+    let c = CHARACTERS[id] || CHARACTERS.vee;
+    if (o.custom && typeof o.custom === "object") c = Object.assign({}, CHARACTERS.spark, o.custom, { kind: "human" });
     const e = EMO[o.emotion] || EMO.neutral;
     const open = clamp(e.base + o.mouth * (1 - e.base * 0.4), 0, 1);
     const body = c.kind === "robot" ? robot(c, t, o, e, open, blinkAmount(t, o.uid)) : human(c, t, o, e, open, blinkAmount(t, o.uid));

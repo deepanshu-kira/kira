@@ -47,6 +47,7 @@ import { parsePersona } from '../brain/persona.ts';
 import { evalHistory, judgeAnswer } from './judge.ts';
 import { turnEventToSse } from './sse.ts';
 import { mountYoutube } from './ytroutes.ts';
+import { mountInstagram } from './igroutes.ts';
 import { mountJobs, mountShorts } from './jobsroutes.ts';
 import { addFeedback, deleteFeedback, evalExport, feedbackCounts, listFeedback, setFeedbackStatus } from './feedback.ts';
 
@@ -511,6 +512,7 @@ appRoutes.post('/yt/draft', async (c) => {
 
 // ---- v5.2 YouTube tab (overview, analyze, SEO, thumbnail, comments, approval buttons): see ytroutes.ts
 mountYoutube(appRoutes);
+mountInstagram(appRoutes); // v5.17 Instagram tab: see igroutes.ts
 mountJobs(appRoutes);
 mountShorts(appRoutes);
 

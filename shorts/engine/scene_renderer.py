@@ -19,7 +19,7 @@ from . import cast as cast_mod
 from .beats import time_beats
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "templates" / "scene.html"
-TAIL_PAD_SECONDS = 0.35
+TAIL_PAD_SECONDS = 0.15  # equal to pacing.TAIL_PAD_SECONDS; the voice clip already ends with its own short natural breath (engine/pace.py)
 
 
 def _run(cmd: list[str]) -> None:
@@ -104,6 +104,17 @@ def _concat_videos(scene_videos: list[Path], out_mp4: Path, work_dir: Path) -> N
     ])
 
 
+def _saved_cast_payload(scene: dict[str, Any]) -> dict[str, Any]:
+    """The drawing style and the name of every saved (library) character on this scene, for the page: {"styles": {id: style}, "names": {id: name}}."""
+    c = scene.get("cast") or {}
+    styles, names = {}, {}
+    for cid in (c.get("character"), c.get("second")):
+        prof = cast_mod.CUSTOM.get(cid) if cid else None
+        if prof and prof.get("style"):
+            styles[cid], names[cid] = prof["style"], prof.get("name", cid)
+    return {"styles": styles, "names": names}
+
+
 def render_video(
     *,
     scenes: list[dict[str, Any]],
@@ -141,6 +152,7 @@ def render_video(
         for i, scene in enumerate(scenes):
             image = _data_uri(scene.get("image_path")) or scene.get("image") or ""
             payload = {**{k: v for k, v in scene.items() if k != "image_path"}, "image": image, "index": i, "total": len(scenes), "beats": time_beats(scene)}
+            payload.update(_saved_cast_payload(scene))
             scene_mp4 = work_dir / f"scene_{i:02d}" / "scene.mp4"
             _stream_scene(page, payload, Path(scene["audio_path"]), fps, scene_mp4, float(scene["duration_seconds"]) + TAIL_PAD_SECONDS)
             scene_videos.append(scene_mp4)

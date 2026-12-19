@@ -324,3 +324,13 @@ CREATE TABLE IF NOT EXISTS job_profile (
   resume_name TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL DEFAULT 0
 );
+
+-- v5.17 Instagram (src/instagram/). Posts Boss queued (his own confirmed click, or an approved ig tool), auto-reply rules, and comments already handled.
+CREATE TABLE IF NOT EXISTS ig_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, urls TEXT NOT NULL, caption TEXT NOT NULL DEFAULT '', share_to_feed INTEGER NOT NULL DEFAULT 1,
+  run_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'queued', container TEXT, media_id TEXT, permalink TEXT, error TEXT,
+  tries INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ig_posts_status ON ig_posts(status, run_at);
+CREATE TABLE IF NOT EXISTS ig_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, words TEXT NOT NULL, reply TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, hits INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ig_comment_seen (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, action TEXT NOT NULL DEFAULT '');

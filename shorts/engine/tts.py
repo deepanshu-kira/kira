@@ -3,11 +3,13 @@
 Voiceover and delivery are separate layers: the transcript sent to the voice is ONLY the scene's voiceover words; how to say them (tone, pace,
 pause, stressed words from scene["delivery"], see engine/voiceover.py) goes in the labelled DIRECTOR'S NOTES block, which is never spoken.
 
-Story Shorts (story=True) get three upgrades:
-  * a storyteller delivery directive per scene mood (hushed in suspense, powerful in battle, tender in devotion),
-  * silence trimming: leading and trailing silence of every scene is cut to a natural pause, so the pictures change right on the words,
-  * word timings that follow the real speech region and pause at commas and full stops (Gemini gives no timings), which keeps the
-    karaoke captions locked to the voice. edge-tts gives real word boundaries; those are only shifted by the trimmed amount.
+Natural pace (every Short, engine/pace.py): a generative voice leaves 0.5 to 1.2 s of silence at every comma and full stop and speaks slowly, which sounds
+sleepy and robotic. After each clip is made, `pace.naturalize` squeezes every long pause to a short breath, trims the clip edges (the tail follows the line's
+`pause_after`) and speeds the voice up a little with the pitch kept. Word timings are then laid over the REAL speech stretches of the new clip
+(Gemini gives no timings; edge-tts word boundaries are moved through the same time map), so the captions and on-screen beats stay locked to the voice.
+Settings: `voice_speed` / `story_voice_speed` (1.0 = off, default 1.10 / 1.06) and `voice_pause_cap` (longest pause inside a line, seconds, default 0.30).
+Story Shorts (story=True) also get a storyteller delivery directive per scene mood (hushed in suspense, powerful in battle, tender in devotion).
+A saved character (engine/characters.py) who speaks a scene gives the voice a note about how THEY sound.
 """
 from __future__ import annotations
 
@@ -20,14 +22,15 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from . import llm, voice_generator, voiceover
+from . import cast, llm, pace, voice_generator, voiceover
 
 # Gemini TTS is a generative model: an instruction glued in front of the text is sometimes READ ALOUD (or makes the voice loop).
 # So the direction lives in a clearly labelled "director's notes" block, the words to speak come after a TRANSCRIPT marker,
 # and every clip is length-checked (see _plausible) with a final plain-text attempt that carries no instruction at all.
-STYLE = "Natural, warm, conversational Hindi, like an excited young Indian storyteller talking to a friend, with real pauses and emphasis."
-STORY_STYLE = ("A gifted Indian storyteller (katha vachak) narrating a gripping story in Hindi to a captivated audience. Deep feeling, never rushed, "
-               "natural pauses at commas and full stops, stress on the key words. {mood}")
+STYLE = ("Natural, warm, conversational Hindi, like an excited young Indian creator talking to a friend. Brisk and lively, flowing from word to word, "
+         "only a tiny breath at commas and full stops, never drag and never leave a long pause; stress the key words.")
+STORY_STYLE = ("A gifted Indian storyteller (katha vachak) narrating a gripping story in Hindi to a captivated audience. Deep feeling but flowing and brisk, "
+               "only a tiny breath at commas and full stops, never drag and never leave a long pause, stress on the key words. {mood}")
 PROMPT_FRAME = (
     "Synthesize speech for the TRANSCRIPT below. The DIRECTOR'S NOTES describe only the delivery style: they are never spoken. "
     "Speak the TRANSCRIPT exactly once, word for word, add nothing and do not repeat any part of it.\n\n"
@@ -36,10 +39,10 @@ PROMPT_FRAME = (
 MOOD_STYLE = {
     "divine": "The moment is sacred and glowing: warm, reverent, full of wonder.",
     "battle": "The moment is intense war and danger: powerful, fast-rising, forceful.",
-    "sorrow": "The moment is sad: soft, slow, heavy with emotion.",
-    "mystery": "The moment is eerie and mysterious: low, hushed, slow.",
+    "sorrow": "The moment is sad: soft and heavy with emotion.",
+    "mystery": "The moment is eerie and mysterious: low and hushed.",
     "joy": "The moment is happy and playful: bright, smiling, light.",
-    "suspense": "The moment is tense: hushed, slow, then a sharp rise on the question.",
+    "suspense": "The moment is tense: hushed, then a sharp rise on the question.",
     "calm": "The moment is calm: clear, gentle, steady.",
 }
 LEAD_KEEP, TAIL_KEEP = 0.10, 0.20  # seconds of natural pause kept around each line
@@ -176,36 +179,63 @@ def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str |
     return len(pcm) / 48000
 
 
-def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: str, api_key: str, story: bool = False, story_voice: str | None = None, story_rate: str | None = None) -> str:
-    """Fills every scene with audio_path, duration_seconds and words. Returns the engine used ("gemini" or "edge")."""
+def _natural(src: Path, dst: Path, scene: dict[str, Any], *, speed: float, pause_cap: float = pace.PAUSE_CAP,
+             edge_words: list[dict[str, Any]] | None = None) -> tuple[float, list[dict[str, Any]]]:
+    """Natural pace for one clip: long pauses squeezed, edges trimmed (the tail follows the line's pause_after), voice sped up by `speed`.
+    Returns (new duration, word timings measured on the NEW clip). `edge_words` = real word times of the old clip (edge-tts); they are moved through the time map.
+    Any failure raises: the caller then keeps the clip as it was."""
+    text = scene["narration"]
+    tail = pace.TAIL_KEEP.get(voiceover.clean_delivery(scene.get("delivery"), text, scene.get("mood"))["pause_after"], pace.TAIL_KEEP["short"])
+    remap = pace.naturalize(src, dst, speed=speed, pause_cap=pause_cap, tail_keep=tail)
+    d = probe_duration(dst)
+    if edge_words and len(edge_words) >= 0.6 * len(text.split()):  # the service gave real word times: keep them, just move them
+        words = [{**w, "start": round(remap.map(w["start"]), 3), "end": round(max(remap.map(w["end"]), remap.map(w["start"]) + 0.02), 3)} for w in edge_words]
+    else:
+        words = pace.align_words(text, pace.speech_regions(dst, duration=d), fallback_span=(pace.LEAD_KEEP, max(pace.LEAD_KEEP + 0.2, d - tail)))
+    return d, words
+
+
+def _voice_note(scene: dict[str, Any]) -> str:
+    """For a saved character: how THEY sound, as one more sentence of the director's notes (never spoken)."""
+    prof = cast.CUSTOM.get((scene.get("cast") or {}).get("character") or "")
+    if not prof or not prof.get("voice"):
+        return ""
+    return f" This line is spoken by {prof.get('name', 'the character')}: {prof['voice']}."
+
+
+def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: str, api_key: str, story: bool = False, story_voice: str | None = None, story_rate: str | None = None,
+            speed: float | None = None, pause_cap: float = pace.PAUSE_CAP) -> str:
+    """Fills every scene with audio_path, duration_seconds and words. Returns the engine used ("gemini" or "edge").
+    `speed` = how much faster the Gemini voice is played after the pauses are squeezed (None: 1.10, story 1.06; 1.0 = off)."""
     work_dir.mkdir(parents=True, exist_ok=True)
+    speed = (1.06 if story else 1.10) if speed is None else max(1.0, float(speed))
     for s in scenes:  # captions and voice must use the same, cleaned text
         s["narration"] = clean_for_speech(s["narration"]) or s["narration"]
     try:
         for i, s in enumerate(scenes):
-            raw = work_dir / f"scene_{i:02d}.raw.wav" if story else work_dir / f"scene_{i:02d}.wav"
+            raw = work_dir / f"scene_{i:02d}.raw.wav"
+            final = work_dir / f"scene_{i:02d}.wav"
             # the delivery note is part of the DIRECTOR'S NOTES block (never spoken); the transcript is only the voiceover
-            style = (STORY_STYLE.format(mood=MOOD_STYLE.get(s.get("mood", "calm"), MOOD_STYLE["calm"])) if story else STYLE) + " " + voiceover.delivery_note(s)
+            style = (STORY_STYLE.format(mood=MOOD_STYLE.get(s.get("mood", "calm"), MOOD_STYLE["calm"])) if story else STYLE) + " " + voiceover.delivery_note(s) + _voice_note(s)
             d = _gemini(s["narration"], raw, api_key, style=style, voice=story_voice or os.environ.get("GEMINI_STORY_VOICE", "Charon") if story else None)
-            if story:
-                final = work_dir / f"scene_{i:02d}.wav"
-                cut, d = tighten(raw, final)
-                s.update(audio_path=str(final), duration_seconds=d, words=_words(s["narration"], d, LEAD_KEEP, max(LEAD_KEEP + 0.2, d - TAIL_KEEP)))
-            else:
+            try:
+                d, words = _natural(raw, final, s, speed=speed, pause_cap=pause_cap)
+                s.update(audio_path=str(final), duration_seconds=d, words=words)
+            except Exception as e:  # noqa: BLE001  the pace step must never stop a Short: the clip stays as the voice made it
+                print(f"      Natural pace skipped for scene {i + 1} ({type(e).__name__}: {str(e)[:100]})")
                 s.update(audio_path=str(raw), duration_seconds=d, words=_words(s["narration"], d))
-        print("      Voice: Gemini TTS" + (" (storyteller, silence-trimmed)" if story else ""))
+        print(f"      Voice: Gemini TTS ({'storyteller, ' if story else ''}natural pace x{speed:.2f})")
         return "gemini"
     except Exception as e:  # noqa: BLE001
         print(f"      Gemini voice failed ({type(e).__name__}); using edge-tts")
     voice_generator.generate_all_scene_audio(scenes=scenes, voice=voice, work_dir=work_dir, rate=(story_rate or rate) if story else rate)
-    if story:
-        for i, s in enumerate(scenes):
-            final = work_dir / f"scene_{i:02d}.wav"
-            cut, d = tighten(Path(s["audio_path"]), final)
-            words = [{**w, "start": round(max(0.0, w["start"] - cut), 3), "end": round(max(0.0, w["end"] - cut), 3)} for w in s["words"]]
-            if len(words) < 0.6 * len(s["narration"].split()):  # the service sent whole sentences, not words: estimate instead, so captions stay word-by-word
-                words = _words(s["narration"], d, LEAD_KEEP, max(LEAD_KEEP + 0.2, d - TAIL_KEEP))
+    for i, s in enumerate(scenes):  # edge-tts has its own speed (`rate`); here only the long pauses are squeezed and the edges trimmed
+        final = work_dir / f"scene_{i:02d}.wav"
+        try:
+            d, words = _natural(Path(s["audio_path"]), final, s, speed=1.0, pause_cap=pause_cap, edge_words=s.get("words"))
             s.update(audio_path=str(final), duration_seconds=d, words=words)
+        except Exception as e:  # noqa: BLE001
+            print(f"      Natural pace skipped for scene {i + 1} ({type(e).__name__}: {str(e)[:100]})")
     return "edge"
 
 

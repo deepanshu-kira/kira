@@ -58,3 +58,10 @@ Instagram DM, seedha phone se photo/video upload (abhi public link chahiye), lik
 - "Instagram ne ye permission nahi di": Meta App Dashboard mein permissions check karo aur dobara login karo.
 - "Instagram ne media accept nahi kiya": link public https ho, seedha file par jaye (login page par nahi), format JPG/PNG ya MP4/MOV ho.
 - Numbers "-" dikhein: chhote account (100 se kam followers) ke kuch numbers Instagram deta hi nahi.
+
+## Naye Meta apps (Unified login)
+Naye Meta apps mein "API setup with Instagram login" nahi milta, sirf **API setup with Unified login**. KIRA dono type ke token samajhti hai:
+1. Meta > Use cases > Instagram API > **API setup with Unified login** > step 1 mein configuration banao (permissions mein `instagram_manage_insights` bhi add karo, ads wali permissions hata sakte ho) aur step 2 mein account ke saamne **Generate token**.
+2. Token `EAA...` se shuru hota hai. Account ke naam ke neeche ka lamba number (Instagram account ID) bhi copy karo.
+3. Dashboard > Instagram mein token aur **Instagram account ID** dono daalo, "Token se jodo" dabao. KIRA `graph.facebook.com` se baat karegi.
+Is type ke token ko KIRA khud refresh nahi karti (system-user token expire nahi hota). "Instagram se login" button sirf purane (Instagram login) apps ke liye hai.

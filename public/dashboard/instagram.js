@@ -64,6 +64,7 @@ async function igStartLogin() {
 
 function igConnectCard(st) {
   const tok = el('input', { type: 'password', placeholder: 'Access token yahan paste karo', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Instagram access token', maxlength: '700' });
+  const acct = el('input', { type: 'text', inputmode: 'numeric', placeholder: 'Sirf Unified login token ke liye (jaise 17841456032677731)', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Instagram account ID', maxlength: '30' });
   return card('camera', 'Instagram jodo', [
     st.bad ? el('p', { class: 'dim' }, 'Instagram ka pichhla login expire ho gaya ya cancel ho gaya. Dobara jodo, KIRA ke automatic kaam tab tak ruke hain.') : null,
     el('p', { class: 'dim' }, 'KIRA tumhare Instagram page ko Meta ke official API se sambhalegi: post/Reel schedule, comments ke jawab, numbers aur weekly report. Instagram ka password KIRA ko kabhi nahi milta: login Meta ke apne page par hota hai.'),
@@ -74,7 +75,8 @@ function igConnectCard(st) {
     ]),
     st.oauth ? igButton('Instagram se login', igStartLogin, 'pri', 'external') : el('p', { class: 'dim' }, 'Login button ke liye Worker secrets baaki hain (META_APP_ID, META_APP_SECRET). Tab tak token paste karke jodo.'),
     st.paste ? field('Ya token paste karo', tok) : el('p', { class: 'dim' }, 'TOKEN_ENC_KEY secret set nahi hai, isliye token safe nahi rakh sakti.'),
-    st.paste ? igButton('Token se jodo', async () => { const r = await igPost('/ig/token', { token: tok.value }); tok.value = ''; toast('Instagram jud gaya' + (r.username ? ': @' + r.username : '') + '.'); openTab('Instagram', true); }, '', 'check') : null,
+    st.paste ? field('Instagram account ID (EAA... token ho to zaroori)', acct) : null,
+    st.paste ? igButton('Token se jodo', async () => { const r = await igPost('/ig/token', { token: tok.value, account_id: acct.value }); tok.value = ''; toast('Instagram jud gaya' + (r.username ? ': @' + r.username : '') + '.'); openTab('Instagram', true); }, '', 'check') : null,
     el('div', { class: 'row' }, [igButton('Check karo', async () => openTab('Instagram', true), 'ghost', 'refresh')]),
   ], null, 'hl');
 }

@@ -43,7 +43,7 @@ export function mountInstagram(app: App): void {
     if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
     if (!c.env.TOKEN_ENC_KEY) return c.json({ error: 'TOKEN_ENC_KEY secret set nahi hai, isliye token safe nahi rakh sakti.' }, 422);
     try {
-      const r = await saveToken(c.env, String(b.token ?? ''));
+      const r = await saveToken(c.env, String(b.token ?? ''), 0, String(b.account_id ?? ''));
       igCacheClear(c.env);
       return c.json({ ok: true, username: r.username });
     } catch (e) { return fail(c, e, 'Token check nahi ho paya.'); }

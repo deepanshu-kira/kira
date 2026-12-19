@@ -10,7 +10,7 @@ import { igTools, igToolNames, parseWhen, splitUrls } from '../src/tools/instagr
 import { IG_TOOL_NAMES } from '../src/brain/router.ts';
 import { AUTO_OK, UNTRUSTED_SOURCES } from '../src/app/autopilot.ts';
 import { disconnect, finishConnect, igOauthReady, igStatus, refreshTokenIfDue, saveToken, startConnect } from '../src/instagram/client.ts';
-import { captionProblem, igTime, isCommentId, postProblem, validMediaUrl, igCacheClear } from '../src/instagram/api.ts';
+import { captionProblem, igTime, isCommentId, postProblem, validMediaUrl, igCacheClear, igMedia } from '../src/instagram/api.ts';
 import { cancelPost, getPost, listPosts, queuePost, advancePost, postNow, markStuckPublishing } from '../src/instagram/posts.ts';
 import { addRule, fillReply, looksSpam, matchRule, runAutoReply, setAuto } from '../src/instagram/auto.ts';
 import { igTick } from '../src/instagram/tick.ts';
@@ -371,4 +371,22 @@ test('instagram: the Instagram callback and Telegram command exist, the tab is w
   const used = [...js.matchAll(/(?:igButton|btn)\([^\n]*?'(?:pri|ghost|)',\s*'([a-z]+)'\)/g)].map((m) => m[1]).concat([...js.matchAll(/card\('([a-z]+)'/g)].map((m) => m[1]));
   for (const u of used) assert.ok(icons.has(u), `icon ${u}`);
   assert.match(read('../schema.sql'), /CREATE TABLE IF NOT EXISTS ig_posts/);
+});
+
+test('instagram: a Unified Login token (EAA...) uses graph.facebook.com with the pasted account id, and later calls use that host', async () => {
+  const { env } = await setup();
+  const FB = 'https://graph.facebook.com';
+  const f = stubFetch({
+    [`${FB}/v27.0/17841456032677731?`]: { id: '17841456032677731', username: 'scaleara' },
+    [`${FB}/v27.0/17841456032677731/media?`]: { data: [] },
+  });
+  try {
+    await assert.rejects(saveToken(env, 'EAAtesttokentesttokentesttoken1234567890'), /account ID/); // no id and no linked Page
+    const acc = await saveToken(env, 'EAAtesttokentesttokentesttoken1234567890', 0, '17841456032677731');
+    assert.equal(acc.username, 'scaleara');
+    assert.equal(await getSetting(env, 'ig_host'), 'fb');
+    assert.equal(await refreshTokenIfDue(env), false);
+    assert.deepEqual(await igMedia(env), []);
+    assert.ok(f.calls.some((u: string) => u.startsWith(`${FB}/v27.0/17841456032677731/media?`)));
+  } finally { f.restore(); }
 });

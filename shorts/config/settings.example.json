@@ -25,5 +25,8 @@
   "voice_speed": 1.1,
   "story_voice_speed": 1.06,
   "voice_pause_cap": 0.3,
-  "max_new_characters": 2
+  "max_new_characters": 2,
+  "character_voices": false,
+  "voice_target_wps": 2.7,
+  "story_target_wps": 2.35
 }

@@ -2,7 +2,7 @@ import type { Env } from '../types.ts';
 import { getSetting, setSetting } from '../db.ts';
 import { proactive } from '../friday/notify.ts';
 import { dispatchConfigured } from '../shorts/dispatch.ts';
-import { autoNowActive, autoPlan, NOW_KEY, NOW_WINDOW_MS } from './autoapply.ts';
+import { autoNowActive, autoPlan, DRY_KEY, NOW_KEY, NOW_WINDOW_MS } from './autoapply.ts';
 import { loadProfile } from './profile.ts';
 import { loadResumeFile } from './resumefile.ts';
 import { triggerJobFinder } from './dispatch.ts';
@@ -14,14 +14,14 @@ const LAST_KEY = 'jobs_auto_last';
 
 export type Outcome = 'applied' | 'manual' | 'error';
 export interface AutoItem { company: string; title: string; match: number; outcome: Outcome; note: string }
-export interface AutoResult { ts: number; manual_run: boolean; applied: number; manual: number; error: number; found: number; reason: string; items: AutoItem[] }
+export interface AutoResult { ts: number; dry?: boolean; manual_run: boolean; applied: number; manual: number; error: number; found: number; reason: string; items: AutoItem[] }
 
 const t = (v: unknown, max: number) => (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
 const count = (v: unknown, max = 500) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : 0; };
 const isOutcome = (v: unknown): v is Outcome => v === 'applied' || v === 'manual' || v === 'error';
 
 export async function markAutoNow(env: Env, now = Date.now()): Promise<void> { await setSetting(env, NOW_KEY, String(now)); }
-export async function clearAutoNow(env: Env): Promise<void> { await setSetting(env, NOW_KEY, ''); }
+export async function clearAutoNow(env: Env): Promise<void> { await setSetting(env, NOW_KEY, ''); await setSetting(env, DRY_KEY, ''); }
 export { autoNowActive, NOW_WINDOW_MS };
 
 /** The pipeline's report (untrusted): fixed fields only, short strings, at most 40 job lines. Returns null for junk. */
@@ -31,7 +31,7 @@ export function cleanResult(raw: any, now = Date.now()): AutoResult | null {
     .map((i: any) => ({ company: t(i.company, 80), title: t(i.title, 120), match: count(i.match, 100), outcome: i.outcome as Outcome, note: t(i.note, 120) }));
   const sum = (o: Outcome) => items.filter((i) => i.outcome === o).length;
   return {
-    ts: now, manual_run: raw.manual_run === true,
+    ts: now, ...(raw.dry === true ? { dry: true } : {}), manual_run: raw.manual_run === true,
     applied: Math.max(count(raw.applied), sum('applied')), manual: Math.max(count(raw.manual), sum('manual')), error: Math.max(count(raw.error), sum('error')),
     found: count(raw.found), reason: t(raw.reason, 200), items,
   };
@@ -47,7 +47,9 @@ const ICON: Record<Outcome, string> = { applied: 'APPLIED', manual: 'khud apply 
 export function resultText(r: AutoResult, max = 10): string {
   const head = r.reason && !r.items.length
     ? `Auto apply nahi chala, Boss: ${r.reason}`
-    : `Auto apply ka result: ${r.applied} apply ho gaye${r.manual ? `, ${r.manual} aapko khud karne hain (captcha/extra sawal/login)` : ''}${r.error ? `, ${r.error} mein gadbad (dobara check karo)` : ''}.`;
+    : r.dry
+      ? `TEST run (kuch submit nahi hua): ${r.items.filter((i) => i.outcome === 'manual').length} form check kiye.`
+      : `Auto apply ka result: ${r.applied} apply ho gaye${r.manual ? `, ${r.manual} aapko khud karne hain (captcha/extra sawal/login)` : ''}${r.error ? `, ${r.error} mein gadbad (dobara check karo)` : ''}.`;
   const lines = r.items.slice(0, max).map((i) => `${i.outcome === 'applied' ? '[OK]' : i.outcome === 'manual' ? '[khud]' : '[!]'} ${i.company} (${i.title}) ${i.match}% - ${i.note || ICON[i.outcome]}`);
   const more = r.items.length > max ? `\n...aur ${r.items.length - max} dashboard ke Jobs tab mein.` : '';
   const none = !r.items.length && !r.reason ? `\nKoi naya job nahi mila jo ${r.found ? 'form se apply ho sake' : 'match aur form dono par khara utre'}. Finder agle run mein phir dekhega.` : '';
@@ -74,15 +76,17 @@ export async function autoMissing(env: Env): Promise<string[]> {
 }
 
 /** The button: checks the basics, gives this one run permission, starts the finder. Never throws; returns a sentence for Boss. */
-export async function runAutoNow(env: Env, now = Date.now()): Promise<{ ok: boolean; message: string }> {
+export async function runAutoNow(env: Env, now = Date.now(), dry = false): Promise<{ ok: boolean; message: string }> {
   if (!dispatchConfigured(env)) return { ok: false, message: 'GITHUB_TOKEN aur GITHUB_REPO (owner/repo) Worker secrets set karo, tab yeh button chalega.' };
   const missing = await autoMissing(env);
   if (missing.length) return { ok: false, message: `Pehle bharo: ${missing.join(', ')} (dashboard > Jobs > Profile).` };
   if (await autoNowActive(env, now)) return { ok: false, message: 'Auto apply abhi chal raha hai. Result aate hi yahin aur Telegram par bata dungi.' };
   const plan = await autoPlan(env, now);
-  if (plan.left < 1) return { ok: false, message: `Aaj ki limit (${plan.limit} apply) poori ho chuki. /jobs auto limit 25 se badha sakte ho, ya kal chalao.` };
+  if (plan.left < 1 && !dry) return { ok: false, message: `Aaj ki limit (${plan.limit} apply) poori ho chuki. /jobs auto limit 25 se badha sakte ho, ya kal chalao.` };
   await markAutoNow(env, now);
+  if (dry) await setSetting(env, DRY_KEY, '1');
   const r = await triggerJobFinder(env);
   if (!r.ok) { await clearAutoNow(env); return r; }
+  if (dry) return { ok: true, message: `TEST run shuru: ${plan.min}%+ match ke jobs ke form bhare jayenge par Submit KUCH nahi hoga. 10-25 minute lagte hain; result yahin aayega.` };
   return { ok: true, message: `Auto apply shuru: ${plan.min}%+ match, aaj ${plan.left} tak apply honge. 10-25 minute lagte hain; result yahin aur Telegram par aayega.` };
 }

@@ -63,7 +63,8 @@ def cast_rule(plan: dict[str, Any] | None = None) -> str:
         "At least 2 different characters in the Short; vee opens and closes. "
         "\"emotion\" = " + "|".join(cast.EMOTIONS) + " and must match the delivery tone. \"pose\" = " + "|".join(cast.POSES) + ", never the same pose twice in a row. "
         "\"backdrop\" = the animated place that fits the scene: " + "|".join(cast.BACKDROPS) + ". "
-        "\"action\" = what that character is DOING at the moment the voiceover is said, 3 to 9 English words, concrete and visible ('holds a magnifier up to a glowing disc'), not a feeling."
+        "\"action\" = what that character is DOING at the moment the voiceover is said, 3 to 9 English words, concrete and visible ('holds a magnifier up to a glowing disc'), not a feeling. "
+        "\"prop\" (optional) = the ONE thing the character holds in this scene if the words are about it: " + "|".join(cast.PROPS) + "; leave it out when nothing fits."
     )
 
 
@@ -245,7 +246,7 @@ def to_writer_shape(script: dict[str, Any]) -> dict[str, Any]:
             "type": s["type"], "voiceover": s["narration"],
             "delivery": {k: v for k, v in (s.get("delivery") or {}).items() if k != "inferred"},
             "screen": {"visual": s.get("visual", {}), "beats": s.get("beats", [])},
-            "stage": {**{k: c[k] for k in ("character", "emotion", "pose", "backdrop") if k in c}, "action": s.get("action", "")},
+            "stage": {**{k: c[k] for k in ("character", "emotion", "pose", "backdrop", "prop") if k in c}, "action": s.get("action", "")},
             "picture": picture,
         })
     return {"title": script["title"], "description": script["description"], "tags": script["tags"], "scenes": scenes}

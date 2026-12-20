@@ -31,6 +31,10 @@ STYLE = ("Natural, warm, conversational Hindi, like an excited young Indian crea
          "only a tiny breath at commas and full stops, never drag and never leave a long pause; stress the key words.")
 STORY_STYLE = ("A gifted Indian storyteller (katha vachak) narrating a gripping story in Hindi to a captivated audience. Deep feeling but flowing and brisk, "
                "only a tiny breath at commas and full stops, never drag and never leave a long pause, stress on the key words. {mood}")
+# One narrator for the WHOLE video: every line repeats the same identity, so the model does not drift to a different-sounding speaker between scenes.
+IDENTITY = ("The same single narrator speaks every line of this video: the same adult voice, pitch, accent, energy and microphone distance in all of them. "
+            "Only the feeling changes from line to line, never the voice.")
+TARGET_WPS = {"short": 2.7, "story": 2.35}  # Hindi words per second of real speech; every scene is eased toward it so the pace is even
 PROMPT_FRAME = (
     "Synthesize speech for the TRANSCRIPT below. The DIRECTOR'S NOTES describe only the delivery style: they are never spoken. "
     "Speak the TRANSCRIPT exactly once, word for word, add nothing and do not repeat any part of it.\n\n"
@@ -138,8 +142,13 @@ def _plausible(text: str, seconds: float) -> bool:
     return seconds <= words / 1.6 + 1.5 and seconds >= min(0.4, words * 0.08)
 
 
-def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str | None = None) -> float:
-    models = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts").split(",")
+_ACTIVE_LOCK: dict[str, Any] = {}  # the lock of the video being narrated (set by `narrate`)
+
+
+def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str | None = None, lock: dict[str, Any] | None = None) -> float:
+    """`lock` is shared by every scene of one video: the first model that answers is the ONLY one used for the rest (a different model sounds like a different person)."""
+    lock = lock if lock is not None else _ACTIVE_LOCK
+    models = [lock["model"]] if lock.get("model") else os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts").split(",")
     voice = voice or os.environ.get("GEMINI_TTS_VOICE", "Puck")
     text = clean_for_speech(text)
     if not text:
@@ -161,12 +170,15 @@ def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str |
                     print(f"      Voice clip rejected: {last}")
                     continue
                 pcm = got
+                lock["model"] = model.strip()
+                if attempt == 2:
+                    lock["bare"] = lock.get("bare", 0) + 1  # this line had to be made without the delivery notes
                 break
             except Exception as e:  # noqa: BLE001
                 last = e
                 if getattr(e, "code", 0) in (400, 401, 403, 404) or attempt == 2:
                     break  # waiting will not help: try the next model
-                time.sleep(25 * (attempt + 1))  # free tier allows only a few per minute
+                time.sleep(25 * (attempt + 1))  # free tier allows only a few per minute (a locked model is waited for, not swapped)
         if pcm:
             break
     if not pcm:
@@ -196,38 +208,96 @@ def _natural(src: Path, dst: Path, scene: dict[str, Any], *, speed: float, pause
 
 
 def _voice_note(scene: dict[str, Any]) -> str:
-    """For a saved character: how THEY sound, as one more sentence of the director's notes (never spoken)."""
+    """For a saved character: how THEY sound, as one more sentence of the director's notes (never spoken).
+    Off by default (`character_voices`): different voice descriptions per character made one Short sound like several narrators."""
     prof = cast.CUSTOM.get((scene.get("cast") or {}).get("character") or "")
     if not prof or not prof.get("voice"):
         return ""
     return f" This line is spoken by {prof.get('name', 'the character')}: {prof['voice']}."
 
 
+def speech_wps(path: Path, text: str) -> float:
+    """Words per second of REAL speech in a clip (the pauses do not count)."""
+    d = probe_duration(path)
+    spoken = sum(b - a for a, b in pace.speech_regions(path, duration=d)) or d
+    return len(text.split()) / max(0.3, spoken)
+
+
+def even_pace(scenes: list[dict[str, Any]], work_dir: Path, target: float, *, lo: float = 0.94, hi: float = 1.20) -> list[float]:
+    """Every scene is eased toward the same speaking speed (words per second of real speech), so a line is never noticeably slower or faster than its neighbours.
+    The change per scene is limited to [lo, hi] (pitch kept). Returns the factors used. Never raises: a scene that cannot be measured stays as it is."""
+    out: list[float] = []
+    for i, s in enumerate(scenes):
+        f = 1.0
+        try:
+            wps = speech_wps(Path(s["audio_path"]), s["narration"])
+            f = max(lo, min(hi, target / wps)) if wps > 0 else 1.0
+            if abs(f - 1.0) >= 0.04:
+                speed_scene(s, f, work_dir / f"scene_{i:02d}.even.wav")
+            else:
+                f = 1.0
+        except Exception as e:  # noqa: BLE001
+            print(f"      Even pace skipped for scene {i + 1} ({type(e).__name__})")
+            f = 1.0
+        out.append(round(f, 3))
+    return out
+
+
+def level_volume(scenes: list[dict[str, Any]], work_dir: Path, target_db: float = -19.0) -> None:
+    """Every scene's voice gets the same average loudness (ffmpeg volumedetect + one gain step, with a soft limiter), so no line is louder or thinner than another."""
+    for i, s in enumerate(scenes):
+        try:
+            src = Path(s["audio_path"])
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(src), "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True)
+            m = re.search(r"mean_volume: (-?[\d.]+) dB", r.stderr)
+            if not m:
+                continue
+            gain = max(-12.0, min(18.0, target_db - float(m.group(1))))
+            if abs(gain) < 0.8:
+                continue
+            dst = work_dir / f"scene_{i:02d}.lvl.wav"
+            q = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-af", f"highpass=f=60,volume={gain:.2f}dB,alimiter=limit=0.95", "-ar", "48000", "-ac", "1", str(dst)], capture_output=True, text=True)
+            if q.returncode == 0 and dst.is_file() and dst.stat().st_size > 1000:
+                s["audio_path"] = str(dst)
+        except Exception as e:  # noqa: BLE001
+            print(f"      Level skipped for scene {i + 1} ({type(e).__name__})")
+
+
 def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: str, api_key: str, story: bool = False, story_voice: str | None = None, story_rate: str | None = None,
-            speed: float | None = None, pause_cap: float = pace.PAUSE_CAP) -> str:
+            speed: float | None = None, pause_cap: float = pace.PAUSE_CAP, character_voices: bool = False, target_wps: float | None = None) -> str:
     """Fills every scene with audio_path, duration_seconds and words. Returns the engine used ("gemini" or "edge").
+    ONE voice, ONE model and ONE delivery identity for the whole video (see IDENTITY); if Gemini fails half-way the WHOLE video is redone with the edge voice, never mixed.
+    After the clips exist every scene is eased to the same speaking speed (`even_pace`) and the same loudness (`level_volume`).
     `speed` = how much faster the Gemini voice is played after the pauses are squeezed (None: 1.10, story 1.06; 1.0 = off)."""
     work_dir.mkdir(parents=True, exist_ok=True)
     speed = (1.06 if story else 1.10) if speed is None else max(1.0, float(speed))
+    wps = float(target_wps) if target_wps else TARGET_WPS["story" if story else "short"]
     for s in scenes:  # captions and voice must use the same, cleaned text
         s["narration"] = clean_for_speech(s["narration"]) or s["narration"]
+    lock = _ACTIVE_LOCK
+    lock.clear()
+    chosen = (story_voice or os.environ.get("GEMINI_STORY_VOICE", "Charon")) if story else os.environ.get("GEMINI_TTS_VOICE", "Puck")
     try:
         for i, s in enumerate(scenes):
             raw = work_dir / f"scene_{i:02d}.raw.wav"
             final = work_dir / f"scene_{i:02d}.wav"
             # the delivery note is part of the DIRECTOR'S NOTES block (never spoken); the transcript is only the voiceover
-            style = (STORY_STYLE.format(mood=MOOD_STYLE.get(s.get("mood", "calm"), MOOD_STYLE["calm"])) if story else STYLE) + " " + voiceover.delivery_note(s) + _voice_note(s)
-            d = _gemini(s["narration"], raw, api_key, style=style, voice=story_voice or os.environ.get("GEMINI_STORY_VOICE", "Charon") if story else None)
+            base = STORY_STYLE.format(mood=MOOD_STYLE.get(s.get("mood", "calm"), MOOD_STYLE["calm"])) if story else STYLE
+            style = IDENTITY + " " + base + " " + voiceover.delivery_note(s) + (_voice_note(s) if character_voices else "")
+            d = _gemini(s["narration"], raw, api_key, style=style, voice=chosen)
             try:
                 d, words = _natural(raw, final, s, speed=speed, pause_cap=pause_cap)
                 s.update(audio_path=str(final), duration_seconds=d, words=words)
             except Exception as e:  # noqa: BLE001  the pace step must never stop a Short: the clip stays as the voice made it
                 print(f"      Natural pace skipped for scene {i + 1} ({type(e).__name__}: {str(e)[:100]})")
                 s.update(audio_path=str(raw), duration_seconds=d, words=_words(s["narration"], d))
-        print(f"      Voice: Gemini TTS ({'storyteller, ' if story else ''}natural pace x{speed:.2f})")
+        factors = even_pace(scenes, work_dir, wps)
+        level_volume(scenes, work_dir)
+        print(f"      Voice: Gemini TTS ({lock.get('model', '?')}, voice {chosen}{', storyteller' if story else ''}, natural pace x{speed:.2f}, even-pace {min(factors):.2f}-{max(factors):.2f}, one voice for all {len(scenes)} scenes"
+              + (f", {lock['bare']} line(s) without delivery notes" if lock.get("bare") else "") + ")")
         return "gemini"
     except Exception as e:  # noqa: BLE001
-        print(f"      Gemini voice failed ({type(e).__name__}); using edge-tts")
+        print(f"      Gemini voice failed ({type(e).__name__}); using edge-tts for the WHOLE video so the voice never changes")
     voice_generator.generate_all_scene_audio(scenes=scenes, voice=voice, work_dir=work_dir, rate=(story_rate or rate) if story else rate)
     for i, s in enumerate(scenes):  # edge-tts has its own speed (`rate`); here only the long pauses are squeezed and the edges trimmed
         final = work_dir / f"scene_{i:02d}.wav"
@@ -236,6 +306,8 @@ def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: s
             s.update(audio_path=str(final), duration_seconds=d, words=words)
         except Exception as e:  # noqa: BLE001
             print(f"      Natural pace skipped for scene {i + 1} ({type(e).__name__}: {str(e)[:100]})")
+    even_pace(scenes, work_dir, wps)
+    level_volume(scenes, work_dir)
     return "edge"
 
 

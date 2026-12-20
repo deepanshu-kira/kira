@@ -149,10 +149,12 @@ def render_video(
         page.wait_for_function("window.renderFrame !== undefined && window.drawCharacter !== undefined && window.BACKDROPS !== undefined")
         page.evaluate("document.fonts.load('90px Shout')")
 
+        intro = cast_mod.intros(cast_mod.cast_sheet(scenes))  # first appearance of each character: a name tag with their role
         for i, scene in enumerate(scenes):
             image = _data_uri(scene.get("image_path")) or scene.get("image") or ""
             payload = {**{k: v for k, v in scene.items() if k != "image_path"}, "image": image, "index": i, "total": len(scenes), "beats": time_beats(scene)}
             payload.update(_saved_cast_payload(scene))
+            payload["intro"] = intro.get(i + 1, {})
             scene_mp4 = work_dir / f"scene_{i:02d}" / "scene.mp4"
             _stream_scene(page, payload, Path(scene["audio_path"]), fps, scene_mp4, float(scene["duration_seconds"]) + TAIL_PAD_SECONDS)
             scene_videos.append(scene_mp4)

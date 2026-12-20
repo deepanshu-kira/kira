@@ -39,7 +39,44 @@ MAX_LIBRARY_SHEETS = 60
 
 DEVANAGARI = re.compile("[\u0900-\u097f]")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
-HAIR_STYLES = ("spiky", "curly", "hood", "none")
+HAIR_STYLES = ("spiky", "curly", "hood", "none", "short", "long", "bun", "ponytail", "bald")
+# The finer look of a person, drawn in code (keep every list equal to templates/characters.js LOOK; tests/test_characters.py checks it).
+BEARDS = ("none", "stubble", "mustache", "goatee", "full")
+HEADGEAR = ("none", "crown", "turban", "cap", "hat", "headband")
+OUTFITS = ("suit", "robe", "coat")
+AGES = ("kid", "young", "adult", "old")
+BUILDS = ("slim", "normal", "broad")
+ACCESSORIES = ("none", "scarf", "necklace", "earrings")
+MARKS = ("none", "scar", "freckles")
+LOOK_DEFAULTS: dict[str, Any] = {"beard": "none", "headgear": "none", "outfit": "suit", "age": "adult", "build": "normal", "accessory": "none", "mark": "none", "hat": None}
+LOOK_CHOICES: dict[str, tuple[str, ...]] = {"beard": BEARDS, "headgear": HEADGEAR, "outfit": OUTFITS, "age": AGES, "build": BUILDS, "accessory": ACCESSORIES, "mark": MARKS}
+DERIVED_HAIR = ("spiky", "curly", "short", "long", "bun", "ponytail")
+# words of a character's description -> the look they imply (the script's own words decide the detail, the model's explicit choice always wins)
+LOOK_WORDS: dict[str, dict[str, tuple[str, ...]]] = {
+    "headgear": {"crown": ("crown", "king", "queen", "raja", "rani", "emperor", "mukut", "मुकुट", "राजा", "रानी"), "turban": ("turban", "pagdi", "pagri", "safa", "पगड़ी", "साफा"),
+                 "cap": ("cap", "टोपी"), "hat": ("hat", "cowboy", "wizard hat"), "headband": ("headband", "hairband")},
+    "beard": {"full": ("long beard", "full beard", "white beard", "beard", "दाढ़ी"), "mustache": ("moustache", "mustache", "mooch", "मूंछ", "मूँछ"), "goatee": ("goatee",), "stubble": ("stubble",)},
+    "outfit": {"coat": ("lab coat", "coat", "doctor", "scientist", "blazer", "professor"), "robe": ("robe", "kurta", "dhoti", "gown", "saffron", "monk", "sage", "rishi", "priest", "ऋषि", "साधु", "धोती")},
+    "age": {"old": ("old man", "old woman", "elderly", "aged", "grandfather", "grandmother", "wise old", "ancient", "बूढ़े", "बुज़ुर्ग", "दादा"), "kid": ("child", "kid", "little boy", "little girl", "toddler", "बच्चा", "बच्ची"), "young": ("teen", "teenager", "young")},
+    "build": {"broad": ("broad", "muscular", "strong", "stout", "heavy", "burly", "पहलवान"), "slim": ("slim", "thin", "skinny", "lean", "slender")},
+    "accessory": {"scarf": ("scarf", "muffler"), "necklace": ("necklace", "pendant", "mala", "माला"), "earrings": ("earring", "earrings")},
+    "mark": {"scar": ("scar",), "freckles": ("freckle", "freckles")},
+    "hairStyle": {"bald": ("bald",), "long": ("long hair", "long black hair", "long white hair"), "ponytail": ("ponytail",), "bun": ("bun", "topknot"), "short": ("short hair", "crew cut")},
+}
+
+
+def infer_look(text: str) -> dict[str, Any]:
+    """The finer look a description implies ("a wise old king with a long white beard" -> crown, full beard, old). Only keys that a word matched; a first match wins. Pure."""
+    blob = " " + re.sub(r"\s+", " ", str(text or "").lower()) + " "
+    out: dict[str, Any] = {}
+    for key, options in LOOK_WORDS.items():
+        for value, words in options.items():
+            if any((re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", blob) if w.isascii() else w in blob) for w in words):
+                out[key] = value
+                break
+    if re.search(r"(?<![a-z])(glasses|spectacles)(?![a-z])|चश्मा", blob):
+        out["glasses"] = True
+    return out
 EMBLEMS = ("bolt", "claw", "question", "star", "shield")
 EYES = ("normal", "glow")
 AVATARS = ("spark", "shade", "pixel")  # the human bodies a new character is built on (templates/characters.js)
@@ -82,7 +119,7 @@ THE CHANNEL'S CAST (they already exist and viewers know them; reuse them):
    - "speech" (how their lines are written: length, words, habits), "voice" (how they SOUND, 4 to 8 words, e.g. "quick, bright and a little breathless"), "voice_tone" (up to 3 of: {tones}),
    - "expressions" (how their face shows feeling, one sentence), "relations" (who they are to the cast, one sentence), "catchphrase" (a 2 to 5 word Hinglish line they repeat), "use_for" (when to use them),
    - "avatar" (one of: {avatars}: the body they are drawn on), "appearance": {{"face", "build", "hair", "attire", "ornaments", "signature", "colors"}} (a FIXED look; it must stay the same in every Short),
-   - "style" (how the code draws them): {{"skin", "hair", "suit", "suit2", "trim", "boots": hex colours like "#18b4ff"; "cape" and "mask": a hex colour or null; "hair_style": {hair_styles}; "emblem": {emblems}; "eyes": {eyes}; "glasses": true or false}}. The colours must match the appearance text and look clearly different from the roster.
+   - "style" (how the code draws them): {{"skin", "hair", "suit", "suit2", "trim", "boots": hex colours like "#18b4ff"; "cape" and "mask": a hex colour or null; "hair_style": {hair_styles}; "emblem": {emblems}; "eyes": {eyes}; "glasses": true or false; and the finer look: "beard": {beards}; "headgear": {headgear} (with "hat": its hex colour); "outfit": {outfits}; "age": {ages}; "build": {builds}; "accessory": {accessories}; "mark": {marks}}}. The colours AND the finer look must match the appearance text exactly (a wise old king has a crown, a long white beard, a robe and age "old"; a farmer a turban and a moustache; a scientist glasses and a coat) and look clearly different from the roster.
 
 Respond with ONLY a JSON object, no markdown fences, no commentary:
 {{"cast": [{{"id": "vee", "job": "..."}}], "new_characters": []}}
@@ -122,12 +159,12 @@ def derived_style(seed: str, avatar: str = "spark") -> dict[str, Any]:
     base = dict(BASE_STYLES.get(avatar) or BASE_STYLES["spark"])
     base.update(skin=SKIN_TONES[n % len(SKIN_TONES)], hair=HAIR_COLORS[(n >> 3) % len(HAIR_COLORS)], suit=_hue_hex(h, 0.75, 0.95), suit2=_hue_hex(h, 0.85, 0.65),
                 trim=_hue_hex(h + 0.5, 0.55, 1.0), boots=_hue_hex(h + 0.08, 0.6, 0.35), cape=_hue_hex(h + 0.5, 0.8, 0.85) if n % 3 == 0 else None, mask=None,
-                emblem=EMBLEMS[(n >> 5) % len(EMBLEMS)], hairStyle=HAIR_STYLES[(n >> 7) % 3], eyes="normal", glasses=bool((n >> 9) % 4 == 0), prop=None)
+                emblem=EMBLEMS[(n >> 5) % len(EMBLEMS)], hairStyle=DERIVED_HAIR[(n >> 7) % len(DERIVED_HAIR)], eyes="normal", glasses=bool((n >> 9) % 4 == 0), prop=None)
     base["brow"] = base["hair"]
     return base
 
 
-def clean_style(raw: Any, avatar: str = "spark", seed: str = "") -> dict[str, Any]:
+def clean_style(raw: Any, avatar: str = "spark", seed: str = "", text: str = "") -> dict[str, Any]:
     """The model's drawing style -> a complete style the renderer can draw: only #rrggbb colours and values from the allowed lists; everything missing is derived."""
     raw = raw if isinstance(raw, dict) else {}
     out = derived_style(seed or "x", avatar if avatar in AVATARS else "spark")
@@ -157,6 +194,20 @@ def clean_style(raw: Any, avatar: str = "spark", seed: str = "") -> dict[str, An
     out["prop"] = "magnifier" if out.get("glasses") and str(raw.get("prop", "")).lower() == "magnifier" else None
     if "brow" not in raw or not HEX.match(str(raw.get("brow", ""))):
         out["brow"] = out["hair"]
+    # the finer look: the model's explicit choice wins, then what the description's words imply, then the plain default
+    implied = infer_look(text)
+    for k, allowed in LOOK_CHOICES.items():
+        v = str(raw.get(k, "")).strip().lower()
+        out[k] = v if v in allowed else implied.get(k, LOOK_DEFAULTS[k])
+    if "hair_style" not in raw and "hairStyle" not in raw and implied.get("hairStyle") in HAIR_STYLES:
+        out["hairStyle"] = implied["hairStyle"]
+    if out["headgear"] in ("turban", "cap", "hat", "crown", "headband"):
+        hv = str(raw.get("hat", "")).strip()
+        out["hat"] = hv.lower() if HEX.match(hv) else None
+    else:
+        out["hat"] = None
+    if implied.get("glasses") and "glasses" not in raw:
+        out["glasses"] = True
     out["kind"] = "human"
     if given < 3 and "suit" not in raw:  # the model gave (almost) no colours: the derived palette stays, it is already unique
         out["suit"] = derived_style(seed or "x", avatar)["suit"]
@@ -261,7 +312,7 @@ def clean_created(raw: Any, taken: set[str], day: str) -> dict[str, Any] | None:
         "speech": _latin(raw.get("speech"), 200) or "short, clear sentences", "voice": _latin(raw.get("voice"), 90) or "clear and friendly", "voice_tone": tones,
         "expressions": _latin(raw.get("expressions"), 200), "relations": _latin(raw.get("relations"), 200), "catchphrase": _latin(raw.get("catchphrase"), 60),
         "use_for": _latin(raw.get("use_for"), 140) or role, "emotions": emotions, "avatar": avatar, "appearance": appearance, "look": look,
-        "style": clean_style(raw.get("style"), avatar, cid), "first_seen": day, "last_used": day, "appearances": 0, "topics": [],
+        "style": clean_style(raw.get("style"), avatar, cid, " ".join([look, role, personality])), "first_seen": day, "last_used": day, "appearances": 0, "topics": [],
     }
 
 
@@ -283,7 +334,7 @@ def make_cast(*, topic: str, angle: str, niche_config: dict[str, Any], lib: dict
         points = "Points to teach: " + " | ".join(str(p) for p in brief["key_points"][:6]) + "\n"
     prompt = CAST_PROMPT.format(channel=channel, audience=niche_config.get("audience", ""), theme=(plan_entry or {}).get("theme", "General"), topic=topic, angle=angle, points=points,
                                 roster=roster(lib), max_cast=MAX_CAST, max_new=max(0, int(max_new)), tones=", ".join(voiceover.TONES), avatars=", ".join(AVATARS),
-                                hair_styles="|".join(HAIR_STYLES), emblems="|".join(EMBLEMS), eyes="|".join(EYES))
+                                hair_styles="|".join(HAIR_STYLES), emblems="|".join(EMBLEMS), eyes="|".join(EYES), beards="|".join(BEARDS), headgear="|".join(HEADGEAR), outfits="|".join(OUTFITS), ages="|".join(AGES), builds="|".join(BUILDS), accessories="|".join(ACCESSORIES), marks="|".join(MARKS))
     try:
         data = llm.generate_json(prompt, api_key, temperature=0.7)
         return clean_plan(data, lib, day, max_new)

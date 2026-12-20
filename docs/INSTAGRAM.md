@@ -65,3 +65,9 @@ Naye Meta apps mein "API setup with Instagram login" nahi milta, sirf **API setu
 2. Token `EAA...` se shuru hota hai. Account ke naam ke neeche ka lamba number (Instagram account ID) bhi copy karo.
 3. Dashboard > Instagram mein token aur **Instagram account ID** dono daalo, "Token se jodo" dabao. KIRA `graph.facebook.com` se baat karegi.
 Is type ke token ko KIRA khud refresh nahi karti (system-user token expire nahi hota). "Instagram se login" button sirf purane (Instagram login) apps ke liye hai.
+
+## Dashboard tab (v5.20)
+Tab ab 6 hisson mein hai (upar ke numbers hamesha dikhte hain, neeche wala hissa hi load hota hai): **Aaj** (roz ka autopilot), **Banao**, **Queue**, **Posts**, **Auto-reply**, **Account**.
+- **Banao**: caption ke neeche live salah (pehli line, hashtag 5-8, CTA, link ka type), Caption copy / Hashtag copy, hashtag sets (tap = caption mein jud jata hai, 30 se zyada kabhi nahi; apne sets sirf is browser mein save hote hain), AI caption ke 3 options alag-alag "Ye use karo" / "Copy", aur samay ke shortcut (shaam 7:30, dopahar 12:30). Ye sab sirf salah hai, kuch bhi block nahi hota. Post ab bhi tumhare confirm dabane par hi jati hai.
+- **Posts**: format ka average (Reel vs Photo), "Sabse achhi", engagement %, "Isi jaisa banao" (topic Banao mein bhar deta hai).
+- Koi naya server route ya AI call nahi joda. Text sirf textContent se dikhta hai.

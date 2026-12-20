@@ -2,6 +2,7 @@ import type { Env } from '../types.ts';
 import { audit } from '../db.ts';
 import { proactive } from '../friday/notify.ts';
 import { IgError, IgNotConnected } from './client.ts';
+import { returnToPool } from './pool.ts';
 import { containerStatus, createContainer, mediaPermalink, postProblem, publishContainer, type PostKind } from './api.ts';
 
 // Posting to Instagram in two steps (create a container, then publish it). A queued row moves queued -> creating -> processing -> publishing -> published.
@@ -40,9 +41,39 @@ export async function listPosts(env: Env, limit = 15): Promise<IgPost[]> {
   const { results } = await env.DB.prepare(`SELECT ${COLS} FROM ig_posts ORDER BY CASE WHEN status IN ('queued','creating','processing','publishing') THEN 0 ELSE 1 END, run_at DESC, id DESC LIMIT ?`).bind(Math.min(50, limit)).all();
   return results.map(parse);
 }
-/** Only a post that has not started yet can be cancelled. */
-export async function cancelPost(env: Env, id: number, now = Date.now()): Promise<boolean> {
+/**
+ * Only a post that has not started yet can be cancelled. The media it used goes back to the front of the pool (Boss cancelled, nothing was posted).
+ * `redo` also frees the daily slot, so the autopilot prepares that slot again (with the next media) while it is still in time; otherwise the slot is marked cancelled.
+ */
+export async function cancelPost(env: Env, id: number, now = Date.now(), redo = false): Promise<boolean> {
   const r = await env.DB.prepare("UPDATE ig_posts SET status='cancelled', updated_at=? WHERE id=? AND status='queued'").bind(now, id).run();
+  if ((r.meta.changes ?? 0) !== 1) return false;
+  await returnToPool(env, id, now, !redo).catch(() => 0);
+  if (redo) await env.DB.prepare("DELETE FROM ig_daily WHERE post_id=? AND status='queued'").bind(id).run().catch(() => undefined);
+  else await env.DB.prepare("UPDATE ig_daily SET status='cancelled', note='Boss ne cancel ki' WHERE post_id=? AND status='queued'").bind(id).run().catch(() => undefined);
+  return true;
+}
+
+/** Change the caption and/or time of a post that has not started yet. The same checks as a new post run again. Returns false when it is no longer queued. */
+export async function editQueued(env: Env, id: number, p: { caption?: string; runAt?: number }, now = Date.now()): Promise<boolean> {
+  const cur = await getPost(env, id);
+  if (!cur || cur.status !== 'queued') return false;
+  const caption = p.caption === undefined ? cur.caption : p.caption.trim();
+  const bad = postProblem(cur.kind, cur.urls, caption);
+  if (bad) throw new IgError(bad, 400);
+  const runAt = p.runAt === undefined ? cur.run_at : Math.max(now, p.runAt);
+  if (runAt > now + 60 * 86_400_000) throw new IgError('Itni door ka schedule nahi (60 din tak).', 400);
+  const r = await env.DB.prepare("UPDATE ig_posts SET caption=?, run_at=?, updated_at=? WHERE id=? AND status='queued'").bind(caption, runAt, now, id).run();
+  return (r.meta.changes ?? 0) === 1;
+}
+
+/** A failed post can be tried again ONLY when nothing could have been published: a failure while publishing ("check Instagram") is never retried (it could post twice). */
+export const retryable = (p: Pick<IgPost, 'status' | 'error' | 'media_id'>): boolean =>
+  p.status === 'failed' && !p.media_id && !/^(Publish ke waqt|Pata nahi chala)/.test(p.error ?? '');
+export async function retryPost(env: Env, id: number, now = Date.now()): Promise<boolean> {
+  const p = await getPost(env, id);
+  if (!p || !retryable(p)) return false;
+  const r = await env.DB.prepare("UPDATE ig_posts SET status='queued', error=NULL, tries=0, container=NULL, run_at=?, updated_at=? WHERE id=? AND status='failed'").bind(now, now, id).run();
   return (r.meta.changes ?? 0) === 1;
 }
 

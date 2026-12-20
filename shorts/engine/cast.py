@@ -58,7 +58,26 @@ CUSTOM: dict[str, dict[str, Any]] = {}
 TONE_EMOTION = {"neutral": "neutral", "excited": "excited", "curious": "think", "dramatic": "shock", "warm": "happy", "reverent": "happy",
                 "serious": "neutral", "playful": "happy", "hushed": "scared", "urgent": "angry", "sad": "sad"}
 EMOTIONS = ("neutral", "happy", "excited", "shock", "angry", "sad", "think", "smug", "scared")
-POSES = ("idle", "wave", "point_up", "cheer", "think", "present", "fists", "shrug")
+POSES = ("idle", "wave", "point_up", "cheer", "think", "present", "fists", "shrug", "explain", "hold")
+# What a character can HOLD in the right hand (drawn in code, templates/characters.js). Picked from what the scene shows or does.
+PROPS = ("magnifier", "phone", "coin", "book", "key", "trophy", "bulb", "rocket", "heart", "sword", "torch", "staff", "gift", "laptop")
+# prop -> words (English / Hinglish / Devanagari) that make a scene show it. The stage ACTION is checked first (it says what the hands do), then the voiceover.
+PROP_WORDS: dict[str, tuple[str, ...]] = {
+    "magnifier": ("magnifier", "magnify", "clue", "detective", "investigate", "inspect", "zoom in", "मैग्निफ", "जासूस", "जांच"),
+    "phone": ("phone", "mobile", "smartphone", "screen time", "whatsapp", "instagram", "फोन", "फ़ोन", "मोबाइल"),
+    "coin": ("money", "paisa", "paise", "rupee", "rupaye", "salary", "profit", "price", "invest", "gold", "cash", "पैसा", "पैसे", "रुपया", "रुपये", "कमाई", "सोना", "अमीर"),
+    "book": ("book", "story", "read", "study", "lesson", "history", "किताब", "कहानी", "पढ़", "पढ़ाई", "इतिहास"),
+    "key": ("key", "unlock", "password", "secret code", "चाबी", "ताला", "पासवर्ड"),
+    "trophy": ("trophy", "winner", "champion", "award", "medal", "record", "first place", "ट्रॉफी", "विजेता", "चैंपियन", "इनाम", "रिकॉर्ड"),
+    "bulb": ("idea", "trick", "tip", "solution", "genius", "आइडिया", "तरकीब", "उपाय", "दिमाग"),
+    "rocket": ("rocket", "launch", "space", "mission", "रॉकेट", "अंतरिक्ष", "उड़ान"),
+    "heart": ("love", "heart", "health", "kind", "care", "family", "प्यार", "दिल", "सेहत", "परिवार"),
+    "sword": ("sword", "battle", "war", "warrior", "तलवार", "युद्ध", "लड़ाई", "योद्धा"),
+    "torch": ("torch", "flame", "cave", "मशाल", "आग", "अंधेरा"),
+    "staff": ("staff", "wizard", "magic", "sage", "monk", "छड़ी", "जादू", "ऋषि", "साधु"),
+    "gift": ("gift", "surprise", "reward", "bonus", "तोहफा", "उपहार", "इनाम"),
+    "laptop": ("laptop", "computer", "coding", "code", "website", "software", "लैपटॉप", "कंप्यूटर", "वेबसाइट"),
+}
 BACKDROPS = ("city", "space", "storm", "stage", "tech", "lab", "vault", "nature")
 
 # scene type -> (character, emotion, pose) when the writer gave none
@@ -171,6 +190,18 @@ def _hits(words: tuple[str, ...], blob: str) -> int:
     return n
 
 
+def infer_prop(scene: dict[str, Any]) -> str:
+    """What the character holds: the stage ACTION first (it says what the hands do), then the voiceover. "" when no word matches (nothing is guessed)."""
+    for blob in (str(scene.get("action", "")).lower(), (str(scene.get("narration", "")) + " " + str((scene.get("visual") or {}).get("text", ""))).lower()):
+        if not blob.strip():
+            continue
+        score = {p: _hits(w, blob) for p, w in PROP_WORDS.items()}
+        best = max(score, key=lambda k: score[k])
+        if score[best] > 0:
+            return best
+    return ""
+
+
 def scene_text(scene: dict[str, Any], topic: str = "") -> str:
     """Everything a scene says or shows, lower-cased, for keyword matching."""
     vis = scene.get("visual") or {}
@@ -194,11 +225,26 @@ def clean_cast(raw: Any) -> dict[str, str]:
     """The model's (untrusted) cast fields -> only values the renderer can draw."""
     raw = raw if isinstance(raw, dict) else {}
     out: dict[str, str] = {}
-    for key, allowed in (("character", known_ids()), ("emotion", EMOTIONS), ("pose", POSES), ("backdrop", BACKDROPS)):
+    for key, allowed in (("character", known_ids()), ("emotion", EMOTIONS), ("pose", POSES), ("backdrop", BACKDROPS), ("prop", PROPS)):
         v = str(raw.get(key, "")).strip().lower().replace(" ", "_")
         if v in allowed:
             out[key] = v
     return out
+
+
+# What each mascot is FOR, as words of the script: a scene that talks about danger goes to Shade, clues and numbers to Pixel, power and wins to Spark, the rest to Vee.
+CHAR_WORDS: dict[str, tuple[str, ...]] = {
+    "spark": ("hero", "power", "win", "wins", "fight", "battle", "save", "brave", "strong", "epic", "victory", "हीरो", "ताकत", "ताक़त", "जीत", "लड़ाई", "बहादुर", "शक्ति"),
+    "shade": ("villain", "dark", "secret", "threat", "danger", "trap", "betray", "doom", "evil", "enemy", "विलेन", "खतरा", "ख़तरा", "अंधेरा", "धोखा", "दुश्मन", "राज़", "रहस्य"),
+    "pixel": ("clue", "theory", "detail", "number", "proof", "notice", "hidden", "evidence", "why", "how", "क्लू", "थ्योरी", "सबूत", "छिपा", "क्यों", "कैसे", "आंकड़"),
+}
+
+
+def pick_character(text: str, prev: str = "", fallback: str = "vee") -> str:
+    """The mascot whose job matches the words of this scene (a tie keeps the previous one, so the cast does not flip every line)."""
+    score = {k: _hits(w, text) for k, w in CHAR_WORDS.items()}
+    best = max(score, key=lambda k: (score[k], k == prev))
+    return best if score[best] > 0 else fallback
 
 
 def assign(scenes: list[dict[str, Any]], topic: str = "") -> list[dict[str, Any]]:
@@ -206,10 +252,13 @@ def assign(scenes: list[dict[str, Any]], topic: str = "") -> list[dict[str, Any]
     Backdrops change only when the words change (a same-place run keeps its backdrop), and the same character never gets the same pose twice in a row."""
     prev_backdrop = ""
     prev_pose = ""
+    prev_char = ""
     for i, s in enumerate(scenes):
-        given = clean_cast({**(s.get("cast") or {}), **{k: s.get(k) for k in ("character", "emotion", "pose", "backdrop") if s.get(k)}})
+        given = clean_cast({**(s.get("cast") or {}), **{k: s.get(k) for k in ("character", "emotion", "pose", "backdrop", "prop") if s.get(k)}})
         char, emo, pose = TYPE_DEFAULTS.get(s.get("type", ""), TYPE_DEFAULTS["text_point"])
         text = scene_text(s, topic)
+        if "character" not in given and s.get("type") in (None, "text_point"):
+            char = pick_character(text, prev_char, char)  # the script decides who is on screen, not only the scene type
         char = given.get("character", char)
         deliv = s.get("delivery") or {}
         tone = None if deliv.get("inferred") else deliv.get("tone")  # the voice and the face must agree: an excited voice never gets a sleepy face
@@ -222,10 +271,62 @@ def assign(scenes: list[dict[str, Any]], topic: str = "") -> list[dict[str, Any]
         pose = given.get("pose", pose)
         if pose == prev_pose and "pose" not in given:
             pose = POSES[(POSES.index(pose) + 3) % len(POSES)]
+        prop = given.get("prop") or (infer_prop(s) if s.get("type") in (None, "text_point") else "")  # cards keep both hands free
+        if prop:
+            pose = "hold"  # the free hand carries it
+        elif pose == "hold":
+            pose = "explain"
         backdrop = given.get("backdrop") or infer_backdrop(text, fallback=prev_backdrop or BACKDROPS[(i * 3) % len(BACKDROPS)])
-        cast = {"character": char, "emotion": emo, "pose": pose, "backdrop": backdrop}
+        cast = {"character": char, "emotion": emo, "pose": pose, "backdrop": backdrop, **({"prop": prop} if prop else {})}
         if s.get("type") == "comparison":
             cast["second"] = "shade" if char != "shade" else "spark"
         s["cast"] = cast
-        prev_backdrop, prev_pose = backdrop, pose
+        prev_backdrop, prev_pose, prev_char = backdrop, pose, char
     return scenes
+
+
+# ------------------------------------------------------------------ the cast of THIS script, in detail
+def _profile_of(cid: str) -> dict[str, Any]:
+    return {**PROFILES, **CUSTOM}.get(cid) or {"name": cid, "role": "", "look": "", "personality": "", "speaks": "", "use_for": "", "emotions": (), "poses": (), "voice_tone": ()}
+
+
+def cast_sheet(scenes: list[dict[str, Any]], topic: str = "") -> list[dict[str, Any]]:
+    """A detailed character sheet for every character that really appears in this script (call after `assign`):
+    who they are, how they look and talk, which scenes they are in, the emotion ARC they go through, what they do (poses), the first words they say,
+    and how the voice should treat them. Offline and pure; used for the shot list, characters.json and the on-screen introduction."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for i, s in enumerate(scenes):
+        c = s.get("cast") or {}
+        for role, cid in (("speaker", c.get("character")), ("second", c.get("second"))):
+            if not cid:
+                continue
+            p = _profile_of(cid)
+            e = by_id.setdefault(cid, {"id": cid, "name": p.get("name", cid), "role": p.get("role", ""), "look": p.get("look", ""), "personality": p.get("personality", ""), "speaks": p.get("speaks", ""),
+                                      "scenes": [], "emotion_arc": [], "poses": [], "first_line": "", "voice_tones": [], "saved": cid in CUSTOM})
+            e["scenes"].append(i + 1)
+            emo = c.get("emotion") if role == "speaker" else ("angry" if cid == "shade" else "smug")
+            if emo and (not e["emotion_arc"] or e["emotion_arc"][-1] != emo):
+                e["emotion_arc"].append(emo)
+            if c.get("pose") and role == "speaker" and c["pose"] not in e["poses"]:
+                e["poses"].append(c["pose"])
+            if role == "speaker" and not e["first_line"]:
+                e["first_line"] = " ".join(str(s.get("narration", "")).split()[:12])
+            tone = (s.get("delivery") or {}).get("tone")
+            if tone and role == "speaker" and tone not in e["voice_tones"]:
+                e["voice_tones"].append(tone)
+    out = list(by_id.values())
+    for e in out:
+        n = len(e["scenes"])
+        e["screen_time"] = f"{n} of {len(scenes)} scenes"
+        e["intro_scene"] = e["scenes"][0]
+        e["arc_text"] = " -> ".join(e["emotion_arc"]) if e["emotion_arc"] else "neutral"
+        e["tag"] = f"{e['name']} - {e['role'].split(':')[0]}"[:48]
+    return sorted(out, key=lambda e: e["intro_scene"])
+
+
+def intros(sheet: list[dict[str, Any]]) -> dict[int, dict[str, str]]:
+    """{scene number: {character id: name tag}}: a character is introduced with a name tag on the first scene they are in."""
+    out: dict[int, dict[str, str]] = {}
+    for e in sheet:
+        out.setdefault(e["intro_scene"], {})[e["id"]] = e["tag"]
+    return out

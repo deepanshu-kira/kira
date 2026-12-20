@@ -31,7 +31,7 @@ const bytesOf = (b64: string): Uint8Array => {
 
 // ---------------------------------------------------------------- DOCX (a zip with word/document.xml), no library
 async function inflateRaw(data: Uint8Array, limit: number): Promise<Uint8Array> {
-  const reader = new Blob([data as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const reader = new Blob([data as any]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const chunks: Uint8Array[] = []; let total = 0;
   for (;;) {
     const { done, value } = await reader.read();

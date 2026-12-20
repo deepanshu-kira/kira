@@ -121,21 +121,56 @@ function renderBeat(t) {
   box.style.transform = `scale(${pop}) rotate(${(SCENE.index % 2 ? 2 : -2)}deg)`;
 }
 
+// Lip-sync from the REAL word being spoken: one mouth shape per vowel, in order (aa wide, o/u round, e/i spread), closed between words.
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const VOWEL = { a: [1, 0], e: [0.62, -0.6], i: [0.4, -1], o: [0.8, 0.8], u: [0.45, 1] };
+const MATRA = { "\u093e": "a", "\u093f": "i", "\u0940": "i", "\u0941": "u", "\u0942": "u", "\u0947": "e", "\u0948": "e", "\u094b": "o", "\u094c": "o" };
+const INDEP = { "\u0905": "a", "\u0906": "a", "\u0907": "i", "\u0908": "i", "\u0909": "u", "\u090a": "u", "\u090f": "e", "\u0910": "e", "\u0913": "o", "\u0914": "o" };
+const vowelCache = {};
+function vowelsOf(txt) {
+  if (vowelCache[txt]) return vowelCache[txt];
+  const out = [], ch = Array.from(txt);
+  for (let k = 0; k < ch.length; k++) {
+    const c = ch[k], n = ch[k + 1] || "";
+    if (INDEP[c]) out.push(VOWEL[INDEP[c]]);
+    else if (MATRA[c]) out.push(VOWEL[MATRA[c]]);
+    else if (c >= "\u0915" && c <= "\u0939" && !MATRA[n] && n !== "\u094d" && k < ch.length - 1) out.push([0.55, 0]);   // a consonant with its hidden short "a"
+    else if (/[aeiou]/i.test(c) && !/[aeiou]/i.test(ch[k - 1] || "")) out.push(VOWEL[c.toLowerCase()]);
+  }
+  return (vowelCache[txt] = out.length ? out : [[0.4, 0]]);
+}
+function mouthAt(t) {
+  const w = (SCENE.words || []).find((x) => t >= x.start && t < x.end);
+  if (!w) return { open: 0.06, shape: 0 };
+  const v = vowelsOf(String(w.text)), p = clamp01((t - w.start) / Math.max(0.05, w.end - w.start)), idx = Math.min(v.length - 1, Math.floor(p * v.length)), q = p * v.length - idx;
+  const k = 0.3 + 0.7 * Math.sin(Math.min(1, q) * Math.PI);
+  return { open: clamp01(v[idx][0] * k), shape: v[idx][1] * Math.sin(Math.min(1, q) * Math.PI) };
+}
+// emphasised words (from the voice director's notes) make the head nod once
+function nodAt(t) {
+  const em = ((SCENE.delivery || {}).emphasis || []).map((x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""));
+  const w = (SCENE.words || []).find((x) => t >= x.start && t < x.end);
+  if (!w || !em.length || !em.includes(String(w.text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""))) return 0;
+  return 7 * Math.sin(clamp01((t - w.start) / Math.max(0.05, w.end - w.start)) * Math.PI);
+}
+const TONE_ENERGY = { urgent: 1, excited: 1, playful: 0.9, dramatic: 0.85, curious: 0.7, warm: 0.6, neutral: 0.55, serious: 0.45, reverent: 0.4, sad: 0.35, hushed: 0.3 };
+const REACT = { excited: "happy", shock: "shock", angry: "scared", sad: "sad", think: "think", smug: "angry", happy: "happy", scared: "scared", neutral: "neutral" };
 const DEFAULT_CAST = { character: "vee", emotion: "neutral", pose: "idle", backdrop: "city" };
 function placeChar(el, id, t, o) {
   // o: x (left px), side (-1 enters from left, 1 from right), scale, emotion, pose, uid, speaking, beatAt
   const enter = easeOut(Math.min(1, (t - (o.delay || 0)) / 0.5));
   const h = o.beatAt == null ? 1 : Math.min(1, (t - o.beatAt) / 0.45);
   const hop = Math.sin(h * Math.PI);  // hop with squash on each beat
-  const mouth = o.speaking ? 0.25 + 0.75 * Math.abs(Math.sin(t * 17 + o.uid)) : 0;
+  const en = o.energy == null ? 0.7 : o.energy;  // from the line's delivery: an urgent line moves more than a hushed one
+  const mm = o.speaking ? mouthAt(t) : { open: 0, shape: 0 };
   const custom = (SCENE.styles || {})[id];
-  el.innerHTML = drawCharacter(id, t, { mouth, emotion: o.emotion, pose: o.pose, uid: o.uid, look: [o.lookX || 0, 0], custom });
+  el.innerHTML = drawCharacter(id, t, { mouth: mm.open, shape: mm.shape, nod: o.speaking ? nodAt(t) : 0, prop: o.prop, emotion: o.emotion, pose: o.pose, uid: o.uid, look: [o.lookX || 0, 0], custom, energy: en });
   el.style.left = o.x + "px";
   el.style.width = 600 * o.scale + "px";
   el.style.height = 624 * o.scale + "px";
   el.style.top = 1800 - 624 * o.scale + "px";
   el.style.opacity = String(Math.min(1, enter * 1.4));
-  el.style.transform = `translate(${(1 - enter) * o.side * 520 + Math.sin(t * 0.9 + o.uid) * 22}px, ${Math.sin(t * 3 + o.uid) * 6 - hop * 70}px) rotate(${Math.sin(t * 1.8 + o.uid) * 2.5}deg) scale(${1 - hop * 0.05}, ${1 + hop * 0.08})`;
+  el.style.transform = `translate(${(1 - enter) * o.side * 520 + Math.sin(t * 0.9 + o.uid) * (10 + 18 * en)}px, ${Math.sin(t * 3 + o.uid) * (3 + 6 * en) - hop * (40 + 50 * en)}px) rotate(${Math.sin(t * 1.8 + o.uid) * (1 + 2.5 * en) + (o.speaking ? Math.sin(t * 5.3 + o.uid) * 1.2 : 0)}deg) scale(${1 - hop * 0.05}, ${1 + hop * 0.08})`;
 }
 
 function renderArt(t) {
@@ -148,24 +183,30 @@ function renderArt(t) {
   document.getElementById("bg").innerHTML = BACKDROPS.draw(cast.backdrop, t + i * 7);
   document.querySelector("#progress div").style.width = `${100 * (i + Math.min(1, t / (SCENE.duration_seconds || 1))) / total}%`;
   const speaking = (SCENE.words || []).some(w => t >= w.start && t < w.end);
+  const energy = TONE_ENERGY[(SCENE.delivery || {}).tone] ?? 0.7;
+  // slow camera push-in on the backdrop (a different drift every scene), so a still background never feels frozen
+  const dur = SCENE.duration_seconds || 1, bgEl = document.getElementById("bg");
+  bgEl.style.transform = `translate(${Math.sin(t * 0.5 + i) * 16}px, ${Math.cos(t * 0.37 + i * 2) * 10}px) scale(${1.03 + 0.07 * Math.min(1, t / dur)})`;
   const beat = (SCENE.beats || []).filter(x => x.at <= t).pop();
   const side = i % 2 ? 1 : -1;
   const second = cast.second && (CHARACTERS[cast.second] || (SCENE.styles || {})[cast.second]);
   const c2 = document.getElementById("ch2");
   if (second) {
-    placeChar(document.getElementById("ch1"), cast.character, t, { x: -10, side: -1, scale: 0.95, emotion: cast.emotion, pose: cast.pose, uid: 1, speaking, lookX: 1, beatAt: beat && beat.at });
-    placeChar(c2, cast.second, t, { x: 520, side: 1, scale: 0.95, emotion: cast.second === "shade" ? "angry" : "smug", pose: "fists", uid: 2, speaking: false, lookX: -1, delay: 0.12 });
+    placeChar(document.getElementById("ch1"), cast.character, t, { x: -10, side: -1, scale: 0.95, emotion: cast.emotion, pose: cast.pose, prop: cast.prop, uid: 1, speaking, lookX: 1, beatAt: beat && beat.at, energy });
+    placeChar(c2, cast.second, t, { x: 520, side: 1, scale: 0.95, emotion: cast.second === "shade" ? "angry" : (REACT[cast.emotion] || "smug"), pose: cast.second === "shade" ? "fists" : "idle", uid: 2, speaking: false, lookX: -1, delay: 0.12, energy: energy * 0.7 });
   } else {
-    placeChar(document.getElementById("ch1"), cast.character, t, { x: side > 0 ? 330 : 60, side, scale: 1.15, emotion: cast.emotion, pose: cast.pose, uid: 1, speaking, lookX: -side, beatAt: beat && beat.at });
+    placeChar(document.getElementById("ch1"), cast.character, t, { x: side > 0 ? 330 : 60, side, scale: 1.15, emotion: cast.emotion, pose: cast.pose, prop: cast.prop, uid: 1, speaking, lookX: -side, beatAt: beat && beat.at, energy });
     c2.innerHTML = ""; c2.style.opacity = "0";
   }
   // name tag under every saved (library) character, so viewers learn the recurring cast
   const tagFor = (el, id, x, w) => {
-    const info = (SCENE.styles || {})[id];
-    if (!info || !SCENE.names || !SCENE.names[id]) { el.style.display = "none"; return; }
-    el.textContent = SCENE.names[id];
+    const info = (SCENE.styles || {})[id], intro = (SCENE.intro || {})[id];
+    const saved = info && SCENE.names && SCENE.names[id];
+    if (!saved && !intro) { el.style.display = "none"; return; }
+    el.textContent = intro || SCENE.names[id];  // first appearance: "Spark - the hero"; saved characters keep their name tag in every scene
     el.style.display = "block"; el.style.left = x + "px"; el.style.width = w + "px";
-    el.style.opacity = String(Math.min(1, Math.max(0, (t - 0.3) / 0.3)));
+    const fadeIn = Math.min(1, Math.max(0, (t - 0.3) / 0.3)), fadeOut = intro && !saved ? Math.min(1, Math.max(0, (3.0 - t) / 0.35)) : 1;
+    el.style.opacity = String(fadeIn * fadeOut);
   };
   if (second) {
     tagFor(document.getElementById("tag1"), cast.character, 130, 300);

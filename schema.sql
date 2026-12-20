@@ -334,3 +334,16 @@ CREATE TABLE IF NOT EXISTS ig_posts (
 CREATE INDEX IF NOT EXISTS idx_ig_posts_status ON ig_posts(status, run_at);
 CREATE TABLE IF NOT EXISTS ig_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, words TEXT NOT NULL, reply TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, hits INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ig_comment_seen (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, action TEXT NOT NULL DEFAULT '');
+
+-- v5.18 Daily Instagram autopilot (src/instagram/daily.ts). ig_pool = photos/videos Boss sent (Telegram or https link) waiting to be posted; ig_daily = one row per planned slot of a day (the row is claimed BEFORE anything is queued, so a slot is never planned twice).
+CREATE TABLE IF NOT EXISTS ig_pool (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, src TEXT NOT NULL, ref TEXT NOT NULL, thumb TEXT NOT NULL DEFAULT '', uniq TEXT NOT NULL DEFAULT '',
+  mime TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new',
+  post_id INTEGER, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_ig_pool_status ON ig_pool(status, kind, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ig_pool_uniq ON ig_pool(uniq) WHERE uniq <> '';
+CREATE TABLE IF NOT EXISTS ig_daily (
+  day TEXT NOT NULL, slot TEXT NOT NULL, kind TEXT NOT NULL, run_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'claimed',
+  pool_id INTEGER, post_id INTEGER, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, PRIMARY KEY (day, slot)
+);

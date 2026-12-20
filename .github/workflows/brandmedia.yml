@@ -1,0 +1,45 @@
+name: Instagram auto media
+
+# KIRA asks "what is missing?" (GET /ingest/igmedia/plan) and this job makes exactly that: photo cards and Hindi-voice reels with music (shorts/brandmedia/).
+# Each file is sent silently to the owner's Telegram chat (only to get a file id) and registered with KIRA, which posts it at the daily times.
+# It makes nothing while the daily autopilot is OFF (/igdaily on), so it is safe to leave scheduled. Two runs a day because GitHub's scheduler can be late.
+on:
+  schedule:
+    - cron: '30 22 * * *'   # 04:00 IST
+    - cron: '30 4 * * *'    # 10:00 IST (retry / top-up)
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'Dry run: make the files, upload nothing (they are attached to the run)'
+        required: false
+        default: 'false'
+concurrency: { group: brandmedia, cancel-in-progress: false }
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: shorts } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        working-directory: .
+      - run: pip install -r requirements.txt && python -m playwright install --with-deps chromium
+      - name: Make and register
+        env:
+          KIRA_URL: ${{ secrets.KIRA_URL }}
+          INGEST_KEY: ${{ secrets.INGEST_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          OWNER_CHAT_ID: ${{ secrets.OWNER_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DRY: ${{ github.event.inputs.dry }}
+        run: |
+          if [ "$DRY" = "true" ]; then python -m brandmedia.make --dry; else python -m brandmedia.make; fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event.inputs.dry == 'true' }}
+        with: { name: brandmedia-dry, path: shorts/output/brandmedia/*.mp4 shorts/output/brandmedia/*.jpg, retention-days: 3 }

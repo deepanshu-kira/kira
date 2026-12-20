@@ -4,13 +4,15 @@ import { safeEqual } from './security/auth.ts';
 import { upsertJobs, MAX_INGEST, jobKey, setStatus } from './jobs/store.ts';
 import { autoAllowed, autoAppliedToday, autoPlan, getAutoApply } from './jobs/autoapply.ts';
 import { saveAutoResult } from './jobs/autorun.ts';
-import { dropSession, isSite, listSessions, loadSession, saveSession, SESSION_SITES } from './jobs/sessions.ts';
+import { dropSession, isSite, listSessions, loadSession, markVerified, saveSession, SESSION_SITES } from './jobs/sessions.ts';
+import { autoSkipReason } from './jobs/platforms.ts';
 import { proactive } from './friday/notify.ts';
 import { sendReview } from './shorts/review.ts';
 import { recordShort, saveQueue } from './shorts/store.ts';
 import { loadResumeFile } from './jobs/resumefile.ts';
 import { nextIdea } from './shorts/ideas.ts';
 import { isReady, loadProfile, toSearchProfile } from './jobs/profile.ts';
+import { autogenAdd, autogenPlan } from './instagram/autogen.ts';
 
 // v5.16: the two routes the GitHub pipelines call. They are NOT device routes: they use the shared INGEST_KEY (x-ingest-key header).
 // Without INGEST_KEY (16+ characters) the routes do not exist (404). Bodies are size-limited, every field is cleaned before it is stored.
@@ -23,6 +25,23 @@ async function authed(env: Env, header: string | undefined): Promise<'ok' | 'off
 }
 
 export function mountIngest(app: Hono<{ Bindings: Env }>): void {
+  // v5.19: the GitHub media pipeline (shorts/brandmedia) asks what Instagram needs, then registers what it made.
+  app.get('/ingest/igmedia/plan', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    return c.json(await autogenPlan(c.env));
+  });
+  app.post('/ingest/igmedia', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    const body = await c.req.text();
+    if (body.length > 20_000) return c.text('too large', 413);
+    let b: any; try { b = JSON.parse(body); } catch { return c.json({ ok: false, error: 'bad json' }, 400); }
+    try { const id = await autogenAdd(c.env, b); return c.json({ ok: true, id, duplicate: id === null }); } catch (e) { return c.json({ ok: false, error: String((e as Error).message ?? e).slice(0, 160) }, 422); }
+  });
+
   app.post('/ingest/jobs', async (c) => {
     const a = await authed(c.env, c.req.header('x-ingest-key'));
     if (a === 'off') return c.text('not found', 404);
@@ -44,7 +63,10 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     const claim = b.state === 'claim';
     const row = await c.env.DB.prepare('SELECT id,status,title,company,apply_link FROM jobs WHERE key=?').bind(jobKey(String(b.company ?? ''), String(b.title ?? ''))).first<{ id: number; status: string; title: string; company: string; apply_link: string }>();
     if (!row || row.status !== (claim ? 'new' : 'queued')) return c.json({ ok: false });
-    if (claim && (!autoAllowed(row.apply_link, (await listSessions(c.env)).map((x) => x.site)) || (await autoAppliedToday(c.env)) >= (await getAutoApply(c.env)).limit)) return c.json({ ok: false });
+    if (claim) { // the single gate: supported site, Boss's own rules (site off, company block, title words) and the daily cap
+      const cfg = await getAutoApply(c.env);
+      if (!autoAllowed(row.apply_link, (await listSessions(c.env)).map((x) => x.site)) || autoSkipReason(row, cfg) || (await autoAppliedToday(c.env)) >= cfg.limit) return c.json({ ok: false });
+    }
     const applied = b.state === 'applied';
     await setStatus(c.env, row.id, applied ? 'applied' : 'queued', applied ? 'auto applied' : 'manual apply karo (auto check)');
     if (applied) await proactive(c.env, 'jobs', `Auto apply ho gaya, Boss: ${row.company} (${row.title}). 7 din tak jawab na aaye to yaad dilaungi.`, 'silent').catch(() => 'held');
@@ -60,6 +82,7 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     if (body.length > 450_000) return c.text('too large', 413);
     let b: any; try { b = JSON.parse(body); } catch { return c.json({ ok: false, error: 'bad json' }, 400); }
     if (!isSite(b?.site)) return c.json({ ok: false, error: 'unknown site' }, 400);
+    if (b.verified === true) { await markVerified(c.env, b.site); return c.json({ ok: true }); }
     if (b.expired === true) {
       await dropSession(c.env, b.site);
       await proactive(c.env, 'jobs', `${SESSION_SITES[b.site].label} ka login expire ho gaya, Boss. Computer par "python login_once.py ${b.site}" dobara chalao, tab auto apply wahan phir chalega.`, 'normal').catch(() => 'held');
@@ -102,7 +125,8 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     if (a === 'off') return c.text('not found', 404);
     if (a === 'no') return c.text('forbidden', 403);
     const { profile } = await loadProfile(c.env);
-    return c.json({ b64: await loadResumeFile(c.env), name: profile.name, email: profile.email, phone: profile.phone });
+    // the extra answers let the pipeline fill common form fields (LinkedIn, salary, notice period); anything it cannot match stays for Boss
+    return c.json({ b64: await loadResumeFile(c.env), name: profile.name, email: profile.email, phone: profile.phone, linkedin: profile.linkedin, github: profile.github, portfolio: profile.portfolio, expected_ctc: profile.expected_ctc, current_ctc: profile.current_ctc, notice_period: profile.notice_period, location: profile.locations?.[0] ?? '' });
   });
 
   // The daily pipeline asks: "has Boss queued an idea for me?" It is NOT marked used here; it is marked when that Short is recorded,

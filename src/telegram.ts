@@ -13,6 +13,9 @@ import { lifeCommand } from './life/commands.ts';
 import { fitCommand } from './fitness/commands.ts';
 import { startConnect, finishConnect, disconnect, isConnected, writeEnabled } from './google/client.ts';
 import { startConnect as igStart, igOauthReady, igStatus } from './instagram/client.ts';
+import { igDailyCommand } from './instagram/dailycmd.ts';
+import { ingestTelegram } from './instagram/pool.ts';
+import { stockText } from './instagram/daily.ts';
 import { createPairCode, listDevices, revokeDevice } from './app/devices.ts';
 import { waAllow, waList } from './app/wa.ts';
 import { sendBackup } from './app/backup.ts';
@@ -100,6 +103,7 @@ Seedha likho ya VOICE MESSAGE bhejo (koi / command type karne ki zaroorat nahi):
 /backup - abhi backup file maango (har Sunday apne-aap)
 /disconnect_google - Google hatao
 /connect_instagram - Instagram page jodo (dashboard ke Instagram tab ke liye)
+/igdaily - roz 2 photo + 1 reel apne-aap post (/igdaily help se poori list), /igpool - bheji hui photo/reels ka stock
 KIRA STOP / KIRA START - sab automation band / chalu`;
 
 export async function handleUpdate(env: Env, update: any): Promise<void> {
@@ -145,7 +149,8 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
   let text: string = (msg?.text ?? '').trim();
   const voice = msg?.voice ?? msg?.audio;
   const photo = Array.isArray(msg?.photo) && msg.photo.length ? msg.photo : null;
-  if (!text && !voice && !photo) { await sendMessage(env, chatId, 'Boss, text, voice message ya bill ki photo bhejo. Baaki cheezein abhi nahi samajh pati.'); return; }
+  const hasFile = !!(msg?.video || msg?.document);
+  if (!text && !voice && !photo && !hasFile) { await sendMessage(env, chatId, 'Boss, text, voice message ya bill ki photo bhejo. Baaki cheezein abhi nahi samajh pati.'); return; }
 
   const up = text.toUpperCase();
   if (up === 'KIRA STOP') {
@@ -157,6 +162,15 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
     await sendMessage(env, chatId, 'Wapas online, Boss.'); return;
   }
   if (await isStopped(env)) { await sendMessage(env, chatId, 'STOP mode on hai. "KIRA START" bhejo.'); return; }
+
+  // v5.18: Instagram pool. A video (or a photo whose caption starts with "ig", or any photo in /igin mode) is a post for the daily autopilot, not a bill.
+  if (!text && !voice && (photo || hasFile)) {
+    try {
+      const r = await ingestTelegram(env, msg, async () => stockText(env));
+      if (r !== null) { await sendMessage(env, chatId, r); return; }
+    } catch (e) { await sendMessage(env, chatId, String((e as Error).message ?? e).slice(0, 200)); return; }
+    if (!photo) { await sendMessage(env, chatId, 'Boss, ye file main nahi samajh pati. Reel ke liye video bhejo, photo ke caption mein "ig" likho, ya bill ki photo bhejo.'); return; }
+  }
 
   // Voice message: turned into text and then handled exactly like something Boss typed ("mera portfolio dikhao", "approve kar do" ...).
   if (!text && voice) {
@@ -264,6 +278,9 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
 
   const jobs = await jobsCommand(env, text);
   if (jobs !== null) { await sendMessage(env, chatId, jobs, /^\/jobs?\s+apply/i.test(text) && /jobs done all/.test(jobs) ? JOBS_DONE_MARKUP : undefined); return; }
+
+  const igd = await igDailyCommand(env, text); // v5.18 daily Instagram autopilot (Boss's own typed commands, no AI)
+  if (igd !== null) { await sendMessage(env, chatId, igd); return; }
 
   const short = await shortsCommand(env, text);
   if (short !== null) { await sendMessage(env, chatId, short); return; }

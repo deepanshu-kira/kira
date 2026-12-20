@@ -47,6 +47,23 @@ export async function addRule(env: Env, wordsIn: string, replyIn: string): Promi
   if (((await env.DB.prepare('SELECT COUNT(*) AS n FROM ig_rules').first<{ n: number }>())?.n ?? 0) >= MAX_RULES) throw new Error(`${MAX_RULES} se zyada rules nahi ho sakte.`);
   return Number((await env.DB.prepare('INSERT INTO ig_rules(words,reply,active,created_at) VALUES(?,?,1,?)').bind(words, reply, Date.now()).run()).meta.last_row_id);
 }
+export async function editRule(env: Env, id: number, wordsIn: string, replyIn: string): Promise<boolean> {
+  const words = clip(String(wordsIn ?? '').replace(/\n+/g, ','), 200).replace(/[<>]/g, '').trim(), reply = clip(replyIn, 600).replace(/[<>]/g, '').trim();
+  if (!words || !reply) throw new Error('Rule ke liye shabd aur jawab dono chahiye.');
+  return ((await env.DB.prepare('UPDATE ig_rules SET words=?, reply=? WHERE id=?').bind(words, reply, id).run()).meta.changes ?? 0) === 1;
+}
+/** "Test karo": what WOULD happen to this comment text. Nothing is sent or changed. */
+export function testComment(text: string, rules: IgRule[], hideOn: boolean, username = 'dost'): { rule: { id: number; words: string } | null; reply: string; spam: boolean; hides: boolean; all: string[] } {
+  const clean = String(text ?? '').slice(0, 400);
+  const rule = matchRule(clean, rules);
+  const spam = looksSpam(clean);
+  return {
+    rule: rule ? { id: rule.id, words: rule.words } : null,
+    reply: rule ? fillReply(rule.reply, username, () => 0) : '',
+    all: rule ? rule.reply.split(/\s\|\s/).map((s) => s.trim().replace(/\{name\}/gi, '@' + username)).filter(Boolean) : [],
+    spam, hides: spam && hideOn,
+  };
+}
 export async function setRuleActive(env: Env, id: number, on: boolean): Promise<void> { await env.DB.prepare('UPDATE ig_rules SET active=? WHERE id=?').bind(on ? 1 : 0, id).run(); }
 export async function deleteRule(env: Env, id: number): Promise<boolean> { return ((await env.DB.prepare('DELETE FROM ig_rules WHERE id=?').bind(id).run()).meta.changes ?? 0) === 1; }
 

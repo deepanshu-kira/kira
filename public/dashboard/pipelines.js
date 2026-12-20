@@ -16,7 +16,7 @@ const plSafeUrl = (u) => (/^https:\/\//i.test(String(u || '')) ? String(u) : '')
 // ================================================================= JOBS
 const JOB_STATUS = [['new', 'Naya'], ['queued', 'Queue mein'], ['applied', 'Applied'], ['replied', 'Jawab aaya'], ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Reject'], ['ignored', 'Chhoda']];
 const JOB_LABEL = Object.fromEntries(JOB_STATUS);
-const jobsState = { status: 'new', min: 0, q: '', applyMin: 60, opened: 0, queue: [] };
+const jobsState = { status: 'new', min: 0, q: '', applyMin: 60, opened: 0, queue: [], plat: null };
 
 function jobPill(status) {
   const good = status === 'interview' || status === 'offer', bad = status === 'rejected';
@@ -25,7 +25,8 @@ function jobPill(status) {
 
 async function jobsTab(v) {
   const qs = new URLSearchParams({ status: jobsState.status, min: String(jobsState.min || 0), q: jobsState.q || '', limit: '80' });
-  const [d, pv, auto] = await Promise.all([getJson('/jobs?' + qs), getJson('/jobs/profile'), getJson('/jobs/auto-apply')]);
+  const [d, pv, auto, plat] = await Promise.all([getJson('/jobs?' + qs), getJson('/jobs/profile'), getJson('/jobs/auto-apply'), getJson('/jobs/platforms')]);
+  jobsState.plat = plat.error ? null : plat;
   if (d.error) return v.append(card('briefcase', 'Jobs', el('p', { class: 'dim' }, d.error)));
   const c = d.counts || {};
   const refresh = () => openTab('Jobs', true);
@@ -46,6 +47,9 @@ async function jobsTab(v) {
 
   // ---- auto apply (v5.17): one switch. When it is on, the job finder applies to every good new job the moment it finds it.
   if (!auto.error) v.append(autoApplyCard(auto, refresh));
+  if (!plat.error) v.append(loginCard(plat, refresh));
+  if (!auto.error && !plat.error) v.append(await autoRulesCard(auto, plat, refresh));
+  const stats = await jobStatsCard(); if (stats) v.append(stats);
 
   // ---- one-click apply
   const minInput = plSelect([['80', '80%+ (sabse acche)'], ['70', '70%+'], ['60', '60%+'], ['50', '50%+'], ['40', '40%+']], String(jobsState.applyMin), 'Kam se kam match');
@@ -180,14 +184,19 @@ function jobRow(j, refresh, compact) {
   sel.addEventListener('change', async () => {
     try { await plPost(`/jobs/${j.id}/status`, { status: sel.value }); toast(`${j.company}: ${JOB_LABEL[sel.value]}`); refresh(); } catch (e) { toast(String(e.message || e), 'bad'); sel.value = j.status; }
   });
+  const route = jobsState.plat ? jobRoute(j, jobsState.plat) : null;
+  const panel = jobDetailPanel(j, route, refresh);
   return el('div', { class: 'li', style: 'flex-wrap:wrap' },
     el('div', { class: 'body grow' },
       el('b', {}, j.title), el('div', { class: 'dim' }, [j.company, j.location, j.salary].filter(Boolean).join(' · ')),
+      route ? el('span', { class: 'pill ' + (ROUTE_CLS[route.mode] || '') }, route.label) : null,
       el('div', { class: 'faint' }, `${j.match_pct}% match · ${j.source || 'job site'}${j.skills ? ' · ' + j.skills : ''}${j.note ? ' · ' + j.note : ''}`)),
     jobPill(j.status),
     url ? el('a', { class: 'btn sm', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Apply') : el('span', { class: 'faint' }, 'link nahi'),
     j.status === 'new' || j.status === 'queued' ? plButton('Mark as applied', async () => { await plPost(`/jobs/${j.id}/status`, { status: 'applied' }); toast(`${j.company}: Applied`); refresh(); }, 'sm') : null,
-    compact ? null : sel);
+    compact ? null : sel,
+    el('button', { type: 'button', class: 'pill', onclick: () => { panel.hidden = !panel.hidden; } }, 'Details'),
+    el('div', { style: 'flex:1 1 100%' }, panel));
 }
 
 // ================================================================= SHORTS
@@ -378,4 +387,126 @@ function profileCard(pv, refresh) {
     }, 'ghost sm', 'x') : null),
     copies.length ? el('div', { class: 'stack' }, el('div', { class: 'lbl' }, 'Apply form mein chahiye? Dabao, copy ho jayega'), el('div', { class: 'row' }, copies)) : null,
   ], null, pv.ready ? '' : 'hl');
+}
+
+// ================================================================= JOBS v5.21: login per site, auto apply rules, preview, stats, job details
+// Client copy of the server's route logic (src/jobs/platforms.ts) so every job row can say what will happen to it.
+function jobRoute(j, plat) {
+  let host = ''; try { const u = new URL(j.apply_link); if (u.protocol === 'https:') host = u.hostname.toLowerCase(); } catch { /* no link */ }
+  if (!j.apply_link) return { mode: 'none', label: 'Link nahi hai' };
+  const list = (plat && plat.platforms) || [];
+  const p = list.find((x) => x.hosts.some((h) => host === h || host.endsWith('.' + h))) || list.find((x) => String(j.source || '').toLowerCase().includes(x.key));
+  if (!p) return { mode: 'manual', label: 'Khud apply karo' };
+  if (p.mode === 'blocked') return { mode: 'blocked', label: p.label + ': khud apply', p };
+  if ((plat.off || []).includes(p.key) && (p.mode === 'form' || p.mode === 'session')) return { mode: 'off', label: p.label + ': auto apply band', p };
+  if (p.mode === 'form') return { mode: 'auto', label: 'Auto apply ho sakta hai', p };
+  if (p.mode === 'session') return p.session && p.session.connected ? { mode: 'auto', label: `Auto apply (${p.label} login connected)`, p } : { mode: 'login-needed', label: `${p.label} login connect karo`, p };
+  return { mode: 'manual', label: p.label + ': khud apply', p };
+}
+const ROUTE_CLS = { auto: 'ok', 'login-needed': 'bad', blocked: '', manual: '', off: '', none: '' };
+
+// One card: for every job site, does it need a login, what can KIRA do, is the login saved, and how to connect it (paste cookies, no terminal).
+function loginCard(plat, refresh) {
+  const rows = plat.platforms.filter((p) => p.mode !== 'form');
+  const box = el('div', { class: 'list' });
+  const dayLeft = (t) => (t ? Math.max(0, Math.round((t - Date.now()) / 86_400_000)) : 0);
+  for (const p of rows) {
+    const s = p.session, on = !!(s && s.connected);
+    const status = p.mode === 'blocked' ? el('span', { class: 'pill' }, 'Kabhi automate nahi') : p.mode === 'manual' ? el('span', { class: 'pill' }, 'Khud apply') : on ? el('span', { class: 'pill ok' }, el('i', { class: 'dot' }), 'Connected') : el('span', { class: 'pill bad' }, 'Login chahiye');
+    const detail = [];
+    if (on) {
+      detail.push(`Save: ${ago(s.saved_at)} (${s.source === 'paste' ? 'cookies paste' : 'login_once.py'})`);
+      if (s.expires_at) detail.push(`cookies ~${dayLeft(s.expires_at)} din chalenge (site pehle logout kar sakti hai)`);
+      detail.push(s.verified_at ? `pichhli baar kaam kiya: ${ago(s.verified_at)}` : 'abhi tak auto apply mein test nahi hua');
+    }
+    if (p.waiting) detail.push(`${p.waiting} job intezaar mein`);
+    const paste = el('textarea', { rows: '4', placeholder: 'Yahan cookies paste karo (Cookie-Editor > Export > JSON, ya "name=value; name2=value2")', 'aria-label': p.label + ' cookies', spellcheck: 'false', autocapitalize: 'off' });
+    const pasteBox = el('div', { class: 'ig-edit', hidden: true }, [
+      el('div', { class: 'steps' }, [
+        el('div', { class: 'st' }, el('i', {}, '1'), el('span', {}, `Apne browser mein ${p.label} par login karo (password/OTP/captcha aapke).`)),
+        el('div', { class: 'st' }, el('i', {}, '2'), el('span', {}, 'Cookie-Editor extension kholo > Export > JSON copy karo (ya DevTools > Network > koi request > Cookie header copy karo).')),
+        el('div', { class: 'st' }, el('i', {}, '3'), el('span', {}, 'Neeche paste karke "Save" dabao. Sirf ' + p.label + ' ke cookies rakhe jate hain, baaki hat jate hain. Password KIRA ko kabhi nahi milta.')),
+      ]),
+      paste,
+      el('div', { class: 'row' }, [
+        plButton('Login save karo', async () => {
+          if (!paste.value.trim()) throw new Error('Pehle cookies paste karo.');
+          const r = await plPost('/jobs/sessions/save', { site: p.key, cookies: paste.value, confirm: true });
+          paste.value = ''; toast(`${p.label} connected (${r.kept} cookies).`); refresh();
+        }, 'pri', 'check'),
+        p.loginUrl ? el('a', { class: 'btn sm', href: plSafeUrl(p.loginUrl), target: '_blank', rel: 'noopener noreferrer' }, icon('external'), p.label + ' kholo') : null,
+      ]),
+    ]);
+    box.append(el('div', { class: 'li', style: 'flex-wrap:wrap' }, el('div', { class: 'body grow', style: 'flex:1 1 14rem' },
+      el('div', { class: 'row' }, el('b', {}, p.label), status),
+      el('div', { class: 'faint' }, p.note), detail.length ? el('div', { class: 'faint' }, detail.join(' · ')) : null,
+      el('div', { class: 'row' }, [
+        p.mode === 'session' && plat.can_store ? plButton(on ? 'Naya login paste karo' : 'Login connect karo', async () => { pasteBox.hidden = !pasteBox.hidden; }, on ? 'ghost sm' : 'pri sm', 'upload') : null,
+        p.mode === 'session' ? el('button', { type: 'button', class: 'pill', onclick: () => copyText('python login_once.py ' + p.key) }, 'Terminal command copy: python login_once.py ' + p.key) : null,
+        on ? plButton('Login hatao', async () => { if (!(await confirmDialog(p.label + ' ka login hatao?', 'Auto apply is site par ruk jayega.', 'Haan, hatao'))) return; await plPost('/jobs/sessions/delete', { site: p.key }); toast('Login hata diya'); refresh(); }, 'ghost sm', 'trash') : null,
+      ]), pasteBox)));
+  }
+  return card('shield', 'Login kahan chahiye', [
+    el('p', { class: 'dim' }, plat.can_store
+      ? 'Company forms (Greenhouse, Lever) par login nahi chahiye. Naukri, Internshala, Foundit, Shine par ek baar login connect karo to ek-click Apply wale jobs auto apply honge. Baaki sites par captcha/OTP ki wajah se aap khud apply karte ho. LinkedIn par automation account ke liye khatarnaak hai, isliye KIRA wahan kabhi apply nahi karti.'
+      : 'Login save karne ke liye Worker mein TOKEN_ENC_KEY secret set karo (32 random bytes, base64). Uske bina KIRA login store nahi karti.'),
+    box,
+  ], null, rows.some((p) => p.mode === 'session' && !(p.session && p.session.connected) && p.waiting) ? 'hl' : '');
+}
+
+// Boss's own rules for auto apply + "Ab kya hoga" preview + test run
+async function autoRulesCard(auto, plat, refresh) {
+  const pv = await getJson('/jobs/auto-apply/preview?limit=25');
+  const autoSites = plat.platforms.filter((p) => p.mode === 'form' || p.mode === 'session');
+  const offSet = new Set(plat.off || []);
+  const siteBox = el('div', { class: 'chips ig-tags', role: 'group', 'aria-label': 'Kin sites par auto apply' }, autoSites.map((p) => {
+    const b = el('button', { class: 'chip' + (offSet.has(p.key) ? '' : ' on'), type: 'button', 'aria-pressed': String(!offSet.has(p.key)) }, p.label.replace(' (company forms)', ''));
+    b.addEventListener('click', () => { if (offSet.has(p.key)) offSet.delete(p.key); else offSet.add(p.key); b.classList.toggle('on', !offSet.has(p.key)); b.setAttribute('aria-pressed', String(!offSet.has(p.key))); });
+    return b;
+  }));
+  const block = el('input', { value: (auto.block || []).join(', '), placeholder: 'Company jahan apply NAHI karna (comma se): tcs, wipro', 'aria-label': 'Block companies', maxlength: '600' });
+  const words = el('input', { value: (auto.words || []).join(', '), placeholder: 'Title mein ye shabd ho to skip: intern, trainee, sales', 'aria-label': 'Skip words', maxlength: '600' });
+  const MODE = { auto: ['ok', 'Apply hoga'], 'login-needed': ['bad', 'Login chahiye'], manual: ['', 'Khud'], blocked: ['', 'Khud (LinkedIn)'], off: ['', 'Site band'], skip: ['', 'Rule se skip'], none: ['', 'Link nahi'] };
+  return card('sliders', 'Auto apply ke niyam aur preview', [
+    el('div', { class: 'lbl' }, 'Kin sites par auto apply chale (tap = on/off)'), siteBox,
+    el('div', { class: 'two' }, [field('Block companies', block), field('Skip words (title)', words)]),
+    el('div', { class: 'row' }, [plButton('Niyam save karo', async () => { await plPost('/jobs/auto-apply', { off: [...offSet], block: block.value, words: words.value }); toast('Niyam save ho gaye'); refresh(); }, 'pri', 'check'),
+      plButton('Test run (submit nahi karega)', async () => {
+        if (!(await confirmDialog('Test run chalayein?', 'KIRA forms bharke dekhegi par Submit KUCH nahi dabayegi, aur koi job apply nahi hoga. Result yahin dikhega.', 'Haan, test karo', false))) return;
+        const r = await plPost('/jobs/auto-apply/run', { dry: true }); toast(r.message, r.ok ? undefined : 'bad'); refresh();
+      }, 'ghost', 'check')]),
+    el('div', { class: 'lbl' }, `Ab kya hoga: ${pv.will_apply || 0} job auto apply honge (limit tak)`),
+    (pv.rows || []).length ? el('div', { class: 'list' }, pv.rows.map((r) => el('div', { class: 'li' }, el('span', { class: 'pill ' + (MODE[r.mode] || ['', ''])[0] }, (MODE[r.mode] || ['', r.mode])[1]),
+      el('div', { class: 'body grow' }, el('b', {}, r.title), el('div', { class: 'faint' }, `${r.company} · ${r.match_pct}% · ${r.skip || r.label}`))))) : el('p', { class: 'dim' }, `${auto.min}%+ match ka koi naya job abhi nahi hai.`),
+  ]);
+}
+
+async function jobStatsCard() {
+  const s = await getJson('/jobs/stats');
+  if (s.error) return null;
+  const max = Math.max(1, ...s.days.map((d) => d.auto + d.hand));
+  const bars = el('div', { class: 'row', style: 'align-items:flex-end;gap:4px;height:64px' }, s.days.map((d) => el('div', { title: `${d.day}: ${d.auto} auto, ${d.hand} haath se`, style: `flex:1;min-width:6px;height:${Math.max(4, Math.round(((d.auto + d.hand) / max) * 60))}px;border-radius:3px;background:${d.auto ? 'var(--accent)' : 'var(--hair)'}` })));
+  return card('chart', 'Apply ka hisaab', [
+    el('div', { class: 'row' }, [el('span', { class: 'pill' }, `Kul apply: ${s.applied_total}`), el('span', { class: 'pill ' + (s.reply_rate >= 10 ? 'ok' : '') }, `Jawab aaya: ${s.reply_rate}%`), el('span', { class: 'pill' }, `Interview: ${s.counts.interview}`), el('span', { class: 'pill ok' }, `Offer: ${s.counts.offer}`)]),
+    el('div', { class: 'lbl' }, 'Pichhle 14 din (roz kitne apply hue, gaadha = auto)'), bars,
+    s.by_source.length ? el('div', { class: 'list' }, s.by_source.map((x) => el('div', { class: 'li' }, el('div', { class: 'body grow' }, el('b', {}, x.source || 'unknown'), el('div', { class: 'faint' }, `${x.n} job · avg match ${x.avg}% · ${x.applied} apply · ${x.replies} jawab`))))) : null,
+    s.followups_due.length ? el('div', { class: 'stack' }, el('div', { class: 'lbl' }, `Follow-up ka time aa gaya (${s.followups_due.length})`), el('div', { class: 'list' }, s.followups_due.map((j) => el('div', { class: 'li' }, el('div', { class: 'body grow' }, el('b', {}, j.title), el('div', { class: 'faint' }, `${j.company} · ${j.status}`)))))) : null,
+  ]);
+}
+
+// Details of one job: full text, apply route, note, follow-up. Everything from the job site is written with textContent only.
+function jobDetailPanel(j, route, refresh) {
+  const note = el('input', { value: j.note || '', placeholder: 'Apna note (recruiter ka naam, kya baat hui)', 'aria-label': 'Note', maxlength: '300' });
+  const fu = plSelect([['', 'Follow-up badlo'], ['3', '3 din baad'], ['7', '7 din baad'], ['14', '14 din baad'], ['0', 'Follow-up hatao']], '', 'Follow-up');
+  fu.addEventListener('change', async () => { if (fu.value === '') return; try { await plPost(`/jobs/${j.id}/followup`, { days: Number(fu.value) }); toast('Follow-up set'); refresh(); } catch (e) { toast(String(e.message || e), 'bad'); } });
+  const url = plSafeUrl(j.apply_link);
+  return el('div', { class: 'ig-edit', hidden: true }, [
+    route ? el('div', { class: 'row' }, el('span', { class: 'pill ' + (ROUTE_CLS[route.mode] || '') }, route.label), route.p && route.mode !== 'auto' ? el('span', { class: 'faint' }, route.p.note) : null) : null,
+    j.skills ? el('div', { class: 'faint' }, 'Skills: ' + j.skills) : null,
+    j.description ? el('div', { class: 'pre' }, j.description) : el('p', { class: 'dim' }, 'Is job ka description nahi mila.'),
+    el('div', { class: 'faint' }, [j.posted ? 'Posted: ' + j.posted : '', j.applied_at ? 'Applied: ' + when(j.applied_at) : '', j.followup_at ? 'Follow-up: ' + when(j.followup_at) : ''].filter(Boolean).join(' · ')),
+    field('Note', note), el('div', { class: 'row' }, [fu,
+      plButton('Note save', async () => { await plPost(`/jobs/${j.id}/note`, { note: note.value }); toast('Note save'); refresh(); }, 'sm', 'check'),
+      url ? el('button', { type: 'button', class: 'pill', onclick: () => copyText(url) }, 'Link copy') : null]),
+  ]);
 }

@@ -102,7 +102,8 @@ def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entr
     while True:
         engine = tts.narrate(api_key=api_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=audio_dir / f"try{tries}", rate=settings.get("voice_rate", "+0%"),
                              story=True, story_voice=settings.get("story_voice"), story_rate=settings.get("story_voice_rate", "+4%"),
-                             speed=float(settings.get("story_voice_speed", 1.06)), pause_cap=float(settings.get("voice_pause_cap", 0.30)))
+                             speed=float(settings.get("story_voice_speed", 1.06)), pause_cap=float(settings.get("voice_pause_cap", 0.30)),
+                             character_voices=bool(settings.get("character_voices", False)), target_wps=float(settings["story_target_wps"]) if settings.get("story_target_wps") else None)
         scenes = script["scenes"]
         raw_total = pacing.story_total(scenes)
         if tries == 0 and pacing.voice_seconds(scenes) > 5:

@@ -197,6 +197,7 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     tts.narrate(
         api_key=gemini_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=work_dir / "audio", rate=settings.get("voice_rate", "+0%"),
         speed=float(settings.get("voice_speed", 1.10)), pause_cap=float(settings.get("voice_pause_cap", 0.30)),
+        character_voices=bool(settings.get("character_voices", False)), target_wps=float(settings["voice_target_wps"]) if settings.get("voice_target_wps") else None,
     )
     script["scenes"], dropped, total = pacing.trim_to_fit(script["scenes"])
     print(f"[3/7] Voice generated: {total:.1f}s" + (f" (dropped {dropped} filler scene(s) to stay under 60s)" if dropped else ""))

@@ -81,6 +81,8 @@ export async function housekeeping(env: Env, now = Date.now()): Promise<boolean>
     env.DB.prepare('DELETE FROM ai_usage WHERE day < ?').bind(istDateKey(new Date(old(60)))),
     env.DB.prepare('DELETE FROM ig_comment_seen WHERE ts < ?').bind(old(60)),
     env.DB.prepare("DELETE FROM ig_posts WHERE status IN ('published','failed','cancelled') AND updated_at < ?").bind(old(90)),
+    env.DB.prepare("DELETE FROM ig_pool WHERE status IN ('used','skipped') AND (used_at < ? OR created_at < ?)").bind(old(30), old(30)), // waiting ('new') and 'reserved' items are never trimmed here
+    env.DB.prepare('DELETE FROM ig_daily WHERE created_at < ?').bind(old(60)),
   ]);
   return true;
 }

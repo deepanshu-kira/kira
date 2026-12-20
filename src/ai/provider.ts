@@ -255,7 +255,7 @@ async function callCloudflare(env: Env, model: string, o: GenOpts, turns: ChatMs
         max_tokens: o.maxTokens ?? 1024,
         temperature: 0.6,
       }), limit]);
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer as any); }
   } catch (e) {
     if (e instanceof HttpError) throw e;
     // The AI binding throws plain Errors. Give them an HTTP-like class so the cooldown logic treats them correctly.

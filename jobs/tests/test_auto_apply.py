@@ -305,3 +305,39 @@ def test_reason_when_the_daily_budget_runs_out_and_a_failing_report_never_breaks
         raise OSError("offline")
     monkeypatch.setattr(auto_apply, "_call", boom)
     auto_apply._report({"applied": 1})  # must not raise
+
+
+# ------------------------------------------------------------------ v5.21: known fields, reasons, test run
+def test_known_fields_are_filled_and_yes_no_questions_are_not_guessed():
+    from playwright.sync_api import sync_playwright
+    html = ("<form><label for=a>LinkedIn profile</label><input id=a><label for=b>Expected CTC</label><input id=b>"
+            "<label for=c>Notice period</label><input id=c><label for=d>Are you legally authorized to work?</label><input id=d required></form>")
+    who = {"linkedin": "https://linkedin.com/in/d", "expected_ctc": "18 LPA", "notice_period": "30 days"}
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        page = b.new_page()
+        page.set_content(html)
+        done = auto_apply._fill_known(page, who)
+        values = {i: page.input_value(f"#{i}") for i in "abcd"}
+        ask = auto_apply._unanswered(page)
+        b.close()
+    assert sorted(done) == ["expected_ctc", "linkedin", "notice_period"]
+    assert values == {"a": "https://linkedin.com/in/d", "b": "18 LPA", "c": "30 days", "d": ""}
+    assert "authorized" in ask
+
+
+def test_test_run_never_submits_or_touches_kira_status(monkeypatch):
+    kira = FakeKira({"dry": True, "now": True})
+    applier, _ = make(monkeypatch, kira)
+    monkeypatch.setattr(auto_apply, "_submit", lambda page, url, who, resume: (auto_apply.LAST.update(note="TEST: form poora bhar gaya"), False)[1])
+    assert applier.dry and applier.who["dry"] is True
+    applier.offer([job(1, 90)])
+    applier.close()
+    assert kira.calls == [] and kira.state == {}, "no claim, no status change"
+    (rep,) = kira.reports
+    assert rep["dry"] is True and rep["applied"] == 0 and rep["items"][0]["note"].startswith("TEST")
+
+
+def test_dry_run_still_starts_when_the_daily_limit_is_used(monkeypatch):
+    applier, _ = make(monkeypatch, FakeKira({"dry": True, "now": True, "left": 0}))
+    assert applier is not None and applier.dry

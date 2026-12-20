@@ -92,6 +92,47 @@ def _submit_logged_in(page, url: str) -> bool:
     return False  # a questionnaire or an unknown screen appeared: leave it for Boss
 
 
+LAST = {"note": ""}  # why the last form was left for Boss (read once by _apply_one)
+FIELD_MAP = [(re.compile(r"linked\s*in", re.I), "linkedin"), (re.compile(r"github", re.I), "github"), (re.compile(r"portfolio|personal (web)?site|website|personal url", re.I), "portfolio"),
+             (re.compile(r"expected.*(ctc|salary|compensation)|(salary|compensation).*expect", re.I), "expected_ctc"), (re.compile(r"current.*(ctc|salary|compensation)", re.I), "current_ctc"),
+             (re.compile(r"notice", re.I), "notice_period"), (re.compile(r"current (city|location)|^location|city", re.I), "location")]
+LABEL_JS = "e => ((e.labels && e.labels[0] ? e.labels[0].innerText : '') || e.getAttribute('aria-label') || e.placeholder || e.name || '').trim()"
+
+
+def _fill_known(page, who: dict) -> list[str]:
+    """Fills EMPTY text boxes whose label clearly asks for something Boss saved (LinkedIn, salary, notice period ...). Yes/No and legal questions are never guessed."""
+    done: list[str] = []
+    try:
+        boxes = page.locator("input:visible, textarea:visible").all()
+    except Exception:  # noqa: BLE001
+        return done
+    for box in boxes[:60]:
+        try:
+            kind = (box.get_attribute("type") or "text").lower()
+            if kind not in ("text", "url", "tel", "number") and box.evaluate("e => e.tagName") != "TEXTAREA":
+                continue
+            if box.input_value():
+                continue
+            label = box.evaluate(LABEL_JS)
+            for rx, key in FIELD_MAP:
+                if who.get(key) and rx.search(label):
+                    box.fill(str(who[key])[:200])
+                    done.append(key)
+                    break
+        except Exception:  # noqa: BLE001
+            continue
+    return done
+
+
+def _unanswered(page) -> str:
+    """Names (max 3) of the required questions still empty, so the report says WHAT Boss must answer."""
+    try:
+        labels = page.evaluate("[...document.querySelectorAll(':invalid')].map(e => ((e.labels && e.labels[0] ? e.labels[0].innerText : '') || e.getAttribute('aria-label') || e.name || '').trim()).filter(Boolean)")
+    except Exception:  # noqa: BLE001
+        return ""
+    return ", ".join(list(dict.fromkeys(str(x)[:40] for x in labels))[:3])
+
+
 def _call(path: str, body: dict | None = None, timeout: int = 20) -> dict:
     headers = {**HEADERS, "x-ingest-key": os.environ.get("INGEST_KEY", "").strip()}
     data = None
@@ -112,18 +153,30 @@ def _submit(page, url: str, who: dict, resume: Path) -> bool:
         loc = page.locator(sel)
         if loc.count():
             loc.first.fill(value)
+    LAST["note"] = ""
     files = page.locator("input[type=file]")
     if not files.count():
+        LAST["note"] = "form mein resume upload ka box nahi mila"
         return False
     files.first.set_input_files(str(resume))
     page.wait_for_timeout(3000)
+    filled = _fill_known(page, who)
     if page.locator("iframe[src*=captcha]:visible").count():
+        LAST["note"] = "captcha hai: khud apply karo"
         return False
     if not page.evaluate("[...document.forms].every(f => f.checkValidity())"):
+        ask = _unanswered(page)
+        LAST["note"] = f"extra sawal: {ask}" if ask else "required sawal bache hain"
         return False  # required questions we must not guess
+    if who.get("dry"):
+        LAST["note"] = "TEST: form poora bhar gaya" + (f" ({', '.join(filled)} bhare)" if filled else "") + ", Submit nahi kiya"
+        return False
     page.get_by_role("button", name=re.compile("submit", re.I)).first.click()
     page.wait_for_timeout(8000)
-    return bool(DONE_RE.search(page.inner_text("body")))
+    done = bool(DONE_RE.search(page.inner_text("body")))
+    if not done:
+        LAST["note"] = "submit dabaya par confirmation nahi dikhi: Instagram ki tarah apni application check karo"
+    return done
 
 
 class AutoApplier:
@@ -135,6 +188,10 @@ class AutoApplier:
         self.sessions: dict[str, Path] = {}  # site -> saved login (storage_state file)
         self.tried: set[str] = set()
         self.applied = self.manual = 0
+        self.dry = bool(plan.get("dry"))  # test run: forms are filled, Submit is never pressed, KIRA's job status is not touched
+        self.verified: set[str] = set()
+        if self.dry:
+            self.left = max(self.left, 10)  # a test run does not use up (or need) the daily budget
         self.now = bool(plan.get("now"))  # pressed "Auto apply abhi chalao": always report
         self.items: list[dict] = []  # one line per job this run tried: company, title, match, outcome (applied / manual / error), note
         self.found = 0  # good jobs (match + supported form) this run looked at
@@ -156,7 +213,7 @@ class AutoApplier:
         if not plan.get("enabled"):
             log("Auto apply is OFF (turn it on: dashboard > Jobs > Auto Apply)")
             return None
-        if int(plan.get("left") or 0) < 1:
+        if int(plan.get("left") or 0) < 1 and not plan.get("dry"):
             _skip(plan, log, f"aaj ki limit ({plan.get('limit')} apply) poori ho chuki hai")
             return None
         try:
@@ -165,13 +222,14 @@ class AutoApplier:
             _skip(plan, log, f"resume KIRA se nahi padh paaya ({explain(e)})")
             return None
         who = {k: (d.get(k) or "").strip() for k in ("name", "email", "phone")}
+        extra = {k: str(d.get(k) or "").strip() for k in ("linkedin", "github", "portfolio", "expected_ctc", "current_ctc", "notice_period", "location")}
         if not d.get("b64") or not all(who.values()):
             _skip(plan, log, "PDF resume upload karo aur naam, email, phone bharo (dashboard > Jobs > Profile)")
             return None
         # a private temp file: never overwrites a resume you keep in input/
         resume = Path(tempfile.mkdtemp(prefix="kira_resume_")) / "resume.pdf"
         resume.write_bytes(base64.b64decode(d["b64"]))
-        self = cls(plan, who, resume, log)
+        self = cls(plan, {**extra, **who, "dry": bool(plan.get("dry"))}, resume, log)
         for site in plan.get("sites") or []:
             try:
                 state = _call(f"/ingest/job-session?site={site}").get("state")
@@ -209,29 +267,41 @@ class AutoApplier:
             return
         body = {"company": job.company, "title": job.title}
         try:
-            if not _call("/ingest/jobs/apply", {**body, "state": "claim"}).get("ok"):
-                return  # already handled earlier, or today's limit is reached: never apply twice
+            if not self.dry and not _call("/ingest/jobs/apply", {**body, "state": "claim"}).get("ok"):
+                return  # already handled earlier, refused by Boss's rules / today's limit: never apply twice
             self.left -= 1
             site = site_of(job.apply_link)
             expired = False
+            LAST["note"] = ""
             context = browser.new_context(storage_state=str(self.sessions[site])) if site else browser.new_context()
             page = context.new_page()
             try:
                 ok = _submit_logged_in(page, job.apply_link) if site else _submit(page, job.apply_link, self.who, self.resume)
+                if site and site not in self.verified:
+                    self._verify(site)
             except SessionExpired:
                 self._expired(site, job)
                 ok, expired = False, True
             finally:
                 context.close()
-            _call("/ingest/jobs/apply", {**body, "state": "applied" if ok else "manual"})
+            if not self.dry:
+                _call("/ingest/jobs/apply", {**body, "state": "applied" if ok else "manual"})
             self.applied, self.manual = self.applied + ok, self.manual + (not ok)
-            self._note(job, "applied" if ok else "manual",
-                       "" if ok else f"{site} ka login expire, login_once.py dobara" if expired else "login wali site: khud apply karo" if site else "captcha ya extra sawal wala form: khud apply karo")
+            why = LAST["note"] or ("login wali site: khud apply karo" if site else "captcha ya extra sawal wala form: khud apply karo")
+            self._note(job, "applied" if ok else "manual", "" if ok else f"{site} ka login expire: dashboard > Jobs > Login se dobara jodo" if expired else why)
             self.log(f"Auto apply {job.company} ({job.title}): {'APPLIED' if ok else 'manual'}")
         except Exception as e:  # noqa: BLE001 - the job stays queued for manual apply
             self.manual += 1
             self._note(job, "error", f"{type(e).__name__}: job queue mein hai, khud check karo")
             self.log(f"Auto apply {job.company}: check manually ({type(e).__name__})")
+
+    def _verify(self, site: str) -> None:
+        """The saved login worked in this run: tell KIRA (the dashboard shows 'last worked')."""
+        self.verified.add(site)
+        try:
+            _call("/ingest/job-session", {"site": site, "verified": True})
+        except Exception:  # noqa: BLE001
+            pass
 
     def _expired(self, site: str, job: JobRecord) -> None:
         """The saved login stopped working: stop using it this run and tell KIRA (it messages Boss to log in again)."""
@@ -267,8 +337,11 @@ class AutoApplier:
 
     def summary(self) -> dict:
         count = lambda o: sum(1 for i in self.items if i["outcome"] == o)  # noqa: E731
-        return {"manual_run": self.now, "applied": count("applied"), "manual": count("manual"), "error": count("error"), "found": self.found,
-                "reason": self.reason, "items": self.items[:40]}
+        out = {"manual_run": self.now, "applied": count("applied"), "manual": count("manual"), "error": count("error"), "found": self.found,
+               "reason": self.reason, "items": self.items[:40]}
+        if self.dry:
+            out["dry"] = True
+        return out
 
     def close(self) -> None:
         if self.applied or self.manual:

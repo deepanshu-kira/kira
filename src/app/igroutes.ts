@@ -6,9 +6,11 @@ import { AIUnavailable } from '../ai/provider.ts';
 import { executeTool } from '../tools/exec.ts';
 import { disconnect, igOauthReady, igStatus, IgError, IgNotConnected, saveToken, startConnect } from '../instagram/client.ts';
 import { igAccountInsights, igCacheClear, igCached, igComments, igDeleteComment, igHide, igMedia, igMediaInsights, igProfile, igReply, isCommentId } from '../instagram/api.ts';
-import { cancelPost, listPosts, postNow, queuePost } from '../instagram/posts.ts';
-import { addRule, autoSettings, deleteRule, listRules, runAutoReply, setAuto, setRuleActive } from '../instagram/auto.ts';
+import { cancelPost, editQueued, getPost, listPosts, postNow, queuePost, retryable, retryPost } from '../instagram/posts.ts';
+import { addRule, autoSettings, deleteRule, editRule, listRules, runAutoReply, setAuto, setRuleActive, testComment } from '../instagram/auto.ts';
 import { parseWhen, splitUrls } from '../tools/instagram.ts';
+import { dailyHistory, dailyView, postOneNow, setBrand, setDailyCounts, setDailyOn, setDailyTimes, setDays, setFooter, setPause, setSite, setAutogen, skipSlot, skipToday, unskipSlot } from '../instagram/daily.ts';
+import { addPoolUrl, deletePool, listPool, pinPool, setPoolNote, unpinPool } from '../instagram/pool.ts';
 
 // v5.17 Instagram tab of the dashboard. Every route needs the device token (set in routes.ts) and, for anything that changes Instagram, an unlocked phone.
 // Changes made by Boss's own click in the dashboard (he reads the exact text on screen, confirm:true) run at once; the same changes asked for by the AI are approval cards (src/tools/instagram.ts).
@@ -105,7 +107,11 @@ export function mountInstagram(app: App): void {
   });
 
   // queue + schedule. Boss confirms the exact text on screen (confirm:true); "now" posts straight away.
-  app.get('/ig/posts', async (c) => (c.req.query('locked') === '1' ? c.json({ error: LOCKED_MSG }, 403) : c.json({ items: await listPosts(c.env, 15) })));
+  app.get('/ig/posts', async (c) => {
+    if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+    const items = await listPosts(c.env, Math.min(50, Number(c.req.query('limit')) || 25));
+    return c.json({ items: items.map((p) => ({ ...p, retry: retryable(p) })) });
+  });
 
   app.post('/ig/post', async (c) => {
     const b = await json(c);
@@ -129,7 +135,7 @@ export function mountInstagram(app: App): void {
     if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
     const id = idOf(b.id);
     if (!id) return c.json({ error: 'id galat hai' }, 400);
-    return (await cancelPost(c.env, id)) ? c.json({ ok: true }) : c.json({ error: 'Ye post cancel nahi ho sakti (shuru ho chuki hai ya pehle hi cancel).' }, 409);
+    return (await cancelPost(c.env, id, Date.now(), b.redo === true)) ? c.json({ ok: true }) : c.json({ error: 'Ye post cancel nahi ho sakti (shuru ho chuki hai ya pehle hi cancel).' }, 409);
   });
 
   // AI caption draft (no posting)
@@ -184,5 +190,148 @@ export function mountInstagram(app: App): void {
       const r = await runAutoReply(c.env, st.username, Date.now(), true);
       return c.json({ ok: true, ...r });
     } catch (e) { return fail(c, e, 'Check nahi ho paya.'); }
+  });
+  // ---- v5.18 daily autopilot card. Turning it ON, "post one now" and every change are Boss's own click (confirm:true) on an unlocked phone.
+  app.get('/ig/daily', async (c) => {
+    if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+    const [v, items] = await Promise.all([dailyView(c.env), listPool(c.env, 'new', 20)]);
+    return c.json({ ...v, pool: items.map((i) => ({ id: i.id, kind: i.kind, src: i.src, note: i.note, at: i.created_at, pinned: i.used_at > 0 })) });
+  });
+  app.post('/ig/daily-set', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    try {
+      if (b.on === true) {
+        if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+        if (!(await igStatus(c.env)).connected) return c.json({ error: friendlyError(new IgNotConnected()) }, 409);
+      }
+      if (typeof b.on === 'boolean') await setDailyOn(c.env, b.on);
+      if (typeof b.autogen === 'boolean') await setAutogen(c.env, b.autogen);
+      await setDailyCounts(c.env, b.photos, b.reels);
+      if (typeof b.photo_times === 'string') await setDailyTimes(c.env, 'photo', b.photo_times);
+      if (typeof b.reel_times === 'string') await setDailyTimes(c.env, 'reel', b.reel_times);
+      if (typeof b.brand === 'string') await setBrand(c.env, b.brand);
+      if (b.days !== undefined) await setDays(c.env, b.days);
+      if (b.pause_hours !== undefined) await setPause(c.env, Number(b.pause_hours));
+      if (typeof b.footer === 'string') await setFooter(c.env, b.footer);
+      if (typeof b.site === 'string') await setSite(c.env, b.site);
+      return c.json({ ok: true });
+    } catch (e) { return c.json({ error: String((e as Error).message ?? e).slice(0, 200) }, 422); }
+  });
+  app.post('/ig/pool-add', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    try { return c.json({ ok: true, ...(await addPoolUrl(c.env, String(b.url ?? '').trim(), String(b.note ?? ''))) }); } catch (e) { return c.json({ error: String((e as Error).message ?? e).slice(0, 200) }, 422); }
+  });
+  app.post('/ig/pool-del', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    const id = idOf(b.id);
+    return id && (await deletePool(c.env, id)) ? c.json({ ok: true }) : c.json({ error: 'Ye item hata nahi sakte (post ho chuka ya mila nahi).' }, 409);
+  });
+  app.post('/ig/daily-now', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    if (!(await igStatus(c.env)).connected) return c.json({ error: friendlyError(new IgNotConnected()) }, 409);
+    try { const text = await postOneNow(c.env, b.kind === 'reel' ? 'reel' : 'image'); igCacheClear(c.env); return c.json({ ok: true, text }); } catch (e) { return fail(c, e, 'Post nahi ho payi.'); }
+  });
+
+  // ---- v5.21 more control. Every change is Boss's own click on an unlocked phone; the AI has no tool for any of these.
+  // Edit the caption / time of a post that is still waiting in the queue.
+  app.post('/ig/post-edit', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    const id = idOf(b.id);
+    if (!id) return c.json({ error: 'id galat hai' }, 400);
+    try {
+      const patch: { caption?: string; runAt?: number } = {};
+      if (typeof b.caption === 'string') patch.caption = b.caption;
+      if (b.when !== undefined && String(b.when).trim()) patch.runAt = parseWhen(b.when);
+      if (!(await editQueued(c.env, id, patch))) return c.json({ error: 'Ye post ab queue mein nahi hai (shuru ho chuki ya cancel).' }, 409);
+      await audit(c.env, 'instagram_post', 'L2', 'edited', `owner-click #${id}`);
+      return c.json({ ok: true, post: await getPost(c.env, id) });
+    } catch (e) { return fail(c, e, 'Post badal nahi payi.'); }
+  });
+  // "Abhi post karo" for a post that is waiting in the queue.
+  app.post('/ig/post-now', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    const id = idOf(b.id);
+    if (!id) return c.json({ error: 'id galat hai' }, 400);
+    if (!(await igStatus(c.env)).connected) return c.json({ error: friendlyError(new IgNotConnected()) }, 409);
+    try {
+      if (!(await editQueued(c.env, id, { runAt: Date.now() }))) return c.json({ error: 'Ye post ab queue mein nahi hai.' }, 409);
+      await audit(c.env, 'instagram_post', 'L2', 'queued', `owner-click now #${id}`);
+      const p = await postNow(c.env, id);
+      igCacheClear(c.env);
+      return c.json({ ok: p?.status !== 'failed', status: p?.status ?? 'queued', permalink: p?.permalink ?? '', message: p?.status === 'published' ? 'Post live ho gayi.' : p?.status === 'failed' ? (p.error ?? 'Post nahi ja payi.') : 'Instagram post tayyar kar raha hai. Live hote hi Telegram par bata dungi.' });
+    } catch (e) { return fail(c, e, 'Post nahi ho payi.'); }
+  });
+  // A post that failed BEFORE anything was published can be tried again. One that may already be live is never retried (it could post twice).
+  app.post('/ig/post-retry', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    const id = idOf(b.id);
+    if (!id) return c.json({ error: 'id galat hai' }, 400);
+    if (!(await retryPost(c.env, id))) return c.json({ error: 'Ye post dobara nahi ho sakti. Pehle Instagram app mein dekho ki wo chali gayi ya nahi.' }, 409);
+    await audit(c.env, 'instagram_post', 'L2', 'retry', `owner-click #${id}`);
+    return c.json({ ok: true, message: 'Dobara line mein daal di. Agle 5 minute mein jayegi.' });
+  });
+  // Pool: "pehle ye" (pin) and Boss's own topic note for one waiting item.
+  app.post('/ig/pool-pin', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    const id = idOf(b.id);
+    if (!id) return c.json({ error: 'id galat hai' }, 400);
+    const ok = b.on === false ? await unpinPool(c.env, id) : await pinPool(c.env, id);
+    return ok ? c.json({ ok: true }) : c.json({ error: 'Ye item ab waiting mein nahi hai.' }, 409);
+  });
+  app.post('/ig/pool-note', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    const id = idOf(b.id);
+    if (!id) return c.json({ error: 'id galat hai' }, 400);
+    return (await setPoolNote(c.env, id, String(b.note ?? ''))) ? c.json({ ok: true }) : c.json({ error: 'Ye item ab waiting mein nahi hai.' }, 409);
+  });
+  // Autopilot slots: skip one planned slot of today (or all that are left), or take a skip back.
+  app.post('/ig/daily-slot', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    const act = String(b.action);
+    if (act === 'skip_today') return c.json({ ok: true, skipped: await skipToday(c.env) });
+    const slot = String(b.slot ?? '');
+    if (!/^[pr]\d$/.test(slot)) return c.json({ error: 'slot galat hai' }, 400);
+    if (act === 'skip') return (await skipSlot(c.env, slot)) ? c.json({ ok: true }) : c.json({ error: 'Ye slot skip nahi ho sakta (pehle se ban chuka ya mila nahi).' }, 409);
+    if (act === 'unskip') return (await unskipSlot(c.env, slot)) ? c.json({ ok: true }) : c.json({ error: 'Is slot ka skip wapas nahi ho sakta.' }, 409);
+    return c.json({ error: 'action galat hai' }, 400);
+  });
+  app.get('/ig/daily-history', async (c) => {
+    if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+    return c.json({ items: await dailyHistory(c.env, Number(c.req.query('days')) || 7) });
+  });
+  // Rules: test a comment against the rules (nothing is sent), and edit a rule.
+  app.post('/ig/rule-test', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    const text = String(b.text ?? '').trim();
+    if (!text) return c.json({ error: 'Test ke liye ek comment likho.' }, 400);
+    const [rules, s] = await Promise.all([listRules(c.env), autoSettings(c.env)]);
+    return c.json({ ok: true, ...testComment(text, rules, s.hide) });
+  });
+  app.post('/ig/rule-edit', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    const id = idOf(b.id);
+    if (!id) return c.json({ error: 'id galat hai' }, 400);
+    try { return (await editRule(c.env, id, String(b.words ?? ''), String(b.reply ?? ''))) ? c.json({ ok: true }) : c.json({ error: 'Rule nahi mila.' }, 404); } catch (e) { return c.json({ error: String((e as Error).message).slice(0, 150) }, 422); }
   });
 }

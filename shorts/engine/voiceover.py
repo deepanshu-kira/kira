@@ -183,6 +183,14 @@ def export(script: dict[str, Any], out_dir: Path, bible: dict[str, Any] | None =
         "shotlist.json": json.dumps(shotlist(scenes, bible), ensure_ascii=False, indent=2),
         "shotlist.md": shotlist_md(scenes, bible),
     }
+    if not bible:  # a normal Short: the cast of this script in detail (who, look, arc, scenes)
+        try:
+            from . import cast as _cast
+            sheet = _cast.cast_sheet(scenes)
+            if sheet:
+                files["cast_sheet.json"] = json.dumps({"characters": sheet}, ensure_ascii=False, indent=2)
+        except Exception:  # noqa: BLE001 - the extra file must never stop a Short
+            pass
     if bible:
         files["characters.json"] = json.dumps({"characters": bible.get("characters", []), "locations": bible.get("locations", []), "art_style": bible.get("art_style", "")}, ensure_ascii=False, indent=2)
     paths = {}

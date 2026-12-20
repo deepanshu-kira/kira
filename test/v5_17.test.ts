@@ -30,9 +30,9 @@ test('autoSupported: only https Greenhouse / Lever forms', () => {
 
 test('auto apply settings: default OFF, bad values ignored, clamped', async () => {
   const { env } = setup();
-  assert.deepEqual(await getAutoApply(env), { enabled: false, min: 70, limit: 15 });
-  assert.deepEqual(await saveAutoApply(env, { enabled: true, min: 85, limit: 10 }), { enabled: true, min: 85, limit: 10 });
-  assert.deepEqual(await saveAutoApply(env, { enabled: 'yes', min: 'abc', limit: 500 }), { enabled: true, min: 85, limit: 50 }, 'text ignored, big number clamped');
+  assert.deepEqual(await getAutoApply(env), { enabled: false, min: 70, limit: 15, off: [], block: [], words: [] });
+  assert.deepEqual(await saveAutoApply(env, { enabled: true, min: 85, limit: 10 }), { enabled: true, min: 85, limit: 10, off: [], block: [], words: [] });
+  assert.deepEqual(await saveAutoApply(env, { enabled: 'yes', min: 'abc', limit: 500 }), { enabled: true, min: 85, limit: 50, off: [], block: [], words: [] }, 'text ignored, big number clamped');
 });
 
 test('/jobs auto command: status, on/off, match, limit, bad input', async () => {

@@ -898,3 +898,24 @@ body.kb .chatwrap{height:calc(100dvh - var(--top-h) - 30px)}
 
 /* v5.7 Nateeje: pictures and videos shown from a blob */
 .res-media{max-width:100%;max-height:420px;border-radius:12px;display:block}
+
+/* ---- Instagram tab (v5.20): sections, caption options, hashtag sets ---- */
+.ig-seg{margin:2px 0 4px}
+.ig-opt{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--hair);border-radius:14px;background:color-mix(in srgb,var(--text) 3%,transparent)}
+.ig-opt .pre{font-size:.92rem}
+.ig-tagline{color:var(--accent);font-size:.88rem;line-height:1.6;word-break:break-word}
+.ig-check{gap:6px}
+.ig-check .pill{font-weight:400;max-width:100%;white-space:normal}
+.ig-tags{justify-content:flex-start;margin-top:0}
+.chip-wrap{display:inline-flex;align-items:center;gap:2px}
+.chip.ig-x{padding:8px 11px;color:var(--text-3)}
+.ig-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px}
+.ig-thumb{width:56px;height:56px;border-radius:8px;object-fit:cover}
+.ig-copybox{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0}
+
+/* v5.21 Instagram control */
+.ig-tags .chip.on{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.ig-edit{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--hair);border-radius:12px;background:color-mix(in srgb,var(--text) 3%,transparent)}
+.ig-edit textarea{min-height:110px}
+.ig-sum2{display:flex;flex-wrap:wrap;gap:6px}
+.ig-pin{border-color:var(--accent)!important}

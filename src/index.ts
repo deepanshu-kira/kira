@@ -12,6 +12,7 @@ import { alertBoss } from './alert.ts';
 import { getSetting } from './db.ts';
 import { mountIngest } from './ingest.ts';
 import { finishConnect as finishInstagram } from './instagram/client.ts';
+import { serveMedia } from './instagram/pool.ts';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -96,6 +97,9 @@ app.get('/oauth/instagram/callback', async (c) => {
     return page('Connect nahi ho paya. KIRA dashboard > Instagram mein dobara try karo (ya token paste karo).', 500);
   }
 });
+
+// v5.18: Instagram downloads the photos/reels Boss sent on Telegram from here. The link is signed (HMAC) and expires in 3 days; without a valid signature it is a plain 404.
+app.get('/igm/:file', (c) => serveMedia(c.env, c.req.param('file'), c.req.query('e') ?? '', c.req.query('s') ?? '', c.req.header('range') ?? null));
 
 export default {
   fetch: app.fetch,

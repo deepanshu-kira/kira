@@ -127,7 +127,7 @@ Return ONE JSON object only:
     "screen":"big on-screen text in Hinglish, Roman letters, max 5 words (last scene: ScaleAra)",
     "sub":"small line in Hinglish, max 8 words",
     "bubble":"what the character says on screen, Hinglish, max 9 words (empty for the last scene)",
-    "voice":"the narrator's line in HINDI (Devanagari script), ONE short sentence of at most 14 words, simple everyday words"}} ]}}
+    "voice":"the narrator's line in HINDI (Devanagari script), one or two short sentences, at most 20 words, written exactly as a friendly person SPEAKS (everyday words, contractions like 'सुनिए', 'देखिए', 'अरे' are fine), not like a notice"}} ]}}
 The story is made up: never present it as a real client or a real result. {RULES}"""
     else:
         prompt = f"""You write a 28-38 second Instagram Reel for a small Indian marketing agency (ScaleAra). Voice-over is Hindi, on-screen text is Hinglish. The host is Ara, ScaleAra's friendly guide.
@@ -139,7 +139,7 @@ Return ONE JSON object only:
    {{"who":"ara","emotion":"neutral|happy|worried|surprised|thinking",
     "screen":"big on-screen text in Hinglish, Roman letters, max 5 words (scene 5: ScaleAra)",
     "sub":"small line in Hinglish, max 8 words",
-    "voice":"what the voice says, in HINDI (Devanagari script), ONE short sentence of at most 14 words, simple everyday words, the way a friendly person talks; English brand words like WhatsApp may be written in Devanagari"}} ]}}
+    "voice":"what the voice says, in HINDI (Devanagari script), one or two short sentences, at most 20 words, written exactly as a friendly person SPEAKS to a friend (everyday words, 'देखिए', 'सुनिए' are fine), never formal or bookish; English brand words like WhatsApp may be written in Devanagari"}} ]}}
 The hook must stop the scroll (a question or a bold claim that is TRUE). The three points must be concrete and useful.
 {RULES}"""
     try:

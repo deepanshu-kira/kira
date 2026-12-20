@@ -23,15 +23,15 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine import music, tts, voice_generator  # noqa: E402
 
-from . import render  # noqa: E402
+from . import render, voice as take  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "templates" / "brand_reel.html"
 CONFIG = ROOT / "config"
 W, H, FPS = 1080, 1920, 30
 MAX_BYTES = 18_000_000
-GAP = 0.14  # seconds between two lines: the voice clips already end with their own short natural breath (engine/pace.py)
-MIN_SCENE = 2.2
+GAP = 0.04  # seconds between two lines: the voice pieces already end with their own tiny natural breath (engine/pace.py)
+MIN_SCENE = 1.5
 END_HOLD = 1.7  # the closing card stays this long after the last word
 WHO = ("ara", "raju", "meera")
 EMOTIONS = ("neutral", "happy", "worried", "surprised", "thinking")
@@ -84,29 +84,49 @@ def _silent_voice(items: list[dict], work: Path) -> None:
         it["words"] = voice_generator.spread_words(it["narration"], 2.6)
 
 
-def make_voice(items: list[dict], work: Path) -> str:
-    """Fills every item with audio_path, duration_seconds and words. Returns the engine used."""
+TONE_FOR_EMOTION = {"neutral": "warm", "happy": "playful", "worried": "serious", "surprised": "excited", "thinking": "curious"}
+
+
+def _edge(items: list[dict], work: Path, voice: str, rate: str, pause_cap: float, target_wps: float) -> str:
+    voice_generator.generate_all_scene_audio(scenes=items, voice=voice, work_dir=work, rate=rate)
+    for i, it in enumerate(items):
+        final = work / f"scene_{i:02d}.wav"
+        try:
+            d, words = tts._natural(Path(it["audio_path"]), final, it, speed=1.0, pause_cap=pause_cap, edge_words=it.get("words"))
+            it.update(audio_path=str(final), duration_seconds=d, words=words)
+        except Exception as e:  # noqa: BLE001
+            print(f"      natural pace skipped for scene {i + 1} ({type(e).__name__})")
+    tts.even_pace(items, work, target_wps)
+    tts.level_volume(items, work)
+    return "edge"
+
+
+def make_voice(items: list[dict], work: Path, fmt: str = "tips") -> str:
+    """Fills every item with audio_path, duration_seconds and words. Returns the engine used.
+    1) ONE spoken take of the whole script with Gemini TTS (the Shorts' engine), cut into the scenes (brandmedia/voice.py): flows like a person talking;
+    2) if the cut cannot be trusted: one Gemini call per scene (engine/tts.narrate); 3) if Gemini is down: edge-tts for the whole video, never mixed."""
     s = _settings()
     if os.environ.get("BRAND_TEST_SILENT") == "1":
         _silent_voice(items, work)
         return "silent"
     voice = os.environ.get("BRAND_VOICE") or (s.get("voice") or {}).get("hi", "hi-IN-MadhurNeural")
-    rate = os.environ.get("BRAND_VOICE_RATE") or s.get("voice_rate", "+8%")
+    rate = os.environ.get("BRAND_VOICE_RATE") or s.get("reel_voice_rate", "+14%")
     key = os.environ.get("GEMINI_API_KEY", "")
-    kw = dict(speed=float(s.get("voice_speed", 1.10)), pause_cap=float(s.get("voice_pause_cap", 0.30)), target_wps=float(s.get("voice_target_wps", 2.7)))
-    if key:  # the same narrator as the Shorts: Gemini TTS (natural, one voice for the whole video), edge-tts for the whole video if that fails
-        return tts.narrate(scenes=items, voice=voice, work_dir=work, rate=rate, api_key=key, **kw)
-    voice_generator.generate_all_scene_audio(scenes=items, voice=voice, work_dir=work, rate=rate)
-    for i, it in enumerate(items):
-        final = work / f"scene_{i:02d}.wav"
+    speed = float(s.get("reel_voice_speed", 1.15))
+    cap = float(s.get("reel_pause_cap", 0.16))
+    wps = float(s.get("reel_target_wps", 3.0))
+    gem_voice = os.environ.get("BRAND_GEMINI_VOICE") or s.get("reel_voice") or os.environ.get("GEMINI_TTS_VOICE", "Puck")
+    for it in items:  # how each line is said (never spoken): friendly and brisk, the tone follows the character's mood
+        it.setdefault("delivery", {"tone": TONE_FOR_EMOTION.get(it.get("emotion"), "warm"), "pace": "normal", "pause_after": "none" if not it.get("last") else "short"})
+    if key:
         try:
-            d, words = tts._natural(Path(it["audio_path"]), final, it, speed=1.0, pause_cap=kw["pause_cap"], edge_words=it.get("words"))
-            it.update(audio_path=str(final), duration_seconds=d, words=words)
-        except Exception as e:  # noqa: BLE001
-            print(f"      natural pace skipped for scene {i + 1} ({type(e).__name__})")
-    tts.even_pace(items, work, kw["target_wps"])
-    tts.level_volume(items, work)
-    return "edge"
+            return take.narrate_take(items, work, key, voice_name=gem_voice, story=fmt == "story", speed=speed, pause_cap=cap, target_wps=wps)
+        except take.SplitFailed as e:
+            print(f"      one-take cut not trusted ({e}); one call per scene instead")
+            return tts.narrate(scenes=items, voice=voice, work_dir=work, rate=rate, api_key=key, speed=speed, pause_cap=cap, target_wps=wps)
+        except Exception as e:  # noqa: BLE001  voice service problem: the WHOLE video uses the edge voice
+            print(f"      Gemini voice failed ({type(e).__name__}: {str(e)[:120]}); edge-tts for the whole video")
+    return _edge(items, work, voice, rate, cap, wps)
 
 
 def timeline(items: list[dict]) -> float:
@@ -207,7 +227,7 @@ def make_reel(scenes: list[dict], out: Path, work: Path, seed: int = 0, fmt: str
     items = prepare(scenes, fmt)
     for it in items:
         it["narration"] = it["voice"]
-    engine = make_voice(items, work)
+    engine = make_voice(items, work, fmt)
     for it in items:
         it["words"] = it.get("words") or voice_generator.spread_words(it["narration"], float(it["duration_seconds"]))
     total = timeline(items)

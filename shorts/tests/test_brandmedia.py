@@ -81,3 +81,69 @@ def test_character_file_has_every_id_and_emotion():
         assert w in src
     for e in reel_mod.EMOTIONS:
         assert e in src
+
+
+# ---- one-take voice (brandmedia/voice.py): a synthetic clip stands in for the Gemini voice ----
+LINES = ["राजू भैया की दुकान बहुत अच्छी थी, लेकिन ग्राहक रोज़ कम होते जा रहे थे।",
+         "एक दिन उन्होंने फोन में अपनी दुकान ढूँढी, और वहाँ कुछ भी नहीं मिला।",
+         "आरा ने समझाया, एक छोटी सी वेबसाइट और व्हाट्सऐप बटन से ग्राहक सीधे बात कर सकते हैं।",
+         "अब लोग फोन पर दुकान ढूँढते हैं, और राजू भैया को कॉल आने लगे।",
+         "आपकी दुकान भी ऑनलाइन दिखनी चाहिए। स्केल आरा को व्हाट्सऐप करें।"]
+
+
+def _fake_take(path, lines=LINES, sentence_gap=0.55, comma_gap=0.22):
+    import math
+    import struct
+    import wave
+    sr, pcm = 24000, [0] * 7200
+    for ln in lines:
+        ws = ln.split()
+        for k, w in enumerate(ws):
+            n = int(sr * (0.12 + 0.03 * len(w)))
+            pcm += [int(9000 * math.sin(2 * math.pi * 220 * i / sr)) for i in range(n)]
+            if w.endswith("।") and k < len(ws) - 1:
+                pcm += [0] * int(sr * sentence_gap)
+            elif w.endswith(","):
+                pcm += [0] * int(sr * comma_gap)
+            elif k < len(ws) - 1:
+                pcm += [0] * int(sr * 0.04)
+        pcm += [0] * int(sr * sentence_gap)
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1), f.setsampwidth(2), f.setframerate(sr)
+        f.writeframes(struct.pack("<%dh" % len(pcm), *pcm))
+    return len(pcm) / sr
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_one_take_is_cut_into_the_scenes(tmp_path, monkeypatch):
+    from engine import tts
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    monkeypatch.delenv("BRAND_TEST_SILENT", raising=False)
+    calls = []
+    monkeypatch.setattr(tts, "_gemini", lambda text, path, key, **k: calls.append(text) or _fake_take(path))
+    items = [{"narration": ln, "voice": ln, "emotion": "neutral", "last": i == len(LINES) - 1} for i, ln in enumerate(LINES)]
+    assert reel_mod.make_voice(items, tmp_path, "story") == "gemini-take"
+    assert len(calls) == 1 and all(ln.split()[0] in calls[0] for ln in LINES)  # the WHOLE script went to the voice in one call
+    assert all(0.8 < it["duration_seconds"] < 8 and it["words"] for it in items)
+    assert all(it["audio_path"].endswith(".wav") for it in items)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_cut_that_cannot_be_trusted_falls_back_to_one_call_per_scene(tmp_path, monkeypatch):
+    from engine import tts
+    from brandmedia import voice
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    monkeypatch.delenv("BRAND_TEST_SILENT", raising=False)
+    monkeypatch.setattr(tts, "_gemini", lambda text, path, key, **k: _fake_take(path, lines=LINES[:2]))  # fewer pauses than line breaks needed
+    seen = {}
+    monkeypatch.setattr(tts, "narrate", lambda **k: seen.setdefault("scenes", len(k["scenes"])) and "gemini")
+    items = [{"narration": ln, "voice": ln, "emotion": "neutral", "last": i == len(LINES) - 1} for i, ln in enumerate(LINES)]
+    assert reel_mod.make_voice(items, tmp_path, "tips") == "gemini" and seen["scenes"] == 5
+    with pytest.raises(voice.SplitFailed):
+        voice.split_take(tmp_path / "take.raw.wav", LINES, tmp_path)
+
+
+def test_reels_are_brisk():
+    assert reel_mod.GAP <= 0.06 and reel_mod.MIN_SCENE <= 1.6
+    s = reel_mod._settings()
+    assert float(s["reel_voice_speed"]) >= 1.12 and float(s["reel_pause_cap"]) <= 0.2 and float(s["reel_target_wps"]) >= 2.9

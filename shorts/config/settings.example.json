@@ -28,5 +28,10 @@
   "max_new_characters": 2,
   "character_voices": false,
   "voice_target_wps": 2.7,
-  "story_target_wps": 2.35
+  "story_target_wps": 2.35,
+  "reel_voice_speed": 1.15,
+  "reel_pause_cap": 0.16,
+  "reel_target_wps": 3.0,
+  "reel_voice": "Puck",
+  "reel_voice_rate": "+14%"
 }

@@ -284,6 +284,7 @@ async function igDailyCard(refresh) {
     (d.pool || []).length ? el('div', { class: 'list' }, d.pool.map((p) => { const prev = el('div', { class: 'ig-previewbox', hidden: true }); return el('div', { class: 'li' }, el('div', { class: 'body' },
       el('div', {}, p.pinned ? el('span', { class: 'pill ok' }, 'Pehle ye') : null, p.pinned ? ' ' : '', '#' + p.id + ' ', p.kind === 'video' ? 'Reel' : 'Photo', p.src === 'url' ? ' (link)' : ' (Telegram)'), p.note ? el('div', { class: 'faint' }, p.note) : null, prev),
       p.src === 'tg' ? igButton('Dekho', async () => { if (!prev.hidden) { prev.hidden = true; prev.replaceChildren(); return; } await igShowPreview(prev, p.id); }, 'ghost sm', 'eye') : null,
+      p.status === undefined || p.status === 'new' ? igPostNowBtn(p, refresh) : null,
       igButton(p.pinned ? 'Pin hatao' : 'Pehle ye', async () => { await igPost('/ig/pool-pin', { id: p.id, on: !p.pinned }); toast(p.pinned ? 'Pin hata diya.' : 'Ye sabse pehle jayegi.'); await refresh(); }, 'ghost sm', 'zap'),
       igButton('Topic', async () => { const t = prompt('Is post ka topic (caption isi ke hisaab se likhi jayegi). Khali = hata do.', p.note || ''); if (t === null) return; await igPost('/ig/pool-note', { id: p.id, note: t }); toast('Topic save ho gaya.'); await refresh(); }, 'ghost sm', 'note'),
       igButton('Hatao', async () => { if (!confirm('Ye pool se hata dein?')) return; await igPost('/ig/pool-del', { id: p.id }); await refresh(); }, 'ghost sm', 'trash')); })) : el('p', { class: 'dim' }, 'Pool khali hai.'),
@@ -315,6 +316,15 @@ async function igShowPreview(box, id) {
     ? el('video', { src: r.path, controls: '', playsinline: '', preload: 'metadata', class: 'ig-preview' })
     : el('img', { src: r.path, alt: 'Banayi hui photo ka preview', class: 'ig-preview', loading: 'lazy' }));
 }
+
+// v5.23: "Abhi post karo" for ANY waiting item of the pool (not only the one just made), so an older reel can go out whenever Boss wants.
+const igPostNowBtn = (p, after) => igButton('Abhi post karo', async () => {
+  const name = p.kind === 'video' ? 'reel' : 'photo';
+  if (!confirm(`Ye ${name} (#${p.id}) ABHI Instagram par post karein?\n\nCaption KIRA likhegi (brand + topic ke hisaab se). Ye sabko dikhegi.`)) return;
+  const r = await igPost('/ig/daily-now', { kind: p.kind === 'video' ? 'reel' : 'image', pool_id: p.id, confirm: true });
+  toast(String(r.text || 'Post ki request chali gayi.').slice(0, 160));
+  await after();
+}, 'pri sm', 'zap');
 
 async function igMaker(kind, refresh) {
   const isReel = kind === 'reel', name = isReel ? 'Reel' : 'Photo';
@@ -357,6 +367,7 @@ async function igMaker(kind, refresh) {
       if (it.note) body.push(el('div', { class: 'faint' }, 'Topic: ' + it.note));
       body.push(el('div', { class: 'row' }, [
         igButton('Preview dekho', async () => igShowPreview(preview, it.id), 'ghost', 'eye'),
+        igButton('Nayi ' + name + ' bhi banao', async () => { await igPost('/ig/manual-clear', { kind }); await draw(); }, 'ghost', 'plus'),
         igButton('Abhi post karo', async () => {
           if (!confirm(`Ye ${name} ABHI Instagram par post karein?\n\nCaption KIRA likhegi (brand + topic ke hisaab se). Ye sabko dikhegi.`)) return;
           const r = await igPost('/ig/daily-now', { kind: isReel ? 'reel' : 'image', pool_id: it.id, confirm: true });
@@ -369,7 +380,20 @@ async function igMaker(kind, refresh) {
         igButton('Ye pasand nahi, hatao', async () => { if (!confirm('Is ' + name + ' ko hata dein? Fir nayi bana sakte ho.')) return; await igPost('/ig/pool-del', { id: it.id }); await igPost('/ig/manual-clear', { kind }); toast('Hata di.'); await draw(); }, 'ghost sm', 'trash'),
       ]), el('p', { class: 'faint' }, 'Abhi post nahi karni? Chhod do: ye pool mein sabse aage rahegi aur autopilot ke agle samay par jayegi (agar autopilot ON hai).'));
     }
-    root.replaceChildren(card(isReel ? 'video' : 'camera', name + ' banao', body, null, 'hl'));
+    let more = [];
+    try {
+      const dd = await getJson('/ig/daily');
+      more = (dd.pool || []).filter((x) => x.kind === (isReel ? 'video' : 'image') && !(st.item && st.item.id === x.id));
+    } catch { more = []; }
+    const poolCard = more.length ? card(isReel ? 'video' : 'camera', `Pool mein pehle se bani ${isReel ? 'reels' : 'photos'} (${more.length})`, [
+      el('p', { class: 'dim' }, 'Inme se kisi ko bhi jab man ho tab abhi post kar sakte ho. Baaki autopilot ke samay par jati rahengi.'),
+      el('div', { class: 'list' }, more.map((x) => { const prev = el('div', { class: 'ig-previewbox', hidden: true }); return el('div', { class: 'li' }, el('div', { class: 'body' },
+        el('div', {}, x.pinned ? el('span', { class: 'pill ok' }, 'Pehle ye') : null, x.pinned ? ' ' : '', '#' + x.id + ' ', x.note || (isReel ? 'Reel' : 'Photo')), prev),
+        x.src === 'tg' ? igButton('Dekho', async () => { if (!prev.hidden) { prev.hidden = true; prev.replaceChildren(); return; } await igShowPreview(prev, x.id); }, 'ghost sm', 'eye') : null,
+        igPostNowBtn(x, draw),
+        igButton('Hatao', async () => { if (!confirm('Ye pool se hata dein?')) return; await igPost('/ig/pool-del', { id: x.id }); await draw(); }, 'ghost sm', 'trash')); })),
+    ]) : null;
+    root.replaceChildren(card(isReel ? 'video' : 'camera', name + ' banao', body, null, 'hl'), ...(poolCard ? [poolCard] : []));
   };
   await draw();
   return root;

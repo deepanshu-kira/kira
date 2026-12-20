@@ -1,4 +1,70 @@
 {
   "version": 1,
-  "characters": []
+  "characters": [
+    {
+      "id": "cipher",
+      "name": "Cipher",
+      "hindi": "साइफर",
+      "kind": "created",
+      "role": "An enigmatic data-miner who tracks multiversal anomalies and seeks to archive every possible timeline.",
+      "personality": "Obsessive, cryptic, analytical, detached, meticulous",
+      "speech": "Short, rapid-fire sentences filled with technical jargon and frequent pauses.",
+      "voice": "clipped, metallic, precise and slightly echoey",
+      "voice_tone": [
+        "warm"
+      ],
+      "expressions": "Narrowed eyes that constantly flicker as if reading scrolling data on a screen.",
+      "relations": "Acts as an informant for Pixel, often providing the raw data that fuels the team's theories.",
+      "catchphrase": "Data kabhi jhooth nahi bolta.",
+      "use_for": "When the topic involves complex multiversal logistics or hidden background details.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Angular with pale, translucent skin",
+        "build": "slim",
+        "hair": "Short, slicked-back silver hair",
+        "attire": "A high-collared, structured charcoal tunic",
+        "ornaments": "A glowing blue data-interface monocle over the left eye",
+        "signature": "Faint digital hum that surrounds their presence",
+        "colors": "Charcoal grey, electric blue, and silver"
+      },
+      "look": "Angular with pale, translucent skin. slim. hair: Short, slicked-back silver hair. wearing A high-collared, structured charcoal tunic. ornaments: A glowing blue data-interface monocle over the left eye. always with Faint digital hum that surrounds their presence. key colours: Charcoal grey, electric blue, and silver.",
+      "style": {
+        "skin": "#d3d3d3",
+        "hair": "#c0c0c0",
+        "hairStyle": "short",
+        "suit": "#333333",
+        "suit2": "#007bff",
+        "trim": "#ffffff",
+        "boots": "#222222",
+        "cape": null,
+        "mask": null,
+        "emblem": "question",
+        "eyes": "glow",
+        "brow": "#c0c0c0",
+        "glasses": true,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "suit",
+        "age": "young",
+        "build": "slim",
+        "accessory": "none",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-20",
+      "last_used": "2026-12-20",
+      "appearances": 1,
+      "topics": [
+        "The comic origin and Avengers Doomsday theory behind Stark Solutions"
+      ]
+    }
+  ]
 }

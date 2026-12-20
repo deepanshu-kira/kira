@@ -18,13 +18,26 @@ html,body{width:%(w)dpx;height:%(h)dpx;background:var(--ink);color:var(--bone);f
 .bg{position:absolute;inset:0;background:radial-gradient(circle at %(gx)s %(gy)s,rgba(255,90,44,.30),rgba(255,90,44,0) 46%%),repeating-linear-gradient(135deg,#120f0d 0 18px,#0d0b0a 18px 36px)}
 .wrap{position:absolute;inset:0;padding:84px 78px;display:flex;flex-direction:column}
 .top{display:flex;justify-content:space-between;align-items:center}
-.logo{font-family:Anton;font-size:46px;letter-spacing:.5px}.logo i{font-style:normal;color:var(--ember)}
+.logo{font-family:Hind,'DejaVu Sans',sans-serif;font-weight:700;font-size:56px;letter-spacing:-1px;line-height:1}.logo i{font-style:italic;color:var(--ember)}.logo img{height:64px;display:block}
 .chip{font-weight:700;font-size:30px;color:var(--ember);border:2px solid var(--ember);border-radius:999px;padding:8px 26px;text-transform:uppercase;letter-spacing:1px}
 h1{font-family:Anton;font-weight:400;text-transform:uppercase;line-height:1.02;letter-spacing:.5px}
 h1 em{font-style:normal;color:var(--ember)}
 .foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;border-top:2px solid var(--line);padding-top:30px;font-size:32px;color:var(--ash);font-weight:600}
 .foot b{color:var(--bone)}
 """
+
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+
+
+def logo_html() -> str:
+    """The ScaleAra mark exactly as on the website: "Scale" plain, "Ara" in italic ember. Drop the real logo file into brandmedia/assets/ (logo.svg or logo.png)
+    and it is used instead, on every photo card and every reel."""
+    for name in ("logo.svg", "logo.png", "logo.webp"):
+        f = ASSETS / name
+        if f.is_file():
+            return f"<img alt='ScaleAra' src='{f.resolve().as_uri()}'>"
+    return "Scale<i>Ara</i>"
 
 
 def _page(w: int, h: int, body: str, gx: str = "85%", gy: str = "8%") -> str:
@@ -40,7 +53,7 @@ def _em(headline: str) -> str:
 
 
 def card_html(c: dict, tag: str, n: int = 0) -> str:
-    top = f"<div class=top><div class=logo>Scaleara<i>.</i></div><div class=chip>{E(tag[:26])}</div></div>"
+    top = f"<div class=top><div class=logo>{logo_html()}</div><div class=chip>{E(tag[:26])}</div></div>"
     foot = "<div class=foot><span>Apna brand grow karo</span><b>WhatsApp: link in bio</b></div>"
     lay = c["layout"]
     extra = ""
@@ -64,16 +77,16 @@ def scene_html(sc: dict, i: int, total: int) -> str:
     last = i == total - 1
     gx, gy = [("82%", "14%"), ("15%", "30%"), ("85%", "62%"), ("20%", "80%"), ("50%", "40%")][i % 5]
     bar = "".join(f"<span class='{'on' if k <= i else ''}'></span>" for k in range(total))
-    top = f"<div class=top><div class=logo>Scaleara<i>.</i></div></div><div class=prog>{bar}</div>"
+    top = f"<div class=top><div class=logo>{logo_html()}</div></div><div class=prog>{bar}</div>"
     if last:
-        mid = f"<div class=mid><div class=big style='font-size:230px'>Scaleara<i>.</i></div><p class=sub>{E(sc['sub'])}</p><div class=btn>WhatsApp karo</div></div>"
+        mid = f"<div class=mid><div class=big style='font-size:230px'>Scale<i>Ara</i></div><p class=sub>{E(sc['sub'])}</p><div class=btn>WhatsApp karo</div></div>"
     elif i == 0:
         mid = f"<div class=mid><h1 style='font-size:176px'>{_em(sc['screen'])}</h1><p class=sub>{E(sc['sub'])}</p></div>"
     else:
         mid = f"<div class=mid><div class=badge>{i:02d}</div><h1 style='font-size:162px'>{_em(sc['screen'])}</h1><p class=sub>{E(sc['sub'])}</p></div>"
     body = f"<div class=wrap style='padding:110px 78px 150px'>{top}{mid}<div class=foot><span>Apna brand grow karo</span><b>link in bio</b></div></div>"
     extra = (".prog{display:flex;gap:12px;margin-top:40px}.prog span{flex:1;height:10px;border-radius:6px;background:var(--line)}.prog span.on{background:var(--ember)}"
-             ".mid{margin:auto 0}.big{font-family:Anton;line-height:1}.big i{font-style:normal;color:var(--ember)}"
+             ".mid{margin:auto 0}.big{font-family:Hind;font-weight:700;line-height:1}.big i{font-style:italic;color:var(--ember)}"
              ".badge{font-family:Anton;font-size:120px;color:var(--ember);margin-bottom:10px}"
              ".sub{margin-top:50px;font-size:60px;line-height:1.25;color:var(--ash);font-weight:600}"
              ".btn{display:inline-block;margin-top:70px;background:var(--ember);color:#160905;font-weight:700;font-size:64px;border-radius:999px;padding:30px 78px}")

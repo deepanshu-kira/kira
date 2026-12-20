@@ -80,3 +80,25 @@ Photo aur reels KIRA khud banati hai. Tumhari apni bheji hui photo/video ab bhi 
 **Sach:** Hindi voice, GitHub run aur asli Instagram posting mere yahan end-to-end test nahi hui (network nahi); photo cards aur reel assembly (silent voice ke saath) test hui hain. Pehle dry run zaroor chalao.
 
 **Website reference:** default site ab `https://www.scaleara.in` hai (services, packages, NFC tags, process, tone wahin se). KIRA use roz ek baar padhti hai; badalna ho to `/igdaily site <link>`. Website par abhi asli client reviews nahi hain, isliye KIRA koi fake review/result nahi likhti.
+
+
+## Photo banao / Reel banao (v5.22): apne click se, alag alag
+Dashboard > Instagram > **Banao** ab teen hisson mein hai: **Photo banao**, **Reel banao**, **Link se post** (purana tareeka).
+
+**Kaise chalta hai**
+1. Topic likho (khali chhodo to KIRA khud chunegi) aur **Photo banao** ya **Reel banao** dabao. Autopilot OFF ho tab bhi chalta hai.
+2. KIRA GitHub workflow `Instagram auto media` ko sirf **ek** item ke liye chalati hai (photo ~2-4 minute, reel ~6-12 minute). Page khud check karta rehta hai, aur ban jaye to Telegram par bhi message aata hai.
+3. Taiyar hone par wahin **preview** dikhta hai. Fir tum chuno: **Abhi post karo** (alag confirm), **Topic badlo**, **Ye pasand nahi, hatao**, ya chhod do (pool mein sabse aage rehti hai, autopilot ke agle samay par jayegi).
+4. "Banao" dabane se kuch post **nahi** hota. Post sirf "Abhi post karo" ke confirm se hota hai.
+
+**Ek baar ka setup (agar abhi nahi kiya):** Worker secrets `GITHUB_TOKEN` (Actions: Read and write), `GITHUB_REPO` (owner/repo), `GITHUB_REF` (branch, default main), `INGEST_KEY`; GitHub secrets wahi jo auto media ke liye hain (`KIRA_URL`, `INGEST_KEY`, `TELEGRAM_BOT_TOKEN`, `OWNER_CHAT_ID`, `GEMINI_API_KEY`). Naya `brandmedia.yml` repo mein push karna zaroori hai, nahi to GitHub 422 deta hai. Phir `npx wrangler deploy` (naya table nahi).
+
+**Dhyan:** ek kind ki ek request tab tak chalti hai jab tak wo ban na jaye (35 minute baad "atki hai" dikhta hai, **Rukavat hatao** se dobara shuru). Topic sirf KIRA ke record se pipeline ko jata hai, URL se nahi. Agar saari AIs busy hon to pipeline taiyar topics ki bank se banati hai (tumhara topic tab use nahi hota). Reel ki music video ke andar hi hoti hai (Instagram API alag se gaana nahi jodne deta).
+
+## v5.23 Reels: real MP4, same voice as the Shorts, characters and business stories
+
+- **File**: one continuous render, H.264 + AAC, yuv420p, 1080x1920, 30 fps. After encoding, `brandmedia/reel.py` checks it (ffprobe, a full decode, a look at one frame) and raises instead of sending a broken file.
+- **Voice**: the same engine as the YouTube Shorts (`engine/tts.py`): Gemini TTS with one narrator for the whole video, squeezed pauses, even speed and loudness; edge-tts for the whole video if Gemini fails. Settings come from `shorts/config/settings.json` (`voice_speed`, `voice_pause_cap`, `voice_target_wps`). The brand is spoken as "Scale Ara".
+- **Logo**: "Scale" plain + "Ara" in italic ember, as on scaleara.in. To use the real logo file instead, put `logo.svg` or `logo.png` in `shorts/brandmedia/assets/`; it is then used on every photo card and reel.
+- **Characters** (`shorts/templates/biz_characters.js`, drawn in code): Ara (ScaleAra's robot guide), Raju bhaiya (shop owner), Meera (online seller). They blink, breathe and move their mouth with the real word times.
+- **Styles**: *Tips* (Ara explains) and *Kahani* (a short made-up business story, always labelled as fictional, no fake clients or results). Dashboard > Instagram > Banao > Reel has a "Reel ka style" choice: Auto (about one reel in three is a story), Tips or Kahani. By hand: `python -m brandmedia.make --dry --only reel --format story`.

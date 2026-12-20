@@ -10,7 +10,9 @@ import { cancelPost, editQueued, getPost, listPosts, postNow, queuePost, retryab
 import { addRule, autoSettings, deleteRule, editRule, listRules, runAutoReply, setAuto, setRuleActive, testComment } from '../instagram/auto.ts';
 import { parseWhen, splitUrls } from '../tools/instagram.ts';
 import { dailyHistory, dailyView, postOneNow, setBrand, setDailyCounts, setDailyOn, setDailyTimes, setDays, setFooter, setPause, setSite, setAutogen, skipSlot, skipToday, unskipSlot } from '../instagram/daily.ts';
-import { addPoolUrl, deletePool, listPool, pinPool, setPoolNote, unpinPool } from '../instagram/pool.ts';
+import { addPoolUrl, deletePool, getPoolItem, listPool, pinPool, setPoolNote, unpinPool } from '../instagram/pool.ts';
+import { clearManual, isManualKind, manualState, previewPath, triggerManual, MANUAL_KINDS } from '../instagram/manual.ts';
+import { dispatchConfigured } from '../shorts/dispatch.ts';
 
 // v5.17 Instagram tab of the dashboard. Every route needs the device token (set in routes.ts) and, for anything that changes Instagram, an unlocked phone.
 // Changes made by Boss's own click in the dashboard (he reads the exact text on screen, confirm:true) run at once; the same changes asked for by the AI are approval cards (src/tools/instagram.ts).
@@ -236,7 +238,44 @@ export function mountInstagram(app: App): void {
     if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
     if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
     if (!(await igStatus(c.env)).connected) return c.json({ error: friendlyError(new IgNotConnected()) }, 409);
-    try { const text = await postOneNow(c.env, b.kind === 'reel' ? 'reel' : 'image'); igCacheClear(c.env); return c.json({ ok: true, text }); } catch (e) { return fail(c, e, 'Post nahi ho payi.'); }
+    try {
+      const kind = b.kind === 'reel' ? 'reel' : 'image';
+      // v5.22: "Abhi post karo" on one specific item (the one Boss just made and looked at). It goes to the front, then the normal path posts it.
+      if (b.pool_id !== undefined) {
+        const id = idOf(b.pool_id), it = id ? await getPoolItem(c.env, id) : null;
+        if (!it || it.status !== 'new' || it.kind !== (kind === 'reel' ? 'video' : 'image')) return c.json({ error: 'Ye item ab pool mein waiting nahi hai.' }, 409);
+        await pinPool(c.env, it.id);
+      }
+      const text = await postOneNow(c.env, kind); igCacheClear(c.env); return c.json({ ok: true, text });
+    } catch (e) { return fail(c, e, 'Post nahi ho payi.'); }
+  });
+
+  // ---- v5.22 "Photo banao" / "Reel banao": Boss's own click starts ONE item on the GitHub pipeline. Nothing is posted by these routes.
+  app.get('/ig/manual-status', async (c) => {
+    if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+    const [photo, reel] = await Promise.all(MANUAL_KINDS.map((k) => manualState(c.env, k)));
+    return c.json({ configured: dispatchConfigured(c.env) && (c.env.INGEST_KEY ?? '').length >= 16, photo, reel, now: Date.now() });
+  });
+  app.post('/ig/manual-make', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    if (!isManualKind(b.kind)) return c.json({ error: 'kind galat hai' }, 400);
+    const r = await triggerManual(c.env, b.kind, b.topic, Date.now(), b.format);
+    return r.ok ? c.json(r) : c.json({ ok: false, error: r.message }, 409);
+  });
+  app.post('/ig/manual-clear', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (!isManualKind(b.kind)) return c.json({ error: 'kind galat hai' }, 400);
+    await clearManual(c.env, b.kind);
+    return c.json({ ok: true });
+  });
+  app.get('/ig/pool-preview', async (c) => {
+    if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+    const id = idOf(c.req.query('id'));
+    const p = id ? await previewPath(c.env, id).catch(() => null) : null;
+    return p ? c.json(p) : c.json({ error: 'Is item ka preview nahi hai.' }, 404);
   });
 
   // ---- v5.21 more control. Every change is Boss's own click on an unlocked phone; the AI has no tool for any of these.

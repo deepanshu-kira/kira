@@ -7,6 +7,7 @@ import { brandText, dailyCfg } from './daily.ts';
 import { dayNumber, PILLARS } from './brand.ts';
 import { addPool, cleanNote, poolStock, TG_MAX_BYTES } from './pool.ts';
 import { shortsRefs } from './refs.ts';
+import { manualDelivered } from './manual.ts';
 
 // v5.19 AUTO MEDIA. Boss asked for "I do nothing": the photos and reels are made by the GitHub pipeline (shorts/brandmedia/), not sent by hand.
 // KIRA (this Worker) is the planner: she knows the brand, the topic of the day, what YouTube Shorts are doing and what was made recently.
@@ -16,7 +17,7 @@ import { shortsRefs } from './refs.ts';
 export const AHEAD_DAYS = 2; // keep this many days of stock, so one missed GitHub run never empties the page
 export const MAX_PHOTOS_PER_RUN = 6, MAX_REELS_PER_RUN = 3;
 
-export interface Brief { kind: 'image' | 'video'; pillar: string; title: string; angle: string; refs: { titles: string[]; tags: string[]; ideas: string[] }; n: number }
+export interface Brief { kind: 'image' | 'video'; pillar: string; title: string; angle: string; refs: { titles: string[]; tags: string[]; ideas: string[] }; n: number; format?: 'tips' | 'story' }
 export interface Plan { on: boolean; reason: string; brand: string; avoid: string[]; briefs: Brief[] }
 
 export const autogenOn = async (env: Env): Promise<boolean> => (await getSetting(env, 'ig_autogen')) !== '0';
@@ -45,7 +46,7 @@ export async function autogenPlan(env: Env, now = Date.now()): Promise<Plan> {
   return { on: true, reason: 'ok', brand: (await brandText(env, cfg, now)).slice(0, 2600), avoid: recent, briefs };
 }
 
-export interface AddBody { kind?: unknown; file_id?: unknown; unique_id?: unknown; thumb?: unknown; size?: unknown; note?: unknown }
+export interface AddBody { kind?: unknown; file_id?: unknown; unique_id?: unknown; thumb?: unknown; size?: unknown; note?: unknown; manual?: unknown }
 /** The pipeline registers a file it already sent to Boss's chat. Returns the pool id (null = already known). */
 export async function autogenAdd(env: Env, b: AddBody): Promise<number | null> {
   const kind = b.kind === 'video' ? 'video' : b.kind === 'image' ? 'image' : null;
@@ -54,5 +55,8 @@ export async function autogenAdd(env: Env, b: AddBody): Promise<number | null> {
   const size = Number(b.size) || 0;
   if (size > TG_MAX_BYTES) throw new Error('file too large for Telegram bot download (20 MB)');
   const thumb = /^[\w-]{10,200}$/.test(String(b.thumb ?? '')) ? String(b.thumb) : '';
-  return addPool(env, { kind, src: 'tg', ref: id, uniq: `tg:${uq}`, thumb, mime: kind === 'video' ? 'video/mp4' : 'image/jpeg', size, note: cleanNote(String(b.note ?? '')) });
+  const added = await addPool(env, { kind, src: 'tg', ref: id, uniq: `tg:${uq}`, thumb, mime: kind === 'video' ? 'video/mp4' : 'image/jpeg', size, note: cleanNote(String(b.note ?? '')) });
+  // v5.22: a file made for Boss's own "Photo banao / Reel banao" click goes to the front and shows up in the dashboard. It is never posted here.
+  if (added !== null && b.manual === true) await manualDelivered(env, added, kind);
+  return added;
 }

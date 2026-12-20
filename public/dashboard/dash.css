@@ -919,3 +919,5 @@ body.kb .chatwrap{height:calc(100dvh - var(--top-h) - 30px)}
 .ig-edit textarea{min-height:110px}
 .ig-sum2{display:flex;flex-wrap:wrap;gap:6px}
 .ig-pin{border-color:var(--accent)!important}
+.ig-previewbox{margin-top:8px}
+.ig-preview{display:block;width:100%;max-width:320px;max-height:70vh;border-radius:14px;border:1px solid var(--hair);background:#000;object-fit:contain}

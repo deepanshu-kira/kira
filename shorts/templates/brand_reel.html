@@ -1,0 +1,134 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face{font-family:Anton;src:url("fonts/Anton-Regular.ttf")}
+@font-face{font-family:HindDev;font-weight:700;src:url("fonts/hind-devanagari-700-normal.woff2") format("woff2");unicode-range:U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20A8,U+20B9,U+25CC,U+A830-A839,U+A8E0-A8FF}
+@font-face{font-family:HindLat;font-weight:700;src:url("fonts/hind-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:HindLat;font-weight:600;src:url("fonts/hind-latin-600-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--ink:#0d0b0a;--smoke:#171412;--line:#2a2521;--bone:#f1ebe3;--ash:#a39a90;--ember:#ff5a2c;--gold:#ffd93d}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1080px;height:1920px;overflow:hidden;background:var(--ink);color:var(--bone);font-family:HindDev,HindLat,'Noto Sans Devanagari','DejaVu Sans',sans-serif;font-weight:700}
+#bg,#fx,#stage{position:absolute;inset:0}
+.blob{position:absolute;left:0;top:0;border-radius:50%;filter:blur(90px);will-change:transform}
+.dot{position:absolute;left:0;top:0;width:10px;height:10px;border-radius:50%;background:var(--ember)}
+#logo{position:absolute;left:70px;top:96px;font-family:HindLat,sans-serif;font-weight:700;font-size:58px;letter-spacing:-1px;line-height:1;z-index:5}
+#logo i,.wm i{font-style:italic;color:var(--ember);font-weight:700}
+#logo img{height:64px;display:block}
+#tag{position:absolute;right:70px;top:100px;font-family:HindLat,sans-serif;font-size:28px;color:var(--ember);border:2px solid var(--ember);border-radius:999px;padding:7px 24px;text-transform:uppercase;letter-spacing:1px;z-index:5;white-space:nowrap}
+#kahani{position:absolute;left:70px;top:190px;font-size:30px;background:var(--ember);color:#160905;border-radius:999px;padding:6px 26px;z-index:5;font-family:HindLat,sans-serif}
+#head{position:absolute;left:70px;top:270px;width:940px}
+#title{font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppercase;line-height:1.04;letter-spacing:.5px}
+#title span{display:inline-block;margin-right:.26em;will-change:transform}
+#title span.em{color:var(--ember)}
+#sub{margin-top:34px;font-family:HindLat,HindDev,sans-serif;font-size:50px;line-height:1.25;color:var(--ash);font-weight:600}
+#badge{position:absolute;width:210px;height:210px;border-radius:50%;background:var(--ember);color:#160905;font-family:Anton,sans-serif;font-size:128px;display:none;align-items:center;justify-content:center;box-shadow:0 0 0 14px rgba(255,90,44,.18)}
+#bars{position:absolute;display:none;align-items:flex-end;gap:22px;height:380px;width:360px}
+#bars div{flex:1;border-radius:16px 16px 6px 6px;background:linear-gradient(#ff8a5e,#ff5a2c)}
+#char{position:absolute;width:520px;height:676px;top:900px}
+#nm{position:absolute;width:420px;text-align:center;font-family:HindLat,sans-serif;font-size:34px;color:var(--bone);background:var(--smoke);border:2px solid var(--line);border-radius:999px;padding:6px 0;display:none}
+#bubble{position:absolute;width:470px;background:var(--bone);color:#140f0c;border-radius:36px;padding:30px 34px;font-family:HindLat,HindDev,sans-serif;font-size:46px;line-height:1.22;display:none}
+#bubble:after{content:"";position:absolute;bottom:-26px;width:44px;height:44px;background:var(--bone);transform:rotate(45deg);border-radius:6px}
+#bubble.r:after{right:70px}#bubble.l:after{left:70px}
+#caps{position:absolute;left:60px;right:60px;top:1608px;height:200px;text-align:center;font-size:66px;line-height:1.25;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 18px;color:var(--bone);text-shadow:0 4px 18px rgba(0,0,0,.85)}
+#caps b{display:inline-block;font-weight:700}
+#caps b.on{color:var(--ember)}
+#end{position:absolute;left:0;right:0;top:520px;text-align:center;display:none}
+.wm{font-family:HindLat,sans-serif;font-weight:700;font-size:210px;letter-spacing:-4px;line-height:1}
+#end p{margin-top:30px;font-size:58px;color:var(--ash);font-family:HindLat,HindDev,sans-serif;font-weight:600}
+#btn{display:inline-block;margin-top:56px;background:var(--ember);color:#160905;font-size:66px;border-radius:999px;padding:28px 80px;font-family:HindLat,sans-serif}
+#site{margin-top:34px;font-size:46px;color:var(--bone);font-family:HindLat,sans-serif;letter-spacing:1px}
+</style>
+<div id="bg"></div><div id="fx"></div>
+<div id="logo"></div><div id="tag"></div><div id="kahani" style="display:none">Ek chhoti kahani (kaalpanik)</div>
+<div id="stage">
+  <div id="head"><div id="title"></div><div id="sub"></div></div>
+  <div id="bars"><div></div><div></div><div></div><div></div></div>
+  <div id="badge"></div>
+  <div id="char"></div><div id="nm"></div><div id="bubble"></div>
+  <div id="end"><div class="wm">Scale<i>Ara</i></div><p id="esub"></p><div id="btn">WhatsApp karo</div><div id="site">scaleara.in</div></div>
+  <div id="caps"></div>
+</div>
+<script src="biz_characters.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const easeBack = (x) => { x = clamp(x); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+let R = null, BLOBS = [], DOTS = [], lastScene = -1, titleSpans = [];
+const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+function chunks(words) {
+  const out = []; let cur = [];
+  words.forEach((w, i) => { cur.push(i); if (cur.length >= 4 || /[,.?!\u0964;:]$/.test(w.text)) { out.push(cur); cur = []; } });
+  if (cur.length) { if (out.length && cur.length === 1) out[out.length - 1].push(...cur); else out.push(cur); }
+  return out;
+}
+function setReel(data) {
+  R = data; BLOBS = []; DOTS = [];
+  $('logo').innerHTML = data.logo; $('tag').textContent = data.tag || '';
+  $('kahani').style.display = data.fmt === 'story' ? 'block' : 'none';
+  const bg = $('bg'); bg.innerHTML = '';
+  [['#ff5a2c', 760, .34], ['#ff8a5e', 620, .18], ['#7a2a14', 900, .35]].forEach(([c, s, o]) => { const d = document.createElement('div'); d.className = 'blob'; d.style.cssText = `width:${s}px;height:${s}px;background:${c};opacity:${o}`; bg.appendChild(d); BLOBS.push(d); });
+  const fx = $('fx'); fx.innerHTML = '';
+  for (let i = 0; i < 18; i++) { const d = document.createElement('div'); d.className = 'dot'; const s = 5 + rnd(i) * 9; d.style.width = d.style.height = s + 'px'; fx.appendChild(d); DOTS.push(d); }
+  R.scenes.forEach((s) => { s.words = s.words || []; s.chunks = chunks(s.words); });
+  lastScene = -1;
+}
+function sceneAt(t) { let k = 0; for (let i = 0; i < R.scenes.length; i++) if (t >= R.scenes[i].start) k = i; return k; }
+
+function buildScene(k) {
+  const s = R.scenes[k];
+  $('end').style.display = s.last ? 'block' : 'none';
+  $('head').style.display = s.last ? 'none' : 'block';
+  $('esub').textContent = s.sub || '';
+  const words = String(s.screen || '').split(/\s+/).filter(Boolean);
+  const len = words.join(' ').length, size = len <= 12 ? 178 : len <= 22 ? 150 : len <= 32 ? 126 : 108;
+  $('title').style.fontSize = size + 'px';
+  $('title').innerHTML = ''; titleSpans = [];
+  words.forEach((w, i) => { const sp = document.createElement('span'); sp.textContent = w; if (words.length >= 3 && i >= words.length - 2) sp.className = 'em'; $('title').appendChild(sp); titleSpans.push(sp); });
+  $('sub').textContent = s.sub || '';
+  $('sub').style.display = s.last ? 'none' : 'block';
+  const right = k % 2 === 0;
+  s.right = right;
+  $('char').style.left = (right ? 500 : 60) + 'px';
+  $('nm').style.left = (right ? 550 : 110) + 'px'; $('nm').style.top = '1560px';
+  $('nm').style.display = R.fmt === 'story' && s.who !== 'ara' ? 'block' : 'none';
+  $('nm').textContent = (window.BIZ_NAMES && BIZ_NAMES[s.who]) || '';
+  const bub = $('bubble'); bub.textContent = s.bubble || ''; bub.className = right ? 'l' : 'r';
+  bub.style.left = (right ? 60 : 550) + 'px'; bub.style.display = s.bubble ? 'block' : 'none';
+  const showBadge = R.fmt !== 'story' && !s.bubble && k > 0 && !s.last;
+  const badge = $('badge'); badge.style.display = showBadge ? 'flex' : 'none'; badge.textContent = String(k).padStart(2, '0');
+  badge.style.left = (right ? 130 : 700) + 'px'; badge.style.top = '1020px';
+  const bars = $('bars'); bars.style.display = !showBadge && !s.bubble && !s.last ? 'flex' : 'none'; bars.style.left = (right ? 90 : 640) + 'px'; bars.style.top = '1100px';
+  s.bubbleTop = 960 + (k % 2) * 20;
+}
+
+function renderFrame(t) {
+  if (!R) return;
+  const k = sceneAt(t), s = R.scenes[k], lt = t - s.start, out = s.dur - lt;
+  if (k !== lastScene) { buildScene(k); lastScene = k; }
+  BLOBS.forEach((b, i) => { const a = t * (0.16 + i * 0.07) + i * 2.1; b.style.transform = `translate(${540 + Math.cos(a) * (380 - i * 70) - 380}px,${(i === 2 ? 1500 : 500 + i * 380) + Math.sin(a * 1.2) * 260 - 380}px)`; });
+  DOTS.forEach((d, i) => { const sp = 40 + rnd(i + 9) * 70, y = ((rnd(i + 3) * 2100 - t * sp) % 2100 + 2100) % 2100 - 100; d.style.transform = `translate(${rnd(i) * 1040}px,${y}px)`; d.style.opacity = String(0.12 + 0.3 * rnd(i + 5)); });
+  const fadeOut = s.last ? 1 : clamp(out / 0.16), fadeIn = clamp(lt / 0.12), vis = fadeOut * fadeIn;
+  $('stage').style.opacity = String(vis);
+  titleSpans.forEach((sp, i) => { const p = easeBack((lt - 0.05 * i) / 0.42); sp.style.opacity = String(clamp((lt - 0.05 * i) / 0.18)); sp.style.transform = `translateY(${(1 - p) * 70}px) scale(${0.86 + 0.14 * p})`; });
+  $('sub').style.opacity = String(clamp((lt - 0.35) / 0.3)); $('sub').style.transform = `translateY(${(1 - easeOut((lt - 0.35) / 0.4)) * 24}px)`;
+  const badge = $('badge'); if (badge.style.display !== 'none') badge.style.transform = `scale(${easeBack(lt / 0.45)}) rotate(${(1 - easeOut(lt / 0.5)) * -25}deg)`;
+  const bars = $('bars'); if (bars.style.display !== 'none') Array.from(bars.children).forEach((b, i) => { const base = [0.35, 0.55, 0.78, 1][i], g = easeOut((lt - 0.1 * i) / 0.9); b.style.height = (380 * base * g * (0.94 + 0.06 * Math.sin(t * 2 + i))) + 'px'; });
+  const enter = easeBack(lt / 0.55), side = s.right ? 1 : -1;
+  const speaking = s.words.find((w) => lt >= w.start - 0.02 && lt <= w.end + 0.04);
+  const mouth = speaking ? 0.3 + 0.7 * Math.abs(Math.sin((lt - speaking.start) * 17)) : 0.04;
+  const ch = $('char'); ch.innerHTML = bizCharacter(s.who || 'ara', t, { mouth, emotion: s.last ? 'happy' : (s.emotion || 'neutral'), talk: !!speaking });
+  ch.style.transform = `translateX(${(1 - enter) * 420 * side}px) translateY(${Math.sin(t * 2.4) * -5}px) scale(${s.last ? 0.78 : 1})`;
+  if (s.last) { ch.style.left = '280px'; ch.style.top = '1000px'; } else { ch.style.top = '900px'; ch.style.left = (s.right ? 500 : 60) + 'px'; }
+  const bub = $('bubble'); if (bub.style.display !== 'none') { const p = easeBack((lt - 0.5) / 0.4); bub.style.opacity = String(clamp((lt - 0.5) / 0.15)); bub.style.transform = `scale(${0.6 + 0.4 * p})`; bub.style.top = (s.bubbleTop - bub.offsetHeight + 70 + Math.sin(t * 2) * 4) + 'px'; bub.style.transformOrigin = s.right ? 'left bottom' : 'right bottom'; }
+  if (s.last) { const e = $('end'); const p = easeBack(lt / 0.6); e.style.transform = `scale(${0.8 + 0.2 * p})`; e.style.opacity = String(clamp(lt / 0.2)); $('btn').style.transform = `scale(${1 + 0.05 * Math.sin(t * 5)})`; }
+  const caps = $('caps'), W = s.words;
+  let cur = null;
+  if (W.length) cur = (s.chunks || []).find((c) => lt >= W[c[0]].start - 0.05 && lt <= W[c[c.length - 1]].end + 0.25) || (s.chunks || []).filter((c) => lt > W[c[c.length - 1]].end).pop() || null;
+  const key = (cur ? cur.join(',') : '') + ':' + k;
+  if (caps.dataset.k !== key) { caps.dataset.k = key; caps.innerHTML = ''; if (cur) cur.forEach((wi) => { const b = document.createElement('b'); b.textContent = W[wi].text; b.dataset.i = wi; caps.appendChild(b); }); }
+  Array.from(caps.children).forEach((b) => { const w = W[Number(b.dataset.i)]; const on = lt >= w.start - 0.02 && lt <= w.end + 0.05; b.classList.toggle('on', on); b.style.transform = on ? 'scale(1.1)' : 'scale(1)'; });
+}
+window.setReel = setReel; window.renderFrame = renderFrame;
+</script>

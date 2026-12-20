@@ -85,35 +85,72 @@ Make a card with layout "{layout_hint}". Return ONE JSON object only:
     return dict(pick[idx % len(pick)])
 
 
-def clean_reel(j: dict) -> dict | None:
+WHO = ("ara", "raju", "meera")
+EMOTIONS = ("neutral", "happy", "worried", "surprised", "thinking")
+
+
+def clean_reel(j: dict, fmt: str = "tips") -> dict | None:
     scenes = []
-    for s in (j.get("scenes") or [])[:6]:
-        sc = {"screen": _s(s.get("screen"), 38), "sub": _s(s.get("sub"), 60), "voice": re.sub(r"\s+", " ", str(s.get("voice") or "")).strip()[:170]}
+    for s in (j.get("scenes") or [])[:7]:
+        who = str(s.get("who") or "ara").lower().strip()
+        emo = str(s.get("emotion") or "neutral").lower().strip()
+        sc = {"screen": _s(s.get("screen"), 38), "sub": _s(s.get("sub"), 60), "voice": re.sub(r"\s+", " ", str(s.get("voice") or "")).strip()[:190],
+              "who": who if who in WHO else "ara", "emotion": emo if emo in EMOTIONS else "neutral", "bubble": _s(s.get("bubble"), 70)}
         if sc["screen"] and re.search(r"[\u0900-\u097f]", sc["voice"]):
             scenes.append(sc)
     note = _s(j.get("note"), 280)
     if len(scenes) < 4 or len(note) < 20:
         return None
-    return {"note": note, "scenes": scenes}
+    if fmt == "story" and not any(x["who"] in ("raju", "meera") for x in scenes):
+        return None  # a story needs its own characters, not just the host
+    return {"note": note, "scenes": scenes, "format": fmt}
+
+
+def pick_format(brief: dict, idx: int, avoid: list[str]) -> str:
+    """Boss's choice (brief["format"] = tips | story) if he made one, else about one reel in three is a story."""
+    f = str(brief.get("format") or "").lower()
+    return f if f in ("tips", "story") else ("story" if (idx + len(avoid)) % 3 == 2 else "tips")
 
 
 def reel(brief: dict, brand: str, avoid: list[str], idx: int) -> dict:
-    prompt = f"""You write a 25-35 second Instagram Reel for a small Indian marketing agency's page. Voice-over is Hindi, on-screen text is Hinglish.
+    fmt = pick_format(brief, idx, avoid)
+    if fmt == "story":
+        prompt = f"""You write a 30-40 second Instagram Reel that tells a SHORT FICTIONAL BUSINESS STORY for a small Indian marketing agency (ScaleAra). Voice-over is Hindi, on-screen text is Hinglish.
+{_ctx(brief, brand, avoid)}
+
+Characters (use these ids only): "raju" = Raju bhaiya, owner of an ordinary local shop; "meera" = Meera, a small online seller; "ara" = Ara, ScaleAra's friendly guide (gives the lesson, always the last scene).
+Story shape: 1) a relatable problem or a bad day, 2) the mistake they keep making, 3) turning point: Ara shows ONE simple, true tip, 4) what they do differently (no numbers, no fake results), 5) closing call to action by Ara (message ScaleAra on WhatsApp; the link is in the bio).
+Return ONE JSON object only:
+{{"note":"one or two sentences (max 250 characters) saying what the story teaches, used later to write the caption",
+ "scenes":[ 5 or 6 objects:
+   {{"who":"raju|meera|ara","emotion":"neutral|happy|worried|surprised|thinking",
+    "screen":"big on-screen text in Hinglish, Roman letters, max 5 words (last scene: ScaleAra)",
+    "sub":"small line in Hinglish, max 8 words",
+    "bubble":"what the character says on screen, Hinglish, max 9 words (empty for the last scene)",
+    "voice":"the narrator's line in HINDI (Devanagari script), ONE short sentence of at most 14 words, simple everyday words"}} ]}}
+The story is made up: never present it as a real client or a real result. {RULES}"""
+    else:
+        prompt = f"""You write a 28-38 second Instagram Reel for a small Indian marketing agency (ScaleAra). Voice-over is Hindi, on-screen text is Hinglish. The host is Ara, ScaleAra's friendly guide.
 {_ctx(brief, brand, avoid)}
 
 Return ONE JSON object only:
 {{"note":"one or two sentences (max 250 characters) saying what the reel teaches, used later to write the caption",
- "scenes":[ 5 objects: scene 1 = hook, scenes 2-4 = one point each, scene 5 = call to action for Scaleara (message on WhatsApp; the link is in the bio)
-   {{"screen":"big on-screen text in Hinglish, Roman letters, max 5 words (scene 5: Scaleara)",
+ "scenes":[ 5 objects: scene 1 = hook, scenes 2-4 = one point each, scene 5 = call to action for ScaleAra (message on WhatsApp; the link is in the bio)
+   {{"who":"ara","emotion":"neutral|happy|worried|surprised|thinking",
+    "screen":"big on-screen text in Hinglish, Roman letters, max 5 words (scene 5: ScaleAra)",
     "sub":"small line in Hinglish, max 8 words",
-    "voice":"what the voice says, in HINDI (Devanagari script), ONE short sentence of at most 16 words; English brand words like WhatsApp may be written in Devanagari"}} ]}}
+    "voice":"what the voice says, in HINDI (Devanagari script), ONE short sentence of at most 14 words, simple everyday words, the way a friendly person talks; English brand words like WhatsApp may be written in Devanagari"}} ]}}
 The hook must stop the scroll (a question or a bold claim that is TRUE). The three points must be concrete and useful.
 {RULES}"""
     try:
-        c = clean_reel(llm.generate_json(prompt, temperature=0.9))
+        c = clean_reel(llm.generate_json(prompt, temperature=0.9), fmt)
         if c:
             return c
     except Exception as e:  # noqa: BLE001
         print(f"reel content: AI unavailable ({type(e).__name__}), using the plain bank")
+    if fmt == "story":
+        keys = sorted(fallback.STORIES)
+        r = fallback.STORIES[keys[(idx + len(avoid)) % len(keys)]]
+        return {"note": r["note"], "scenes": [dict(x) for x in r["scenes"]], "format": "story"}
     r = fallback.REELS.get(brief.get("pillar")) or fallback.REELS["story"]
-    return {"note": r["note"], "scenes": [dict(s) for s in r["scenes"]]}
+    return {"note": r["note"], "scenes": [{"who": "ara", "emotion": "neutral", "bubble": "", **dict(x)} for x in r["scenes"]], "format": "tips"}

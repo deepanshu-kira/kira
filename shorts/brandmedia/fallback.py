@@ -81,3 +81,30 @@ REELS = {
         {"screen": "3. Build aur Launch", "sub": "Progress shuru se dikhate hain", "voice": "तीसरा स्टेप, बिल्ड और लॉन्च। काम बीच में दिखाते रहते हैं।"},
         {"screen": "Scaleara", "sub": "WhatsApp karo, link bio mein", "voice": "अपने ब्रांड को आगे बढ़ाइए। स्केलियारा को व्हाट्सऐप करें।"}]},
 }
+
+
+# Fictional business stories (no real client, no numbers, no results). Used when every AI is busy. who: raju = local shop owner, meera = small online seller, ara = ScaleAra's guide.
+def _sc(who, emotion, screen, sub, bubble, voice):
+    return {"who": who, "emotion": emotion, "screen": screen, "sub": sub, "bubble": bubble, "voice": voice}
+
+
+STORIES = {
+    "dukaan_online": {"note": "Kahani: Raju bhaiya ki dukaan achhi thi par online koi dhundh nahi paata tha. Simple website aur WhatsApp button se customer ko raasta mila.", "scenes": [
+        _sc("raju", "worried", "Dukaan achhi, customer kam", "Raju bhaiya ki kahani", "Kaam toh achha hai, log aate kyun nahi?", "राजू भैया की दुकान बहुत अच्छी थी, लेकिन ग्राहक रोज़ कम होते जा रहे थे।"),
+        _sc("raju", "thinking", "Phone mein dhundha", "Kuch nahi mila", "Google par meri dukaan hai hi nahi!", "एक दिन उन्होंने फोन में अपनी दुकान ढूँढी, और वहाँ कुछ भी नहीं मिला।"),
+        _sc("ara", "happy", "Ara ne bataya", "Simple website + WhatsApp", "Chhoti website, bada farak.", "आरा ने समझाया, एक छोटी सी वेबसाइट और व्हाट्सऐप बटन से ग्राहक सीधे बात कर सकते हैं।"),
+        _sc("raju", "happy", "Ab log dhundh lete hain", "Call aur message aane lage", "Ab toh phone baajta rehta hai!", "अब लोग फोन पर दुकान ढूँढते हैं, और राजू भैया को कॉल और मैसेज आने लगे।"),
+        _sc("ara", "happy", "ScaleAra", "WhatsApp karo, link bio mein", "", "आपकी दुकान भी ऑनलाइन दिखनी चाहिए। स्केल आरा को व्हाट्सऐप करें।")]},
+    "meera_listing": {"note": "Kahani: Meera ke products marketplace par the par bik nahi rahe the. Saaf photo aur sahi keyword ne listing sudhari.", "scenes": [
+        _sc("meera", "worried", "Listing hai, sale nahi", "Meera ki kahani", "Products toh daale, order kahan hain?", "मीरा ने अपने प्रोडक्ट मार्केटप्लेस पर डाले, लेकिन ऑर्डर नहीं आ रहे थे।"),
+        _sc("meera", "thinking", "Photo dhundhli, title adhura", "Customer kya search kare?", "Mera title kisi ko samajh nahi aata.", "फोटो धुंधली थी और टाइटल में वो शब्द ही नहीं थे जो ग्राहक सर्च करता है।"),
+        _sc("ara", "happy", "Ara ka tip", "Saaf photo, sahi keyword", "Pehle photo aur title sudharo.", "आरा ने कहा, साफ़ फोटो लगाइए और टाइटल में वही शब्द रखिए जो ग्राहक सर्च करता है।"),
+        _sc("meera", "surprised", "Listing badal gayi", "Ab sab kuch saaf dikhta hai", "Ab mera product alag dikhta hai!", "मीरा ने लिस्टिंग सुधारी, और अब उनका प्रोडक्ट बाकियों से अलग दिखने लगा।"),
+        _sc("ara", "happy", "ScaleAra", "WhatsApp karo, link bio mein", "", "सेलर अकाउंट और लिस्टिंग हम संभाल देंगे। स्केल आरा को व्हाट्सऐप करें।")]},
+    "raju_board": {"note": "Kahani: Raju bhaiya ka board door se padha nahi jata tha. Saaf board aur QR standee se dukaan ka look badla.", "scenes": [
+        _sc("raju", "worried", "Board se log guzar jaate", "Raju bhaiya ki doosri kahani", "Log paas se nikal jaate hain!", "राजू भैया की दुकान के सामने से लोग रोज़ गुज़रते थे, पर अंदर कोई नहीं आता था।"),
+        _sc("raju", "thinking", "Board padha hi nahi jata", "Door se kuch dikhta nahi", "Naam hi saaf nahi dikhta.", "वजह थी बोर्ड। दूर से नाम पढ़ा ही नहीं जाता था, और रात में दिखता भी नहीं था।"),
+        _sc("ara", "happy", "Ara ne sujhaya", "Saaf board + QR standee", "Board saaf, payment aasaan.", "आरा ने सुझाया, साफ़ बोर्ड लगाइए और काउंटर पर क्यूआर स्टैंडी रखिए।"),
+        _sc("raju", "happy", "Dukaan ka naya look", "Pehli nazar mein bharosa", "Ab dukaan alag hi dikhti hai!", "दुकान का नया लुक देखकर लोग रुकने लगे, और पेमेंट भी आसान हो गया।"),
+        _sc("ara", "happy", "ScaleAra", "WhatsApp karo, link bio mein", "", "दुकान का लुक बदलना है? स्केल आरा को व्हाट्सऐप करें।")]},
+}

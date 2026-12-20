@@ -13,6 +13,15 @@ on:
         description: 'Dry run: make the files, upload nothing (they are attached to the run)'
         required: false
         default: 'false'
+      format:
+        description: 'Reel style: auto, tips or story (business kahani with characters). Only used for a hand-started run.'
+        required: false
+        default: 'auto'
+      manual:
+        description: 'Started by the dashboard buttons "Photo banao" / "Reel banao": make exactly ONE item (photo or reel). Leave empty for the normal top-up.'
+        required: false
+        default: ''
+# Manual runs queue behind a running top-up (never cancelled), so a tap is not lost.
 concurrency: { group: brandmedia, cancel-in-progress: false }
 jobs:
   make:
@@ -38,8 +47,14 @@ jobs:
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           DRY: ${{ github.event.inputs.dry }}
+          MANUAL: ${{ github.event.inputs.manual }}
+          FORMAT: ${{ github.event.inputs.format }}
         run: |
-          if [ "$DRY" = "true" ]; then python -m brandmedia.make --dry; else python -m brandmedia.make; fi
+          ARGS=""
+          if [ "$DRY" = "true" ]; then ARGS="--dry"; fi
+          if [ "$MANUAL" = "photo" ] || [ "$MANUAL" = "reel" ]; then ARGS="$ARGS --manual $MANUAL"; fi
+          if [ "$FORMAT" = "tips" ] || [ "$FORMAT" = "story" ]; then ARGS="$ARGS --format $FORMAT"; fi
+          python -m brandmedia.make $ARGS
       - uses: actions/upload-artifact@v4
         if: ${{ github.event.inputs.dry == 'true' }}
         with: { name: brandmedia-dry, path: shorts/output/brandmedia/*.mp4 shorts/output/brandmedia/*.jpg, retention-days: 3 }

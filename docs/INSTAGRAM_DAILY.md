@@ -109,3 +109,10 @@ Dashboard > Instagram > **Banao** ab teen hisson mein hai: **Photo banao**, **Re
 - **Pace**: settings in `shorts/config/settings.json` (defaults in `settings.example.json`): `reel_voice_speed` 1.15 (voice sped up, pitch kept), `reel_pause_cap` 0.16 (longest pause inside a line, seconds), `reel_target_wps` 3.0 (words per second, every line is eased to the same speed). Gap between lines 0.04 s. Too fast? lower `reel_voice_speed` to 1.08 and `reel_target_wps` to 2.8. Too slow? raise them a little.
 - **Voice name**: `reel_voice` (default Puck, the Shorts' voice). Other Gemini voices to try: Achird (friendly), Sulafat (warm), Charon, Kore. Or set the `BRAND_GEMINI_VOICE` env var for one run.
 - **Dashboard**: every waiting item in the pool (Aaj tab and Banao tab) has its own "Abhi post karo"; a made reel also has "Nayi reel bhi banao" so you can make another without posting the first.
+
+## Reel voice layer (`shorts/brandmedia/voicelayer.py`)
+
+- Sirf script ki lines bolne jati hain. Bracket, label, speaker ka naam, hashtag, emoji aur English instruction pehle hata diye jate hain.
+- Delivery notes chhote hain. Har notes-wali clip ko Gemini se sunkar script se milaya jata hai; extra bola to dobara banti hai, aur sun na paye to bina notes ke banti hai.
+- Default: speed 1.05, pitch -1 semitone, 2.7 words/second. Pitch aur neeche chahiye to `reel_voice_pitch` -1.5, pehle jaisa chahiye to 0.
+- Ye upar v5.24 ki pace settings ki jagah leta hai. Aapki apni `shorts/config/settings.json` ho to usme naye values daalo.

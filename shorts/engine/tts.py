@@ -20,7 +20,7 @@ import subprocess
 import time
 import wave
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from . import cast, llm, pace, voice_generator, voiceover
 
@@ -145,7 +145,19 @@ def _plausible(text: str, seconds: float) -> bool:
 _ACTIVE_LOCK: dict[str, Any] = {}  # the lock of the video being narrated (set by `narrate`)
 
 
-def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str | None = None, lock: dict[str, Any] | None = None) -> float:
+UNVERIFIED = "unverified"  # a `check` answers this when it could not listen
+
+
+def _write_wav(path: Path, pcm: bytes) -> None:
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(pcm)
+
+
+def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str | None = None, lock: dict[str, Any] | None = None,
+            check: Callable[[Path, str], str | None] | None = None) -> float:
     """`lock` is shared by every scene of one video: the first model that answers is the ONLY one used for the rest (a different model sounds like a different person)."""
     lock = lock if lock is not None else _ACTIVE_LOCK
     models = [lock["model"]] if lock.get("model") else os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts").split(",")
@@ -156,9 +168,11 @@ def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str |
     pcm: bytes | None = None
     last: Exception | None = None
     for model in models:
+        force_bare = False
         for attempt in range(3):
             # last attempt: the bare transcript, with no instruction that could be spoken
-            prompt = text if attempt == 2 else PROMPT_FRAME.format(style=style, text=text)
+            bare = force_bare or attempt == 2
+            prompt = text if bare else PROMPT_FRAME.format(style=style, text=text)
             body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
             try:
                 data = llm._post(f"{llm.API_ROOT}/{model.strip()}:generateContent", body, key, 120)
@@ -169,9 +183,20 @@ def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str |
                     last = RuntimeError(f"voice clip {seconds:.1f}s does not fit {len(text.split())} words (spoken instruction or repeat)")
                     print(f"      Voice clip rejected: {last}")
                     continue
+                if check is not None and not bare:  # listen: did the voice read its notes?
+                    try:
+                        _write_wav(path, got)
+                        why = check(path, text)
+                    except Exception as e:  # noqa: BLE001
+                        print(f"      Voice check failed ({type(e).__name__}); making the clip without delivery notes")
+                        why = UNVERIFIED
+                    if why:
+                        force_bare = why == UNVERIFIED
+                        last = RuntimeError(f"voice clip rejected: {why}")
+                        continue
                 pcm = got
                 lock["model"] = model.strip()
-                if attempt == 2:
+                if bare:
                     lock["bare"] = lock.get("bare", 0) + 1  # this line had to be made without the delivery notes
                 break
             except Exception as e:  # noqa: BLE001
@@ -183,11 +208,7 @@ def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str |
             break
     if not pcm:
         raise last or RuntimeError("Gemini TTS returned no audio")
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(24000)
-        w.writeframes(pcm)
+    _write_wav(path, pcm)
     return len(pcm) / 48000
 
 
@@ -264,7 +285,9 @@ def level_volume(scenes: list[dict[str, Any]], work_dir: Path, target_db: float 
 
 
 def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: str, api_key: str, story: bool = False, story_voice: str | None = None, story_rate: str | None = None,
-            speed: float | None = None, pause_cap: float = pace.PAUSE_CAP, character_voices: bool = False, target_wps: float | None = None) -> str:
+            speed: float | None = None, pause_cap: float = pace.PAUSE_CAP, character_voices: bool = False, target_wps: float | None = None,
+            direction: str | None = None, check: Callable[[Path, str], str | None] | None = None, even_hi: float | None = None, edge_pitch: str = "+0Hz",
+            gemini_voice: str | None = None) -> str:
     """Fills every scene with audio_path, duration_seconds and words. Returns the engine used ("gemini" or "edge").
     ONE voice, ONE model and ONE delivery identity for the whole video (see IDENTITY); if Gemini fails half-way the WHOLE video is redone with the edge voice, never mixed.
     After the clips exist every scene is eased to the same speaking speed (`even_pace`) and the same loudness (`level_volume`).
@@ -277,28 +300,30 @@ def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: s
     lock = _ACTIVE_LOCK
     lock.clear()
     chosen = (story_voice or os.environ.get("GEMINI_STORY_VOICE", "Charon")) if story else os.environ.get("GEMINI_TTS_VOICE", "Puck")
+    chosen = gemini_voice or chosen
     try:
         for i, s in enumerate(scenes):
             raw = work_dir / f"scene_{i:02d}.raw.wav"
             final = work_dir / f"scene_{i:02d}.wav"
             # the delivery note is part of the DIRECTOR'S NOTES block (never spoken); the transcript is only the voiceover
-            base = STORY_STYLE.format(mood=MOOD_STYLE.get(s.get("mood", "calm"), MOOD_STYLE["calm"])) if story else STYLE
-            style = IDENTITY + " " + base + " " + voiceover.delivery_note(s) + (_voice_note(s) if character_voices else "")
-            d = _gemini(s["narration"], raw, api_key, style=style, voice=chosen)
+            base = direction or (STORY_STYLE.format(mood=MOOD_STYLE.get(s.get("mood", "calm"), MOOD_STYLE["calm"])) if story else STYLE)
+            style = IDENTITY + " " + base + ("" if direction else " " + voiceover.delivery_note(s)) + (_voice_note(s) if character_voices else "")
+            d = _gemini(s["narration"], raw, api_key, style=style, voice=chosen, **({"check": check} if check else {}))
             try:
                 d, words = _natural(raw, final, s, speed=speed, pause_cap=pause_cap)
                 s.update(audio_path=str(final), duration_seconds=d, words=words)
             except Exception as e:  # noqa: BLE001  the pace step must never stop a Short: the clip stays as the voice made it
                 print(f"      Natural pace skipped for scene {i + 1} ({type(e).__name__}: {str(e)[:100]})")
                 s.update(audio_path=str(raw), duration_seconds=d, words=_words(s["narration"], d))
-        factors = even_pace(scenes, work_dir, wps)
+        factors = even_pace(scenes, work_dir, wps, **({"hi": even_hi} if even_hi else {}))
         level_volume(scenes, work_dir)
         print(f"      Voice: Gemini TTS ({lock.get('model', '?')}, voice {chosen}{', storyteller' if story else ''}, natural pace x{speed:.2f}, even-pace {min(factors):.2f}-{max(factors):.2f}, one voice for all {len(scenes)} scenes"
               + (f", {lock['bare']} line(s) without delivery notes" if lock.get("bare") else "") + ")")
         return "gemini"
     except Exception as e:  # noqa: BLE001
         print(f"      Gemini voice failed ({type(e).__name__}); using edge-tts for the WHOLE video so the voice never changes")
-    voice_generator.generate_all_scene_audio(scenes=scenes, voice=voice, work_dir=work_dir, rate=(story_rate or rate) if story else rate)
+    voice_generator.generate_all_scene_audio(scenes=scenes, voice=voice, work_dir=work_dir, rate=(story_rate or rate) if story else rate,
+                                             **({"pitch": edge_pitch} if edge_pitch != "+0Hz" else {}))
     for i, s in enumerate(scenes):  # edge-tts has its own speed (`rate`); here only the long pauses are squeezed and the edges trimmed
         final = work_dir / f"scene_{i:02d}.wav"
         try:
@@ -306,7 +331,7 @@ def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: s
             s.update(audio_path=str(final), duration_seconds=d, words=words)
         except Exception as e:  # noqa: BLE001
             print(f"      Natural pace skipped for scene {i + 1} ({type(e).__name__}: {str(e)[:100]})")
-    even_pace(scenes, work_dir, wps)
+    even_pace(scenes, work_dir, wps, **({"hi": even_hi} if even_hi else {}))
     level_volume(scenes, work_dir)
     return "edge"
 

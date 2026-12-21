@@ -12,22 +12,14 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from engine import pace, tts
 
-IDENTITY = tts.IDENTITY
-REEL_STYLE = (
-    "Speak like a real, friendly young Indian person recording a quick voice note for a friend, in natural everyday Hindi. NOT an announcer, NOT a news reader, "
-    "NOT a robot. Read the whole text in ONE flowing take: the sentences run into each other, the voice rises and falls like in a real chat, with a light smile, "
-    "small natural emphasis on the important words, and a fresh breath only where a person would breathe. Brisk and lively, quick and clear, never slow, never "
-    "drawn out, never dramatic. Do not leave pauses between sentences; a tiny breath is enough. English brand words like WhatsApp are said the Indian way."
-)
-STORY_REEL_STYLE = (
-    "Speak like a warm, friendly Indian storyteller telling a short true-to-life story to a friend, in natural everyday Hindi. NOT an announcer, NOT a robot. "
-    "Read the whole text in ONE flowing take: sentences run into each other, with real feeling (worry in the problem, a smile at the happy turn) but always brisk "
-    "and conversational, never slow, never drawn out. Do not leave pauses between sentences; a tiny breath is enough."
-)
+from . import voicelayer
+
+REEL_STYLE = voicelayer.TIPS_DIRECTION  # the notes live in the voice layer: short and calm
+STORY_REEL_STYLE = voicelayer.STORY_DIRECTION
 
 
 class SplitFailed(RuntimeError):
@@ -91,7 +83,7 @@ def split_take(raw: Path, lines: list[str], work: Path, *, dur: float | None = N
     med = rate[len(rate) // 2]
     for i in range(len(lines)):
         r = (edges[i + 1] - edges[i]) / w[i]
-        if not 0.45 * med <= r <= 2.2 * med:
+        if not 0.5 * med <= r <= 1.9 * med:
             raise SplitFailed(f"line {i + 1} does not fit its piece ({r / med:.2f}x the usual length)")
     outs = []
     for i in range(len(lines)):
@@ -104,26 +96,27 @@ def split_take(raw: Path, lines: list[str], work: Path, *, dur: float | None = N
     return outs
 
 
-def narrate_take(items: list[dict[str, Any]], work: Path, key: str, *, voice_name: str, story: bool, speed: float, pause_cap: float, target_wps: float) -> str:
+def narrate_take(items: list[dict[str, Any]], work: Path, key: str, *, voice_name: str, story: bool, speed: float, pause_cap: float, target_wps: float,
+                 direction: str | None = None, check: Callable[[Path, str], str | None] | None = None, even_hi: float = 1.20) -> str:
     """Fills every item with audio_path, duration_seconds and words from ONE spoken take. Raises SplitFailed when the cut is not trustworthy;
     any other exception is a voice-service problem (the caller then uses edge-tts for the whole video)."""
     work.mkdir(parents=True, exist_ok=True)
     for it in items:
         it["narration"] = tts.clean_for_speech(it["narration"]) or it["narration"]
-        it["delivery"] = {**(it.get("delivery") or {}), "pause_after": "short" if it.get("last") else "none"}  # a line runs straight into the next one
+        it["delivery"] = {**(it.get("delivery") or {}), "pause_after": "short"}  # a small breath after every line
     lines = [it["narration"] for it in items]
     text = " ".join(lines)
     lock = tts._ACTIVE_LOCK
     lock.clear()
     raw = work / "take.raw.wav"
-    style = IDENTITY + " " + (STORY_REEL_STYLE if story else REEL_STYLE)
-    dur = tts._gemini(text, raw, key, style=style, voice=voice_name)
+    style = direction or voicelayer.direction(story)
+    dur = tts._gemini(text, raw, key, style=style, voice=voice_name, **({"check": check} if check else {}))
     pieces = split_take(raw, lines, work, dur=dur)
     for i, (it, src) in enumerate(zip(items, pieces)):
         final = work / f"scene_{i:02d}.wav"
         d, words = tts._natural(src, final, it, speed=speed, pause_cap=pause_cap)
         it.update(audio_path=str(final), duration_seconds=d, words=words)
-    factors = tts.even_pace(items, work, target_wps)
+    factors = tts.even_pace(items, work, target_wps, hi=even_hi)
     tts.level_volume(items, work)
     print(f"      Voice: ONE take, Gemini TTS ({lock.get('model', '?')}, voice {voice_name}), natural pace x{speed:.2f}, even-pace {min(factors):.2f}-{max(factors):.2f}, {len(items)} scenes")
     return "gemini-take"

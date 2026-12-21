@@ -23,7 +23,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine import music, tts, voice_generator  # noqa: E402
 
-from . import render, voice as take  # noqa: E402
+from . import render, voice as take, voicelayer  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "templates" / "brand_reel.html"
@@ -87,46 +87,56 @@ def _silent_voice(items: list[dict], work: Path) -> None:
 TONE_FOR_EMOTION = {"neutral": "warm", "happy": "playful", "worried": "serious", "surprised": "excited", "thinking": "curious"}
 
 
-def _edge(items: list[dict], work: Path, voice: str, rate: str, pause_cap: float, target_wps: float) -> str:
-    voice_generator.generate_all_scene_audio(scenes=items, voice=voice, work_dir=work, rate=rate)
+def _edge(items: list[dict], work: Path, p: voicelayer.Profile, story: bool) -> str:
+    voice_generator.generate_all_scene_audio(scenes=items, voice=p.edge_voice, work_dir=work, rate=p.edge_rate, pitch=p.edge_pitch)
     for i, it in enumerate(items):
         final = work / f"scene_{i:02d}.wav"
         try:
-            d, words = tts._natural(Path(it["audio_path"]), final, it, speed=1.0, pause_cap=pause_cap, edge_words=it.get("words"))
+            d, words = tts._natural(Path(it["audio_path"]), final, it, speed=1.0, pause_cap=p.pause_cap, edge_words=it.get("words"))
             it.update(audio_path=str(final), duration_seconds=d, words=words)
         except Exception as e:  # noqa: BLE001
             print(f"      natural pace skipped for scene {i + 1} ({type(e).__name__})")
-    tts.even_pace(items, work, target_wps)
+    tts.even_pace(items, work, p.wps(story), hi=p.even_max)
     tts.level_volume(items, work)
     return "edge"
 
 
 def make_voice(items: list[dict], work: Path, fmt: str = "tips") -> str:
-    """Fills every item with audio_path, duration_seconds and words. Returns the engine used.
-    1) ONE spoken take of the whole script with Gemini TTS (the Shorts' engine), cut into the scenes (brandmedia/voice.py): flows like a person talking;
-    2) if the cut cannot be trusted: one Gemini call per scene (engine/tts.narrate); 3) if Gemini is down: edge-tts for the whole video, never mixed."""
-    s = _settings()
+    """Fills every item with audio_path, duration_seconds and words. Returns the engine used. Text, delivery, pitch and checks: brandmedia/voicelayer.py.
+    1) ONE Gemini take of the whole script, cut into scenes; 2) cut not trusted: one Gemini call per scene; 3) Gemini down or sound broken: edge-tts for the whole video."""
+    voicelayer.prepare_script(items)
     if os.environ.get("BRAND_TEST_SILENT") == "1":
         _silent_voice(items, work)
         return "silent"
-    voice = os.environ.get("BRAND_VOICE") or (s.get("voice") or {}).get("hi", "hi-IN-MadhurNeural")
-    rate = os.environ.get("BRAND_VOICE_RATE") or s.get("reel_voice_rate", "+14%")
+    p = voicelayer.Profile.load(_settings())
+    story = fmt == "story"
     key = os.environ.get("GEMINI_API_KEY", "")
-    speed = float(s.get("reel_voice_speed", 1.15))
-    cap = float(s.get("reel_pause_cap", 0.16))
-    wps = float(s.get("reel_target_wps", 3.0))
-    gem_voice = os.environ.get("BRAND_GEMINI_VOICE") or s.get("reel_voice") or os.environ.get("GEMINI_TTS_VOICE", "Puck")
-    for it in items:  # how each line is said (never spoken): friendly and brisk, the tone follows the character's mood
-        it.setdefault("delivery", {"tone": TONE_FOR_EMOTION.get(it.get("emotion"), "warm"), "pace": "normal", "pause_after": "none" if not it.get("last") else "short"})
+    print(f"      Voice profile: {p.describe()}")
+    for it in items:  # never spoken
+        it.setdefault("delivery", {"tone": TONE_FOR_EMOTION.get(it.get("emotion"), "warm"), "pace": "normal", "pause_after": "short"})
+    engine = ""
     if key:
+        verifier = voicelayer.make_verifier(p, key)
+        common: dict[str, Any] = {"speed": p.speed, "pause_cap": p.pause_cap, "target_wps": p.wps(story), "even_hi": p.even_max,
+                                  "direction": voicelayer.direction(story), "check": verifier.check if verifier else None}
         try:
-            return take.narrate_take(items, work, key, voice_name=gem_voice, story=fmt == "story", speed=speed, pause_cap=cap, target_wps=wps)
-        except take.SplitFailed as e:
-            print(f"      one-take cut not trusted ({e}); one call per scene instead")
-            return tts.narrate(scenes=items, voice=voice, work_dir=work, rate=rate, api_key=key, speed=speed, pause_cap=cap, target_wps=wps)
+            try:
+                engine = take.narrate_take(items, work, key, voice_name=p.gemini_voice, story=story, **common)
+            except take.SplitFailed as e:
+                print(f"      one-take cut not trusted ({e}); one call per scene instead")
+                engine = tts.narrate(scenes=items, voice=p.edge_voice, work_dir=work, rate=p.edge_rate, api_key=key, edge_pitch=p.edge_pitch,
+                                     gemini_voice=p.gemini_voice, **common)
         except Exception as e:  # noqa: BLE001  voice service problem: the WHOLE video uses the edge voice
             print(f"      Gemini voice failed ({type(e).__name__}: {str(e)[:120]}); edge-tts for the whole video")
-    return _edge(items, work, voice, rate, cap, wps)
+        if engine and engine != "edge":
+            voicelayer.apply_pitch(items, work, p.pitch)
+        if engine and (bad := voicelayer.audit(items)):
+            print(f"      Voice audit failed ({'; '.join(bad)}); edge-tts for the whole video")
+            engine = ""
+    engine = engine or _edge(items, work, p, story)
+    if bad := voicelayer.audit(items):
+        raise RuntimeError("reel voice is broken: " + "; ".join(bad))
+    return engine
 
 
 def timeline(items: list[dict]) -> float:

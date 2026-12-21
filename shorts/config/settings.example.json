@@ -29,9 +29,13 @@
   "character_voices": false,
   "voice_target_wps": 2.7,
   "story_target_wps": 2.35,
-  "reel_voice_speed": 1.15,
-  "reel_pause_cap": 0.16,
-  "reel_target_wps": 3.0,
+  "reel_voice_speed": 1.05,
+  "reel_pause_cap": 0.2,
+  "reel_target_wps": 2.7,
+  "reel_story_target_wps": 2.45,
+  "reel_even_max": 1.1,
+  "reel_voice_pitch": -1.0,
+  "reel_edge_pitch": "-4Hz",
   "reel_voice": "Puck",
-  "reel_voice_rate": "+14%"
+  "reel_voice_rate": "+4%"
 }

@@ -136,7 +136,13 @@ def test_a_cut_that_cannot_be_trusted_falls_back_to_one_call_per_scene(tmp_path,
     monkeypatch.delenv("BRAND_TEST_SILENT", raising=False)
     monkeypatch.setattr(tts, "_gemini", lambda text, path, key, **k: _fake_take(path, lines=LINES[:2]))  # fewer pauses than line breaks needed
     seen = {}
-    monkeypatch.setattr(tts, "narrate", lambda **k: seen.setdefault("scenes", len(k["scenes"])) and "gemini")
+    def fake_narrate(**k):
+        seen["scenes"] = len(k["scenes"])
+        for it in k["scenes"]:
+            _fake_take(tmp_path / "one.wav", lines=[it["narration"]])
+            it.update(audio_path=str(tmp_path / "one.wav"), duration_seconds=4.0, words=[])
+        return "gemini"
+    monkeypatch.setattr(tts, "narrate", fake_narrate)
     items = [{"narration": ln, "voice": ln, "emotion": "neutral", "last": i == len(LINES) - 1} for i, ln in enumerate(LINES)]
     assert reel_mod.make_voice(items, tmp_path, "tips") == "gemini" and seen["scenes"] == 5
     with pytest.raises(voice.SplitFailed):
@@ -146,4 +152,4 @@ def test_a_cut_that_cannot_be_trusted_falls_back_to_one_call_per_scene(tmp_path,
 def test_reels_are_brisk():
     assert reel_mod.GAP <= 0.06 and reel_mod.MIN_SCENE <= 1.6
     s = reel_mod._settings()
-    assert float(s["reel_voice_speed"]) >= 1.12 and float(s["reel_pause_cap"]) <= 0.2 and float(s["reel_target_wps"]) >= 2.9
+    assert 1.0 <= float(s["reel_voice_speed"]) <= 1.08 and float(s["reel_pause_cap"]) <= 0.22 and 2.5 <= float(s["reel_target_wps"]) <= 2.8

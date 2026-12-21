@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import Any
 
 
-async def _synthesize(text: str, voice: str, out_mp3: Path, rate: str) -> list[dict[str, Any]]:
+async def _synthesize(text: str, voice: str, out_mp3: Path, rate: str, pitch: str = "+0Hz") -> list[dict[str, Any]]:
     import edge_tts
 
     try:
-        communicate = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+        communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, boundary="WordBoundary")
     except TypeError:  # edge-tts 6.x has no `boundary` argument and always sends words
-        communicate = edge_tts.Communicate(text, voice, rate=rate)
+        communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
     words: list[dict[str, Any]] = []
     got_audio = False
     with open(out_mp3, "wb") as f:
@@ -53,12 +53,12 @@ def spread_words(text: str, duration: float) -> list[dict[str, Any]]:
     return [{"text": w, "start": i * step, "end": (i + 1) * step} for i, w in enumerate(ws)]
 
 
-def generate_scene_audio(*, text: str, voice: str, out_mp3: Path, rate: str = "+0%", attempts: int = 4) -> dict[str, Any]:
+def generate_scene_audio(*, text: str, voice: str, out_mp3: Path, rate: str = "+0%", pitch: str = "+0Hz", attempts: int = 4) -> dict[str, Any]:
     out_mp3.parent.mkdir(parents=True, exist_ok=True)
     last: Exception | None = None
     for i in range(attempts):
         try:
-            words = asyncio.run(_synthesize(text, voice, out_mp3, rate))
+            words = asyncio.run(_synthesize(text, voice, out_mp3, rate, pitch))
             duration = _probe_duration_seconds(out_mp3)
             return {"duration_seconds": duration, "words": words or spread_words(text, duration)}
         except Exception as e:  # 403 / timeout / empty audio: wait and retry
@@ -67,11 +67,11 @@ def generate_scene_audio(*, text: str, voice: str, out_mp3: Path, rate: str = "+
     raise RuntimeError(f"voice failed after {attempts} tries: {type(last).__name__}: {str(last)[:200]}")
 
 
-def generate_all_scene_audio(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: str = "+0%") -> list[dict[str, Any]]:
+def generate_all_scene_audio(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: str = "+0%", pitch: str = "+0Hz") -> list[dict[str, Any]]:
     """Mutates and returns `scenes` with `audio_path`, `duration_seconds`, `words` added."""
     for i, scene in enumerate(scenes):
         out_mp3 = work_dir / f"scene_{i:02d}.mp3"
-        timing = generate_scene_audio(text=scene["narration"], voice=voice, out_mp3=out_mp3, rate=rate)
+        timing = generate_scene_audio(text=scene["narration"], voice=voice, out_mp3=out_mp3, rate=rate, **({"pitch": pitch} if pitch != "+0Hz" else {}))
         scene["audio_path"] = str(out_mp3)
         scene["duration_seconds"] = timing["duration_seconds"]
         scene["words"] = timing["words"]

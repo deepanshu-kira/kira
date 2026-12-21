@@ -200,6 +200,48 @@ function jobRow(j, refresh, compact) {
 }
 
 // ================================================================= SHORTS
+const VOICE_NAMES = { Puck: 'Puck: chulbula (mard)', Charon: 'Charon: kahani wala (mard)', Achird: 'Achird: dostana (mard)', Kore: 'Kore: saaf (aurat)', Sulafat: 'Sulafat: narm (aurat)', Aoede: 'Aoede: halki (aurat)' };
+const VOICE_LABELS = { voice: 'Awaaz', story_voice: 'Kahani ki awaaz', speed: 'Speed', story_speed: 'Kahani ki speed', pitch: 'Pitch (minus = bhaari, plus = patli)', pause: 'Line ke andar sabse lamba pause' };
+const voiceText = (k, v) => k === 'pitch' ? `${v > 0 ? '+' : ''}${v} semitone` : k === 'pause' ? `${v} sec` : `${Number(v).toFixed(2)}x`;
+
+/** Voice settings card: kind = 'reel' (Instagram tab) or 'short' (Shorts tab). */
+function voiceCard(kind) {
+  const body = el('div', { class: 'stack' });
+  const draw = (d) => {
+    if (d.error) return body.replaceChildren(el('p', { class: 'dim' }, d.error));
+    const inputs = {};
+    const rows = Object.keys(d.defaults).map((k) => {
+      const r = d.ranges[k];
+      if (!r) {
+        inputs[k] = el('select', { 'aria-label': VOICE_LABELS[k] }, d.voices.map((x) => el('option', { value: x }, VOICE_NAMES[x] || x)));
+        inputs[k].value = d.values[k];
+        return field(VOICE_LABELS[k], inputs[k]);
+      }
+      const input = el('input', { type: 'range', min: r.min, max: r.max, step: k === 'pitch' ? '0.5' : '0.01', 'aria-label': VOICE_LABELS[k] });
+      input.value = d.values[k];
+      const out = el('span', { class: 'faint' }, voiceText(k, d.values[k]));
+      input.addEventListener('input', () => { out.textContent = voiceText(k, Number(input.value)); });
+      inputs[k] = input;
+      return field(VOICE_LABELS[k], el('div', { class: 'stack' }, input, out));
+    });
+    const save = async (body_) => {
+      const r = await send('/voice', 'POST', body_);
+      if (r.error) return toast(r.error, 'bad');
+      toast(body_.reset ? 'Default voice wapas.' : 'Voice save ho gayi.'); draw(r);
+    };
+    body.replaceChildren(
+      el('p', { class: 'dim' }, (kind === 'reel' ? 'Agli nayi reel (button wali aur autopilot wali) isi voice se banegi.' : 'Agla naya Short isi voice se banega.') + ' Pehle se bani video nahi badlegi.'),
+      ...rows,
+      el('div', { class: 'row' }, [
+        btn('Save karo', () => save({ for: kind, values: Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, d.ranges[k] ? Number(i.value) : i.value])) }), 'pri', 'check'),
+        btn('Default par lao', () => save({ for: kind, reset: true }), 'ghost', 'refresh'),
+      ]),
+    );
+  };
+  getJson('/voice?for=' + kind).then(draw, () => draw({ error: 'Voice settings load nahi hui.' }));
+  return card('mic', kind === 'reel' ? 'Reel ki voice' : 'Short ki voice', body);
+}
+
 async function shortsTab(v) {
   const d = await getJson('/shorts');
   if (d.error) return v.append(card('video', 'Roz ka Short', el('p', { class: 'dim' }, d.error)));
@@ -255,6 +297,8 @@ async function shortsTab(v) {
       el('a', { class: 'btn sm', href: 'https://youtu.be/' + encodeURIComponent(r.video_id), target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Video dekho'),
       el('div', { class: 'row' }, plButton('Public karo', act('ok'), 'pri', 'check'), plButton('Dobara banao', act('redo'), '', 'refresh'), plButton('Reject', act('no'), 'ghost', 'x'))]));
   }
+
+  v.append(voiceCard('short'));
 
   // ---- your own idea: make it now, or save it in the queue (the daily Short takes the oldest queued idea first, then the weekday theme)
   const idea = el('textarea', { rows: '4', maxlength: '1500', placeholder: 'Apna idea likho: ek line ya poora paragraph.\nJaise: "Infinity Gauntlet ke 3 hidden details jo log miss karte hain, theory ke taur par"', 'aria-label': 'Short ka idea' });

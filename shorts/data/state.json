@@ -206,30 +206,6 @@
       "created_at": "2026-12-20T09:27:01.821665+00:00",
       "quality": 6.4,
       "notes": "The hook is a question, but it's too generic. Start with a bolder claim like 'Stark Solutions is the secret key to Robert Downey Jr's return in Doomsd; The script lacks specific comic context. Mention 'Stark Resilient' by name so fans have a concrete term to search for.; The second scene is vague. E"
-    },
-    {
-      "run_id": "20261220_091430",
-      "ist_day": "2026-12-21",
-      "theme": "Marvel Theory Monday",
-      "topic": "Ned Leeds' Hobgoblin wardrobe Easter eggs in Spider-Man: No Way Home",
-      "title": "Ned Leeds Hobgoblin Easter Egg in No Way Home",
-      "video_id": "O-k-gMg-1Ro",
-      "privacy_status": "private",
-      "safety": {
-        "safe": false,
-        "concerns": [
-          "The opening line states as a confirmed fact ('कन्फर्म किया') that Ned will be the next villain, presenting an unverified fan theory as official confirmation."
-        ],
-        "reasoning": "The script violates the requirement to clearly distinguish fan theories from confirmed facts by asserting in the hook that Ned's villain turn is confirmed."
-      },
-      "dry_run": false,
-      "source": "auto",
-      "extra": false,
-      "idea_id": null,
-      "seconds": 19.8,
-      "created_at": "2026-12-21T08:39:25.897939+00:00",
-      "quality": 7.0,
-      "notes": "Scene 1 claims the jacket 'confirmed' Ned becoming a villain, which is inaccurate fan theory—change 'कन्फर्म किया' to 'एक खतरनाक हिंट दिया' to keep hy; Scene 3 mentions Ned's promise vaguely; quoting his exact ironic dialogue ('मैं कभी विलेन बनके तुम्हें नहीं मारूँगा') makes the connection hit much "
     }
   ]
 }

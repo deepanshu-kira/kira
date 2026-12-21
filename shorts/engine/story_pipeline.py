@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from . import voiceprefs
 from . import characters, script_writer, voiceover, content_safety_check, music, pacing, quality, stories, story_art, story_bible, story_script, thumbnail_generator, tts
 from . import captions as captions_mod
 from .scene_renderer import render_story
@@ -100,7 +101,7 @@ def produce(*, settings: dict[str, Any], niche_config: dict[str, Any], plan_entr
     audio_dir = work_dir / "audio"
     tries = 0
     while True:
-        engine = tts.narrate(api_key=api_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=audio_dir / f"try{tries}", rate=settings.get("voice_rate", "+0%"),
+        engine = voiceprefs.narrate(settings, api_key=api_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=audio_dir / f"try{tries}", rate=settings.get("voice_rate", "+0%"),
                              story=True, story_voice=settings.get("story_voice"), story_rate=settings.get("story_voice_rate", "+4%"),
                              speed=float(settings.get("story_voice_speed", 1.06)), pause_cap=float(settings.get("voice_pause_cap", 0.30)),
                              character_voices=bool(settings.get("character_voices", False)), target_wps=float(settings["story_target_wps"]) if settings.get("story_target_wps") else None)

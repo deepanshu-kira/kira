@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine import music, tts, voice_generator  # noqa: E402
+from engine import music, tts, voice_generator, voiceprefs  # noqa: E402
 
 from . import render, voice as take, voicelayer  # noqa: E402
 
@@ -108,7 +108,7 @@ def make_voice(items: list[dict], work: Path, fmt: str = "tips") -> str:
     if os.environ.get("BRAND_TEST_SILENT") == "1":
         _silent_voice(items, work)
         return "silent"
-    p = voicelayer.Profile.load(_settings())
+    p = voicelayer.Profile.load(voiceprefs.reel_settings(_settings()))
     story = fmt == "story"
     key = os.environ.get("GEMINI_API_KEY", "")
     print(f"      Voice profile: {p.describe()}")

@@ -56,5 +56,5 @@ jobs:
           if [ "$FORMAT" = "tips" ] || [ "$FORMAT" = "story" ]; then ARGS="$ARGS --format $FORMAT"; fi
           python -m brandmedia.make $ARGS
       - uses: actions/upload-artifact@v4
-        if: ${{ github.event.inputs.dry == 'true' }}
-        with: { name: brandmedia-dry, path: shorts/output/brandmedia/*.mp4 shorts/output/brandmedia/*.jpg, retention-days: 3 }
+        if: ${{ always() && (github.event.inputs.dry == 'true' || failure()) }}  # a failed upload keeps the made file
+        with: { name: brandmedia-files, path: shorts/output/brandmedia/*.mp4 shorts/output/brandmedia/*.jpg, retention-days: 3 }

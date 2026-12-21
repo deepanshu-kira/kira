@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from engine import voiceprefs  # noqa: E402
 from engine import content_safety_check, notify, planner, script_writer, thumbnail_generator  # noqa: E402
 from engine import idea_brief, kira_sync, pacing, readyq, topic_generator, voice_generator  # noqa: E402
 from engine import cast, characters, images, music, quality, script_lint, tts, voiceover  # noqa: E402
@@ -73,7 +74,7 @@ def already_posted(state: dict, day_key: str) -> bool:
 
 def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = None, force: bool = False, idea_id: int | None = None, trending: bool = False, prepare: bool = False,
         theme_key: str | None = None, parts: int | None = None, fresh: bool = False, post_queued: bool = False) -> dict | None:
-    settings = load_settings()
+    settings = voiceprefs.short_settings(load_settings())  # voice settings from the dashboard, if Boss saved any
     niche_config = topic_generator.load_niche_config(settings["niche"], CONFIG_DIR / "niches.json")
     state = load_json(STATE_PATH, {"videos": []})
     today = planner.ist_day_key()
@@ -194,7 +195,8 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     work_dir = OUTPUT_DIR / run_id
-    tts.narrate(
+    voiceprefs.narrate(
+        settings,
         api_key=gemini_key, scenes=script["scenes"], voice=settings["voice"].get("hi", "hi-IN-MadhurNeural"), work_dir=work_dir / "audio", rate=settings.get("voice_rate", "+0%"),
         speed=float(settings.get("voice_speed", 1.10)), pause_cap=float(settings.get("voice_pause_cap", 0.30)),
         character_voices=bool(settings.get("character_voices", False)), target_wps=float(settings["voice_target_wps"]) if settings.get("voice_target_wps") else None,

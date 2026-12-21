@@ -116,3 +116,7 @@ Dashboard > Instagram > **Banao** ab teen hisson mein hai: **Photo banao**, **Re
 - Delivery notes chhote hain. Har notes-wali clip ko Gemini se sunkar script se milaya jata hai; extra bola to dobara banti hai, aur sun na paye to bina notes ke banti hai.
 - Default: speed 1.05, pitch -1 semitone, 2.7 words/second. Pitch aur neeche chahiye to `reel_voice_pitch` -1.5, pehle jaisa chahiye to 0.
 - Ye upar v5.24 ki pace settings ki jagah leta hai. Aapki apni `shorts/config/settings.json` ho to usme naye values daalo.
+
+## Voice settings dashboard se
+
+Instagram > Banao > Reel > "Reel ki voice", aur Roz ka Short tab > "Short ki voice". Save kiye bina sab pehle jaisa chalta hai. Lagu karne ke liye Worker deploy (`npm run deploy`) aur code GitHub par push dono chahiye.

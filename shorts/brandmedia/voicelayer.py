@@ -293,13 +293,13 @@ class Verifier:
             self.last_error = type(e).__name__
             return None
         body = {"contents": [{"parts": [{"text": ASR_PROMPT}, {"inlineData": {"mimeType": "audio/wav", "data": audio}}]}], "generationConfig": {"temperature": 0.0}}
-        for model in (self.models or llm.model_chain()[:2]):
+        for model in (self.models or llm.model_chain()):
             try:
                 text = _tidy_transcript(llm._text_of((self.post or llm._post)(f"{llm.API_ROOT}/{model}:generateContent", body, self.key, 90)))
                 if text:
                     return text
             except Exception as e:  # noqa: BLE001
-                self.last_error = f"{model}: {type(e).__name__}"
+                self.last_error = f"{model}: {type(e).__name__} {getattr(e, 'code', '')}".strip()
         return None
 
     def check(self, wav: Path, text: str) -> str | None:

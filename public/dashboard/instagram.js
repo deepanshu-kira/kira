@@ -329,6 +329,7 @@ const igPostNowBtn = (p, after) => igButton('Abhi post karo', async () => {
 async function igMaker(kind, refresh) {
   const isReel = kind === 'reel', name = isReel ? 'Reel' : 'Photo';
   const root = el('div', { class: 'stack' });
+  const voice = isReel ? voiceCard('reel') : null; // built once, so a redraw does not lose unsaved sliders
   const topic = el('input', { placeholder: isReel ? 'Reel ka topic (khali = KIRA khud chunegi)' : 'Photo ka topic (khali = KIRA khud chunegi)', 'aria-label': name + ' ka topic', maxlength: '200' });
   if (igState.seed) { topic.value = igState.seed; igState.seed = ''; }
   const fmt = el('select', { 'aria-label': 'Reel ka style' }, [['auto', 'Auto (kabhi tips, kabhi kahani)'], ['tips', 'Tips: Ara samjhati hai'], ['story', 'Kahani: business story (Raju, Meera, Ara)']].map(([k, t]) => el('option', { value: k }, t)));
@@ -393,7 +394,7 @@ async function igMaker(kind, refresh) {
         igPostNowBtn(x, draw),
         igButton('Hatao', async () => { if (!confirm('Ye pool se hata dein?')) return; await igPost('/ig/pool-del', { id: x.id }); await draw(); }, 'ghost sm', 'trash')); })),
     ]) : null;
-    root.replaceChildren(card(isReel ? 'video' : 'camera', name + ' banao', body, null, 'hl'), ...(poolCard ? [poolCard] : []));
+    root.replaceChildren(card(isReel ? 'video' : 'camera', name + ' banao', body, null, 'hl'), ...(voice ? [voice] : []), ...(poolCard ? [poolCard] : []));
   };
   await draw();
   return root;

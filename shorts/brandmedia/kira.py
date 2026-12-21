@@ -2,14 +2,39 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import time
 import uuid
+import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
 UA = "KIRA-pipeline/1.0"
+
+
+WAITS = (5, 15, 30, 60)  # seconds before each new try: a dropped connection or a busy server usually clears
+
+
+def _send(req: urllib.request.Request, timeout: int, what: str) -> dict:
+    """urlopen + JSON with retries for network drops, 429 and 5xx. Other HTTP errors (wrong key, too big) fail at once. Never prints the URL (it holds the bot token)."""
+    for i in range(len(WAITS) + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            if not (e.code == 429 or e.code >= 500) or i == len(WAITS):
+                raise
+            why = f"HTTP {e.code}"
+        except (OSError, http.client.HTTPException) as e:  # URLError, connection reset, timeout, half a response
+            if i == len(WAITS):
+                raise
+            why = type(e).__name__
+        print(f"{what}: {why}; try {i + 2} of {len(WAITS) + 1} in {WAITS[i]}s")
+        time.sleep(WAITS[i])
+    raise AssertionError("unreachable")
 
 
 def _base() -> str:
@@ -26,8 +51,7 @@ def _call(method: str, path: str, body: dict | None = None) -> dict:
         raise RuntimeError("KIRA_URL and INGEST_KEY secrets are needed")
     req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None, method=method,
                                  headers={"content-type": "application/json", "x-ingest-key": key, "user-agent": UA})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode())
+    return _send(req, 30, "KIRA")
 
 
 def plan(manual: str | None = None) -> dict:
@@ -62,8 +86,7 @@ def to_telegram(kind: str, path: Path) -> dict:
         fields["supports_streaming"] = "true"
     data, ctype = _multipart(fields, "photo" if photo else "video", path, "image/jpeg" if photo else "video/mp4")
     req = urllib.request.Request(f"https://api.telegram.org/bot{token}/{'sendPhoto' if photo else 'sendVideo'}", data=data, headers={"content-type": ctype}, method="POST")
-    with urllib.request.urlopen(req, timeout=180) as r:
-        res = json.loads(r.read().decode())
+    res = _send(req, 180, "Telegram upload")
     if not res.get("ok"):
         raise RuntimeError(f"telegram refused the file: {str(res)[:160]}")
     m = res["result"]

@@ -68,9 +68,13 @@ def items(root: Path) -> list[dict[str, Any]]:
     return sorted(out, key=lambda p: (p["day_key"], int((p.get("story") or {}).get("part", 1))))
 
 
-def save(root: Path, day_key: str, pkg: dict[str, Any], *, copy_pack) -> Path:
+def save(root: Path, day_key: str, pkg: dict[str, Any], *, copy_pack, keep_both: bool = False) -> Path:
     """Stores a finished Short for `day_key` (copies the video, thumbnail and script pack next to its meta.json). Returns the folder."""
     dest = root / day_key
+    n = 2
+    while keep_both and dest.exists():
+        dest = root / f"{day_key}_{n}"
+        n += 1
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
@@ -110,15 +114,15 @@ def pick(queue: list[dict[str, Any]], today: str) -> dict[str, Any] | None:
     return (exact or ok)[0]
 
 
-def next_slot(queue: list[dict[str, Any]], *, today: str, posted_today: bool, ahead: int) -> str | None:
+def next_slot(queue: list[dict[str, Any]], *, today: str, posted_today: int, ahead: int, per_day: int = 1) -> str | None:
     """The day to prepare the next Short for, or None when `ahead` Shorts are already waiting.
     First day = today (if today's Short is not posted yet) else tomorrow; days that already have a queued Short are skipped."""
     ahead = max(1, min(MAX_AHEAD, int(ahead)))
     if len(queue) >= ahead:
         return None
-    taken = {p["day_key"] for p in queue}
-    day = _next_day(today) if posted_today else today
-    while day in taken:
+    taken = [p["day_key"] for p in queue]
+    day = today
+    while taken.count(day) + (int(posted_today) if day == today else 0) >= per_day:
         day = _next_day(day)
     return day
 

@@ -379,7 +379,8 @@ def test_pipeline_trims_to_under_60s_and_tags_shorts(pipeline):
     assert "Aaj ka Short" in pipeline["telegram"][0] and "aapke idea se" in pipeline["telegram"][0]
 
 
-def test_pipeline_one_short_per_day_unless_forced(pipeline):
+def test_pipeline_one_short_per_day_unless_forced(pipeline, monkeypatch):
+    monkeypatch.setattr(main, "due_now", lambda per_day, hour: 1)
     assert main.run(dry_run=False, manual_topic="first") is not None
     assert main.run(dry_run=False, manual_topic="second") is None
     assert main.run(dry_run=False, manual_topic="third", force=True) is not None

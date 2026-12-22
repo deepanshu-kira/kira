@@ -16,6 +16,11 @@ Channel: **HeroVerse** (`shorts/config/settings.example.json` + `niches.json` ka
 
 Theme, topics ke pools aur scene ka mix badalna ho to `shorts/config/weekly_plan.json` edit karo (agar theme ka naam badalte ho to `src/shorts/plan.ts` mein bhi wahi naam; `npm test` pakad leta hai agar dono alag hon).
 
+## Roz 2 Shorts + auto approve
+- Public hone ka samay: 1 PM aur 7 PM IST (KIRA setting `shorts_slots`). 30 min pehle Telegram par approval; jawab na mile to auto public. `shorts_auto` = off se band.
+- Zaroori: Worker mein `GITHUB_TOKEN`, `GITHUB_REPO`. Safety check fail wali video kabhi auto public nahi hoti.
+- Uchcharan theek karna ho: `shorts/config/pronunciation.json`.
+
 ## Kaise chalta hai
 - `.github/workflows/shorts.yml` roz **7 baje shaam (IST)** chalta hai, aur 9 baje aur 11 baje retry (GitHub kabhi cron late ya skip karta hai). Din mein ek hi Short jata hai: bana ho to baaki runs chup-chaap nikal jate hain.
 - Video GitHub par banta hai (Gemini script, edge-tts awaaz, Chromium + ffmpeg render). Cloudflare Worker par ye chal nahi sakta.

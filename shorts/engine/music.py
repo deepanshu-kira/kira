@@ -126,7 +126,7 @@ def add_music(video: Path, out: Path, work_dir: Path, *, volume: float = 0.22, s
     track = own[seed % len(own)] if own else (synth_indian(work_dir / "music.wav", seed, style) if style else synth_loop(work_dir / "music.wav", seed))
     graph = (f"[1:a]aresample=48000,volume={float(volume)}[m];[0:a]asplit[v1][v2];"
              "[m][v1]sidechaincompress=threshold=0.03:ratio=4:release=300[d];"
-             "[v2][d]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
+             "[v2][d]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
     r = subprocess.run(["ffmpeg", "-y", "-i", str(video), "-stream_loop", "-1", "-i", str(track), "-filter_complex", graph,
                         "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out)],
                        capture_output=True, text=True)

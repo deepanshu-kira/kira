@@ -8,6 +8,7 @@ import { dropSession, isSite, listSessions, loadSession, markVerified, saveSessi
 import { autoSkipReason } from './jobs/platforms.ts';
 import { proactive } from './friday/notify.ts';
 import { sendReview } from './shorts/review.ts';
+import { scheduleShort } from './shorts/auto.ts';
 import { recordShort, saveQueue } from './shorts/store.ts';
 import { loadResumeFile } from './jobs/resumefile.ts';
 import { nextIdea } from './shorts/ideas.ts';
@@ -183,7 +184,10 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     }
     const known = await c.env.DB.prepare('SELECT id FROM shorts WHERE video_id=?').bind(String(data?.video_id ?? '')).first();
     const row = await recordShort(c.env, data);
-    if (row && !known && row.privacy === 'private' && !row.dry_run && row.video_id) await sendReview(c.env, row, data.quality, data.notes);
+    if (row && !known && row.privacy === 'private' && !row.dry_run && row.video_id) {
+      // safety fail wali video kabhi auto public nahi hoti
+      if (data.safe === false || !(await scheduleShort(c.env, row, data.quality, data.notes))) await sendReview(c.env, row, data.quality, data.notes);
+    }
     return row ? c.json({ ok: true, id: row.id }) : c.json({ ok: false, error: 'invalid short' }, 400);
   });
 }

@@ -67,6 +67,10 @@ export async function saveQueue(env: Env, raw: unknown): Promise<QueuedShort[]> 
 export async function getQueue(env: Env): Promise<QueuedShort[]> {
   try {
     const v = JSON.parse((await getSetting(env, QUEUE_KEY)) ?? '[]');
-    return Array.isArray(v) ? (v as QueuedShort[]).slice(0, 10) : [];
+    if (!Array.isArray(v) || !v.length) return [];
+    // jo Short upload ho chuka hai wo queue mein dobara kabhi nahi dikhta
+    const { results } = await env.DB.prepare('SELECT title FROM shorts WHERE dry_run=0').all<{ title: string }>();
+    const done = new Set(results.map((r) => r.title));
+    return (v as QueuedShort[]).filter((q) => !done.has(q.title)).slice(0, 10);
   } catch { return []; }
 }

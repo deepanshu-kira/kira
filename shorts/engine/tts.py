@@ -22,7 +22,7 @@ import wave
 from pathlib import Path
 from typing import Any, Callable
 
-from . import cast, llm, pace, voice_generator, voiceover
+from . import cast, hindi_speech, llm, pace, voice_generator, voiceover
 
 # Gemini TTS is a generative model: an instruction glued in front of the text is sometimes READ ALOUD (or makes the voice loop).
 # So the direction lives in a clearly labelled "director's notes" block, the words to speak come after a TRANSCRIPT marker,
@@ -299,7 +299,7 @@ def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: s
     speed = (1.06 if story else 1.10) if speed is None else max(1.0, float(speed))
     wps = float(target_wps) if target_wps else TARGET_WPS["story" if story else "short"]
     for s in scenes:  # captions and voice must use the same, cleaned text
-        s["narration"] = clean_for_speech(s["narration"]) or s["narration"]
+        s["narration"] = hindi_speech.speakable(clean_for_speech(s["narration"]) or s["narration"])
     lock = _ACTIVE_LOCK
     lock.clear()
     chosen = (story_voice or os.environ.get("GEMINI_STORY_VOICE", "Charon")) if story else os.environ.get("GEMINI_TTS_VOICE", "Puck")
@@ -318,7 +318,7 @@ def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: s
             except Exception as e:  # noqa: BLE001  the pace step must never stop a Short: the clip stays as the voice made it
                 print(f"      Natural pace skipped for scene {i + 1} ({type(e).__name__}: {str(e)[:100]})")
                 s.update(audio_path=str(raw), duration_seconds=d, words=_words(s["narration"], d))
-        factors = even_pace(scenes, work_dir, wps, **({"hi": even_hi} if even_hi else {}))
+        factors = even_pace(scenes, work_dir, wps, hi=even_hi or 1.08)
         level_volume(scenes, work_dir)
         print(f"      Voice: Gemini TTS ({lock.get('model', '?')}, voice {chosen}{', storyteller' if story else ''}, natural pace x{speed:.2f}, even-pace {min(factors):.2f}-{max(factors):.2f}, one voice for all {len(scenes)} scenes"
               + (f", {lock['bare']} line(s) without delivery notes" if lock.get("bare") else "") + ")")
@@ -334,7 +334,7 @@ def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: s
             s.update(audio_path=str(final), duration_seconds=d, words=words)
         except Exception as e:  # noqa: BLE001
             print(f"      Natural pace skipped for scene {i + 1} ({type(e).__name__}: {str(e)[:100]})")
-    even_pace(scenes, work_dir, wps, **({"hi": even_hi} if even_hi else {}))
+    even_pace(scenes, work_dir, wps, hi=even_hi or 1.08)
     level_volume(scenes, work_dir)
     return "edge"
 

@@ -10,9 +10,11 @@ on:
   schedule:
     - cron: '30 20 * * *'   # 02:00 IST: prepare a Short in advance (queue)
     - cron: '30 8 * * *'    # 14:00 IST: prepare another one (queue)
-    - cron: '30 13 * * *'   # 19:00 IST
-    - cron: '30 15 * * *'   # 21:00 IST (retry)
-    - cron: '30 17 * * *'   # 23:00 IST (retry)
+    - cron: '30 5 * * *'    # 11:00 IST: first Short (public 1 PM)
+    - cron: '30 6 * * *'    # 12:00 IST (retry)
+    - cron: '30 11 * * *'   # 17:00 IST: second Short (public 7 PM)
+    - cron: '30 12 * * *'   # 18:00 IST (retry)
+    - cron: '30 16 * * *'   # 22:00 IST (retry)
   workflow_dispatch:
     inputs:
       idea:
@@ -65,7 +67,7 @@ on:
         default: ''
 
 concurrency:
-  group: daily-short
+  group: ${{ github.event.inputs.publish_id && format('publish-{0}', github.event.inputs.publish_id) || 'daily-short' }}
   cancel-in-progress: false
 
 jobs:
@@ -145,7 +147,7 @@ jobs:
           python main.py "${args[@]}"
 
       - uses: actions/cache/save@v4
-        if: always()
+        if: always() && !github.event.inputs.publish_id
         with:
           path: shorts/output/ready
           key: ready-${{ github.run_id }}

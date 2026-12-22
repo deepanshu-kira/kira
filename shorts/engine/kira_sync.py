@@ -27,8 +27,10 @@ def push(record: dict) -> bool:
     if not base or not key:
         return False
     keep = ("ist_day", "theme", "topic", "title", "video_id", "dry_run", "idea_id", "source", "quality", "notes", "publish", "privacy_status")
+    safe = (record.get("safety") or {}).get("safe", True)
     data = {k: record.get(k) for k in keep}
     data["privacy"] = record.get("privacy_status")
+    data["safe"] = safe
     body = json.dumps(data).encode()
     try:
         req = urllib.request.Request(

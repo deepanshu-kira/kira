@@ -23,7 +23,7 @@ import json
 import os
 import shutil
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -72,6 +72,15 @@ def already_posted(state: dict, day_key: str) -> bool:
     return any(v.get("ist_day") == day_key and not v.get("dry_run") and not v.get("extra") for v in state.get("videos", []))
 
 
+def posted_count(state: dict, day_key: str) -> int:
+    return sum(1 for v in state.get("videos", []) if v.get("ist_day") == day_key and not v.get("dry_run") and not v.get("extra"))
+
+
+def due_now(per_day: int, hour: int) -> int:
+    """How many of today's Shorts should be uploaded by this IST hour: the first from the morning, all of them from 3 PM."""
+    return per_day if hour >= 15 else 1
+
+
 def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = None, force: bool = False, idea_id: int | None = None, trending: bool = False, prepare: bool = False,
         theme_key: str | None = None, parts: int | None = None, fresh: bool = False, post_queued: bool = False) -> dict | None:
     settings = voiceprefs.short_settings(load_settings())  # voice settings from the dashboard, if Boss saved any
@@ -79,11 +88,16 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     state = load_json(STATE_PATH, {"videos": []})
     today = planner.ist_day_key()
     day_key = today
+    per_day = max(1, int(settings.get("shorts_per_day", 2)))
     queue = readyq.items(ready_root())
+    used = {v.get("run_id") for v in state.get("videos", []) if not v.get("dry_run")}
+    for p in [p for p in queue if p.get("run_id") in used]:  # an old cache brought back an uploaded Short: never post it twice
+        readyq.remove(p)
+        queue.remove(p)
     busy_ideas = [int(p["idea_id"]) for p in queue if isinstance(p.get("idea_id"), int)]  # ideas already used by a Short waiting in the queue
 
     if prepare:  # make a Short in advance for the next free day; it waits in the queue and is uploaded at the usual time
-        slot = readyq.next_slot(queue, today=today, posted_today=already_posted(state, today), ahead=int(settings.get("queue_ahead", readyq.DEFAULT_AHEAD)))
+        slot = readyq.next_slot(queue, today=today, posted_today=posted_count(state, today), per_day=per_day, ahead=int(settings.get("queue_ahead", readyq.DEFAULT_AHEAD)))
         if slot is None:
             print(f"The queue is full ({len(queue)} Short(s) waiting). Nothing to prepare.")
             kira_sync.push_queue(readyq.summary(queue))
@@ -92,8 +106,8 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
         override_day = override_day or planner.DAYS[date.fromisoformat(slot).weekday()]
         print(f"Preparing a Short in advance for {slot} ({override_day}).")
     else:
-        if not dry_run and not force and not trending and already_posted(state, today):
-            print(f"Today's Short ({today}) already exists. Nothing to do (use --force to post another).")
+        if not dry_run and not force and not trending and posted_count(state, today) >= due_now(per_day, datetime.now(timezone(timedelta(hours=5, minutes=30))).hour):
+            print(f"The Shorts due so far today ({today}) already exist. Nothing to do (use --force to post another).")
             return None
         # A Short made in advance is only used by the scheduled upload (or the "post the queued one" button).
         # Any "make a Short now" request (fresh=True) always makes a NEW Short and leaves the queue alone.
@@ -149,7 +163,7 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
     theme = (plan_entry or {}).get("theme", "General")
     print(f"[0/7] {day_key} ({(plan_entry or {}).get('day', planner.day_name())}): {theme}")
 
-    recent_topics = [v["topic"] for v in state["videos"][-30:]]
+    recent_topics = [v["topic"] for v in state["videos"][-30:]] + [str(p["topic_data"]["topic"]) for p in queue if p.get("topic_data")]
     gemini_key = os.environ["GEMINI_API_KEY"]
 
     target_seconds = settings.get("video_length_seconds_target", 45)
@@ -301,7 +315,8 @@ def _run_story(*, story_entry: dict, series: dict | None, store: dict, idea: str
 
 def _stash(pkg: dict, day_key: str) -> None:
     """Puts a finished Short in the queue (output/ready/<day>/) and tells KIRA, so the dashboard shows it as waiting."""
-    readyq.save(ready_root(), day_key, pkg, copy_pack=_copy_pack)
+    readyq.save(ready_root(), day_key, pkg, copy_pack=_copy_pack, keep_both=True)
+    (ready_root() / ".keep").touch()  # keeps the cache non-empty, so an empty queue is saved too
     queue = readyq.items(ready_root())
     kira_sync.push_queue(readyq.summary(queue))
     print(f"Prepared for {day_key}. {len(queue)} Short(s) now wait in the queue; the next scheduled upload posts one.")

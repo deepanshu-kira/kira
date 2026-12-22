@@ -174,6 +174,8 @@ def _fake_produce(log):
 
 def test_prepare_fills_the_queue_ahead_with_part1_then_part2_and_stops_when_full(env, monkeypatch):
     main, pushed = env
+    base = main.load_settings()
+    monkeypatch.setattr(main, "load_settings", lambda: {**base, "shorts_per_day": 1, "queue_ahead": 2})
     made = []
     monkeypatch.setattr(main.story_pipeline, "produce", _fake_produce(made))
     monkeypatch.setattr(main, "_finish", lambda *a, **k: (_ for _ in ()).throw(AssertionError("prepare must not upload")))

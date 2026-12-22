@@ -251,10 +251,10 @@ async function shortsTab(v) {
     el('div', { class: 'row' },
       el('span', { class: 'pill ' + (done ? 'ok' : '') }, el('i', { class: 'dot' }), done ? 'Ban gaya' : 'Abhi nahi bana'),
       el('span', { class: 'pill' }, 'Theme: ' + d.theme), d.streak ? el('span', { class: 'pill' }, `Lagataar ${d.streak} din`) : null),
-    done ? el('div', { class: 'stack' }, el('b', {}, done.title), el('div', { class: 'dim' }, done.topic),
+    done && done.privacy !== 'public' ? el('div', { class: 'stack' }, el('b', {}, done.title), el('div', { class: 'dim' }, done.topic),
       done.privacy && done.privacy !== 'public' ? el('p', { class: 'dim' }, `Privacy: ${done.privacy}`) : null,
       url ? el('a', { class: 'btn sm', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'YouTube par dekho') : null)
-      : el('p', { class: 'dim' }, 'Roz shaam 7 baje (IST) upload hota hai: pehle se bana taiyaar Short (neeche "Aage ke liye taiyaar"), nahi to usi waqt naya banta hai. 9 aur 11 baje do retry bhi hain, aur raat 11:30 tak na bane to KIRA Telegram par bata degi.'),
+      : el('p', { class: 'dim' }, done ? 'Public ho chuka hai: neeche "Posted" mein dekho.' : 'Roz 2 Shorts: 1 PM aur 7 PM IST. 30 min pehle Telegram par approval aata hai, jawab na do to apne-aap public.'),
     el('div', { class: 'row' }, plButton('YouTube Short abhi banao', async () => {
     if (done && !(await confirmDialog('Doosra Short?', 'Aaj ka Short ban chuka hai. Ek aur banayein?', 'Haan, banao', false))) return;
     const r = await plPost('/shorts/run', { force: true });
@@ -266,12 +266,9 @@ async function shortsTab(v) {
   el('p', { class: 'dim' }, 'Pehla button hamesha ek NAYA Short banata hai (idea queue ka agla idea, nahi to aaj ka theme); aage ke liye bane Short ko haath nahi lagata. "Trending Short": abhi superhero duniya mein jo trend kar raha hai us par EXTRA Short, kabhi bhi, kitne bhi; roz ke Short mein nahi ginta. Banne ke baad pehle review ke liye aayegi.'),
 ], null, 'hl'));
 
-  // ---- Shorts made in advance: finished, waiting for their upload (one per day, the first goes out next)
+  // ---- Shorts made in advance: finished, waiting for their upload (two per day, the first goes out next)
   const queue = d.queue || [];
-  const slot = (i) => {
-    const n = i + (done ? 1 : 0);
-    return n === 0 ? 'Aaj' : n === 1 ? 'Kal' : new Date(Date.parse(d.today + 'T12:00:00+05:30') + n * 86_400_000).toISOString().slice(5, 10);
-  };
+  const slot = (i) => (queue[i].day === d.today ? 'Aaj' : queue[i].day.slice(5));
   v.append(card('archive', `Aage ke liye taiyaar (${queue.length})`, [
     queue.length ? el('div', { class: 'list' }, queue.map((q, i) =>
       el('div', { class: 'li' },
@@ -279,7 +276,7 @@ async function shortsTab(v) {
         el('div', { class: 'body grow' }, el('b', {}, q.title || q.topic),
           el('div', { class: 'faint' }, [q.theme, q.parts_total > 1 ? `Part ${q.part}/${q.parts_total}` : '', q.seconds ? `${Math.round(q.seconds)} sec` : '', typeof q.quality === 'number' ? `quality ${q.quality}` : ''].filter(Boolean).join(' · ')))))
     ) : empty('archive', 'Abhi koi Short pehle se bana nahi', 'Subah 2 aur dopahar 2 baje apne-aap ban jate hain, ya neeche button se banao.'),
-    el('p', { class: 'dim' }, 'Yeh bane-banaye Short hain: upload roz shaam 7 baje apne samay par hota hai. "Abhi banao" dabane par yeh nahi use hote, hamesha naya Short banta hai.'),
+    el('p', { class: 'dim' }, 'Yeh bane-banaye Short hain: roz 1 PM aur 7 PM par public hote hain. "Abhi banao" dabane par yeh nahi use hote, hamesha naya Short banta hai.'),
     d.can_trigger ? el('div', { class: 'row' },
       plButton('Aage ke liye banao', async () => { const r = await plPost('/shorts/run', { prepare: true }); toast(r.message, r.ok ? '' : 'bad'); }, '', 'plus'),
       queue.length ? plButton('Queue wala abhi upload karo', async () => {
@@ -297,6 +294,11 @@ async function shortsTab(v) {
       el('a', { class: 'btn sm', href: 'https://youtu.be/' + encodeURIComponent(r.video_id), target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Video dekho'),
       el('div', { class: 'row' }, plButton('Public karo', act('ok'), 'pri', 'check'), plButton('Dobara banao', act('redo'), '', 'refresh'), plButton('Reject', act('no'), 'ghost', 'x'))]));
   }
+
+  const posted = (d.list || []).filter((x) => x.privacy === 'public' && !x.dry_run && x.video_id);
+  if (posted.length) v.append(card('check', `Posted (${posted.length})`, [el('div', { class: 'list' }, posted.map((r) =>
+    el('div', { class: 'li' }, el('div', { class: 'body grow' }, el('b', {}, r.title), el('div', { class: 'faint' }, r.ist_day)),
+      el('a', { class: 'btn sm', href: 'https://youtu.be/' + encodeURIComponent(r.video_id), target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Dekho'))))]));
 
   v.append(voiceCard('short'));
 

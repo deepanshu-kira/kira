@@ -7,6 +7,7 @@ import { lifeTick } from './life/tick.ts';
 import { fitTick } from './fitness/tick.ts';
 import { jobsTick } from './jobs/tick.ts';
 import { shortsTick } from './shorts/tick.ts';
+import { autoPublishTick } from './shorts/auto.ts';
 import { igTick } from './instagram/tick.ts';
 import { expirePending } from './tools/exec.ts';
 import { getSetting, setSetting } from './db.ts';
@@ -37,6 +38,7 @@ export async function dispatch(env: Env): Promise<void> {
 
   // v5.16: new job matches, 7-day follow-ups and company replies in Gmail (one D1 read per tick when idle), and the "no Short by 23:30" check (no database work before 23:30).
   await jobsTick(env).catch((e) => console.error('jobs tick failed', String(e).slice(0, 160)));
+  await autoPublishTick(env).catch((e) => console.error('shorts auto publish failed', String(e).slice(0, 160)));
   await shortsTick(env).catch((e) => console.error('shorts tick failed', String(e).slice(0, 160)));
 
   // v5.17 Instagram: due scheduled posts, Boss's own comment-reply rules, token refresh, Monday report (one settings read when Instagram is not connected).

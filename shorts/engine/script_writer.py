@@ -134,7 +134,7 @@ STYLE_RULES = (
     "RETENTION: scene 1 opens ONE loop (something the viewer must know). Every middle scene adds exactly ONE new fact or clue and ends on a line that pulls into the next. "
     "The loop is paid off in the second-to-last scene. Never repeat the hook, never summarise what was just said.\n"
     "SPOKEN HINDI: write as a young Indian friend talks, not textbook Hindi. Sentences of 12 words or fewer (never more than 16), one idea each, everyday words. "
-    "English words people really use are written in Devanagari (थ्योरी, फैन्स, ट्रेलर). Names are written as pronounced. "
+    "English words people really use are written in Devanagari (थ्योरी, फैन्स, ट्रेलर). Names are written as pronounced. Never use Latin letters or digits in a voiceover, and avoid heavy words that are hard to say aloud. Write nukta and chandrabindu correctly (ज़, फ़, हँ). "
     "Write every number, year and unit as spoken words, never digits. Use । ? ! and commas to place the pauses; land a punchy point in a short sentence.\n"
     "ON-SCREEN TEXT is not a subtitle: a text_point text is a 1 to 4 word keyword, never a sentence. A beat's cue MUST be one word copied letter for letter from THAT scene's voiceover, at the moment the beat should pop.\n"
     "CALL TO ACTION (last scene, at most 16 words): one concrete question about the topic that is easy to answer in the comments (A or B, or 'which one'), then ask to follow. Not a generic 'like and subscribe'.\n"

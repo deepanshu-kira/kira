@@ -53,3 +53,22 @@ test('Cloudflare AI binding that hangs is cut off and the next AI answers', asyn
   assert.equal(r.provider, 'groq');
   assert.ok(Date.now() - t0 < 12000, 'the hung model is cut after ~8 s');
 });
+
+test('v5.22.1: streamed chat, the big model times out -> one Flash-Lite model answers, Gemini is not given up', async () => {
+  const { D1 } = makeDb();
+  const env = makeEnv(D1, { GEMINI_API_KEY: 'g', GROQ_API_KEY: 'q', MODEL_REASON: 'gemini-3.8-flash', MODEL_FAST: 'gemini-3.1-flash-lite' });
+  const seen: string[] = [], thinking: unknown[] = [];
+  globalThis.fetch = (async (url: any, init: any) => {
+    const u = String(url);
+    if (u.includes('groq')) { seen.push('groq'); return qOk(); }
+    const model = /models\/([^:]+)/.exec(u)![1]!;
+    seen.push(model); thinking.push(JSON.parse(init.body).generationConfig.thinkingConfig);
+    if (model === 'gemini-3.8-flash') return new Promise<Response>((_, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError'))));
+    return new Response('data: {"candidates":[{"content":{"parts":[{"text":"G"}]}}]}\n\n');
+  }) as typeof fetch;
+  const r = await generate(env, { ...base, onText: () => undefined });
+  globalThis.fetch = realFetch;
+  assert.equal(r.provider, 'gemini:gemini-3.1-flash-lite');
+  assert.deepEqual(seen, ['gemini-3.8-flash', 'gemini-3.1-flash-lite']);
+  assert.deepEqual(thinking, [{ thinkingLevel: 'low' }, { thinkingLevel: 'low' }]);
+});

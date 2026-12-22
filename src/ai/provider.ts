@@ -101,11 +101,19 @@ async function readGeminiStream(res: Response, o: GenOpts): Promise<string> {
 
 /** Models that said "I do not know thinkingConfig" (HTTP 400): never sent it again in this isolate. */
 const noThinking = new Set<string>();
-/** v5.6: Gemini 2.5+/3 "thinks" before it answers, which adds seconds to every chat reply. Fast tier: thinking off. Reason tier: a small budget. GEMINI_THINKING=default leaves it alone. */
+/**
+ * v5.6: Gemini "thinks" before it answers, which adds seconds to every chat reply, so KIRA keeps thinking as low as the model allows.
+ * Gemini 3 and newer take a LEVEL (thinkingLevel; their default is "medium" on 3.8 Flash, slow enough to run into KIRA's time limits), older ones take a token budget.
+ * Flash-Lite: "minimal" for quick replies. Every other 3.x model: "low" (3.8 Flash refuses "minimal"). GEMINI_THINKING=default leaves it alone.
+ */
+const usesThinkingLevel = (model: string): boolean => /^gemini-(?:[3-9]|\d{2,})/i.test(model);
 function thinkingConfig(env: Env, model: string, o: GenOpts): Record<string, unknown> {
   if (String(env.GEMINI_THINKING ?? '').toLowerCase() === 'default' || noThinking.has(model)) return {};
+  if (usesThinkingLevel(model)) return { thinkingConfig: { thinkingLevel: o.tier === 'fast' && /lite/i.test(model) ? 'minimal' : 'low' } };
   return { thinkingConfig: { thinkingBudget: o.tier === 'fast' ? 0 : 384 } };
 }
+/** Gemini 3+ cannot switch thinking fully off and thinking tokens count inside maxOutputTokens: a small cap would give an empty or cut reply. */
+const GEMINI3_MIN_TOKENS = 800;
 
 /** v5.15.1: a Gemini 400 "Request contains an invalid argument" does not say WHICH argument. New models reject some options (thinkingBudget, responseMimeType), so the call is repeated once without each of them before it counts as a failure. */
 interface GeminiSkip { think?: boolean; json?: boolean }
@@ -131,7 +139,7 @@ async function callGemini(env: Env, model: string, o: GenOpts, turns: ChatMsg[],
           contents: turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.content }] })),
           generationConfig: {
             temperature: 0.6,
-            maxOutputTokens: o.maxTokens ?? 1024,
+            maxOutputTokens: Math.max(o.maxTokens ?? 1024, usesThinkingLevel(model) ? GEMINI3_MIN_TOKENS : 0),
             ...(sendJson ? { responseMimeType: 'application/json' } : {}),
             ...think,
           },
@@ -382,7 +390,9 @@ async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg
     const ready = all.filter((m) => (modelCool.get(m) ?? 0) <= now);
     const models = ready.length ? ready : all;
     let last: unknown = new Error('no gemini model');
+    let slow = false; // a streamed model gave no first word in time: only a Flash-Lite model is still worth a try
     for (const model of models) {
+      if (slow && !/lite/i.test(model)) continue;
       const counted = count();
       try {
         const text = await withRetry(() => callGemini(env, model, o, turns), !o.onText);
@@ -393,8 +403,14 @@ async function runProvider(env: Env, n: ProviderName, o: GenOpts, turns: ChatMsg
         last = e;
         console.warn(`ai gemini:${model} failed:`, String((e as { message?: unknown })?.message ?? e).slice(0, 160)); // visible in `wrangler tail`
         if (e instanceof HttpError && (e.status === 404 || e.status === 429 || e.status === 408 || e.status >= 500 || (e.status === 400 && LOCATION_RE.test(e.message)))) modelCool.set(model, Date.now() + (e.status === 404 ? 30 * 60_000 : Math.min(MODEL_COOL_MS, cooldownMs(e))));
-        // v5.15.2: a streamed chat reply that got NO first word (timeout) or a 5xx: Google is slow or down for every Gemini model, so the 2nd Gemini model would only burn another 4 s. Hand over to the next AI now. (A 429/404 is instant, so the other model is still tried.)
-        if (o.onText && e instanceof HttpError && (e.status === 408 || e.status >= 500)) break;
+        // v5.15.2: a streamed chat reply must not burn the phone's waiting time on Gemini. A 5xx means Google is in trouble: hand over to the next AI now.
+        // v5.22.1: a timeout usually means THIS model is slow (the big Flash often is while Flash-Lite answers quickly): try ONE Flash-Lite model, then hand over.
+        // (A 429/404 is instant, so the other models are still tried.)
+        if (o.onText && e instanceof HttpError && (e.status === 408 || e.status >= 500)) {
+          if (e.status >= 500 || slow || !models.slice(models.indexOf(model) + 1).some((m) => /lite/i.test(m))) break;
+          slow = true;
+          try { o.onSwitch?.({ failed: 'gemini', reason: `${model} slow` }); } catch { /* a display problem never breaks the answer */ }
+        }
       }
     }
     throw last;

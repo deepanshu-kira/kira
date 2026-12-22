@@ -24,9 +24,10 @@ import { refsBlock, shortsRefs, type Refs } from './refs.ts';
 export const PREP_MS = 45 * 60_000; // prepare the post this long before its time (caption + queue)
 export const LATE_MS = 6 * 3_600_000; // a slot this far past its time is given up for the day
 const STUCK_MS = 15 * 60_000;
-export const DEF_PHOTO_TIMES = ['12:30', '21:00', '09:30', '16:30', '22:00'];
-export const DEF_REEL_TIMES = ['19:30', '13:30', '11:00'];
-export const MAX_PHOTOS = 4, MAX_REELS = 3;
+export const DEF_PHOTO_TIMES = ['12:30', '21:00', '10:00', '16:00', '22:00'];
+export const DEF_REEL_TIMES = ['19:30', '13:30', '09:00', '21:30', '17:00'];
+export const MAX_PHOTOS = 4, MAX_REELS = 5;
+export const DEF_PHOTOS = 1, DEF_REELS = 4;
 
 export interface DailyCfg { on: boolean; photos: number; reels: number; photoTimes: string[]; reelTimes: string[]; since: number; site: string; brand: string; days: number[]; pauseUntil: number; footer: string }
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]; // 0 = Sunday ... 6 = Saturday (IST)
@@ -48,9 +49,10 @@ export function parseTimes(raw: string): string[] {
 const toMin = (hhmm: string): number => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 
 export async function dailyCfg(env: Env): Promise<DailyCfg> {
-  const { results } = await env.DB.prepare("SELECT key,value FROM settings WHERE key IN ('ig_daily_on','ig_daily_photos','ig_daily_reels','ig_daily_ptimes','ig_daily_rtimes','ig_daily_since','ig_site','ig_brand','ig_daily_days','ig_daily_pause','ig_daily_footer')").all<{ key: string; value: string }>();
+  const { results } = await env.DB.prepare("SELECT key,value FROM settings WHERE key IN ('ig_daily_on','ig_daily_photos','ig_daily_reels','ig_daily_ptimes','ig_daily_rtimes','ig_daily_since','ig_site','ig_brand','ig_daily_days','ig_daily_pause','ig_daily_footer','ig_daily_plan_v')").all<{ key: string; value: string }>();
   const m: Record<string, string> = Object.fromEntries(results.map((r) => [r.key, r.value]));
-  const photos = num(m.ig_daily_photos, 2, MAX_PHOTOS), reels = num(m.ig_daily_reels, 1, MAX_REELS);
+  const own = m.ig_daily_plan_v === '2'; // counts saved for the old plan (2 photos + 1 reel) give way once to the new one
+  const photos = num(own ? m.ig_daily_photos : undefined, DEF_PHOTOS, MAX_PHOTOS), reels = num(own ? m.ig_daily_reels : undefined, DEF_REELS, MAX_REELS);
   const fill = (own: string, defaults: string[], n: number): string[] => { const t = parseTimes(own); for (const d of defaults) if (t.length < n && !t.includes(d)) t.push(d); return t.slice(0, n).sort(); };
   return { on: m.ig_daily_on === '1', photos, reels, photoTimes: fill(m.ig_daily_ptimes ?? '', DEF_PHOTO_TIMES, photos), reelTimes: fill(m.ig_daily_rtimes ?? '', DEF_REEL_TIMES, reels), since: Number(m.ig_daily_since) || 0, site: m.ig_site || DEFAULT_SITE, brand: m.ig_brand ?? '', days: parseDays(m.ig_daily_days), pauseUntil: Number(m.ig_daily_pause) || 0, footer: m.ig_daily_footer ?? '' };
 }
@@ -312,8 +314,11 @@ export async function setDailyOn(env: Env, on: boolean, now = Date.now()): Promi
   await audit(env, 'instagram_daily', 'L2', on ? 'on' : 'off', 'Boss ka apna switch');
 }
 export async function setDailyCounts(env: Env, photos?: unknown, reels?: unknown): Promise<void> {
-  if (photos !== undefined) await setSetting(env, 'ig_daily_photos', String(num(photos, 2, MAX_PHOTOS)));
-  if (reels !== undefined) await setSetting(env, 'ig_daily_reels', String(num(reels, 1, MAX_REELS)));
+  if (photos === undefined && reels === undefined) return;
+  const cur = await dailyCfg(env);
+  await setSetting(env, 'ig_daily_photos', String(num(photos, cur.photos, MAX_PHOTOS)));
+  await setSetting(env, 'ig_daily_reels', String(num(reels, cur.reels, MAX_REELS)));
+  await setSetting(env, 'ig_daily_plan_v', '2');
 }
 /** Returns the times that were saved ("" = back to the default times). Throws a plain sentence for something that is not a time. */
 export async function setDailyTimes(env: Env, which: 'photo' | 'reel', raw: string): Promise<string[]> {

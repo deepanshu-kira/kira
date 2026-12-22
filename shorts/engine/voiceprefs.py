@@ -32,9 +32,9 @@ def reel_settings(settings: dict[str, Any]) -> dict[str, Any]:
         s["reel_voice"] = p["voice"]
         s["voice"] = {**(s.get("voice") or {}), "hi": "hi-IN-SwaraNeural" if p["voice"] in FEMALE else "hi-IN-MadhurNeural"}
     if "speed" in p:  # the per-line evening target moves with the speed, or it would cancel the slider
-        k = float(p["speed"]) / 1.05
+        k = float(p["speed"]) / 1.0
         s["reel_voice_speed"] = p["speed"]
-        s["reel_target_wps"] = float(s.get("reel_target_wps", 2.7)) * k
+        s["reel_target_wps"] = float(s.get("reel_target_wps", 2.6)) * k
         s["reel_story_target_wps"] = float(s.get("reel_story_target_wps", 2.45)) * k
     if "pitch" in p:
         s["reel_voice_pitch"] = p["pitch"]
@@ -69,6 +69,8 @@ def narrate(settings: dict[str, Any], **kw: Any) -> str:
         kw["voice"] = "hi-IN-SwaraNeural" if name in FEMALE else "hi-IN-MadhurNeural"
     if pitch:
         kw["edge_pitch"] = f"{round(pitch * 4):+d}Hz"
+    if not settings.get("voice_notes", False):  # no delivery notes are sent, so none can be spoken
+        kw.setdefault("notes", False)
     engine = tts.narrate(**kw)
     if pitch and engine != "edge":
         from brandmedia import voicelayer

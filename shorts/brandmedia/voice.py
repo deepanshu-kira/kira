@@ -97,7 +97,7 @@ def split_take(raw: Path, lines: list[str], work: Path, *, dur: float | None = N
 
 
 def narrate_take(items: list[dict[str, Any]], work: Path, key: str, *, voice_name: str, story: bool, speed: float, pause_cap: float, target_wps: float,
-                 direction: str | None = None, check: Callable[[Path, str], str | None] | None = None, even_hi: float = 1.20) -> str:
+                 direction: str | None = None, check: Callable[[Path, str], str | None] | None = None, even_hi: float = 1.20, notes: bool = False) -> str:
     """Fills every item with audio_path, duration_seconds and words from ONE spoken take. Raises SplitFailed when the cut is not trustworthy;
     any other exception is a voice-service problem (the caller then uses edge-tts for the whole video)."""
     work.mkdir(parents=True, exist_ok=True)
@@ -110,7 +110,7 @@ def narrate_take(items: list[dict[str, Any]], work: Path, key: str, *, voice_nam
     lock.clear()
     raw = work / "take.raw.wav"
     style = direction or voicelayer.direction(story)
-    dur = tts._gemini(text, raw, key, style=style, voice=voice_name, **({"check": check} if check else {}))
+    dur = tts._gemini(text, raw, key, style=style, voice=voice_name, **({"check": check} if check else {}), **({} if notes else {"notes": False}))
     pieces = split_take(raw, lines, work, dur=dur)
     for i, (it, src) in enumerate(zip(items, pieces)):
         final = work / f"scene_{i:02d}.wav"

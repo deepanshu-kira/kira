@@ -9,7 +9,7 @@ def test_nothing_saved_changes_nothing(monkeypatch):
     seen = {}
     monkeypatch.setattr(tts, "narrate", lambda **k: seen.update(k) or "edge")
     voiceprefs.narrate(voiceprefs.short_settings(BASE), scenes=[], voice="v", work_dir=".")
-    assert seen == {"scenes": [], "voice": "v", "work_dir": "."}
+    assert seen == {"scenes": [], "voice": "v", "work_dir": ".", "notes": False}  # no notes to read aloud
 
 
 def test_saved_values_are_used(monkeypatch):

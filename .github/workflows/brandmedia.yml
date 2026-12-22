@@ -7,6 +7,8 @@ on:
   schedule:
     - cron: '30 22 * * *'   # 04:00 IST
     - cron: '30 4 * * *'    # 10:00 IST (retry / top-up)
+    - cron: '30 9 * * *'    # 15:00 IST
+    - cron: '30 14 * * *'   # 20:00 IST
   workflow_dispatch:
     inputs:
       dry:
@@ -22,11 +24,11 @@ on:
         required: false
         default: ''
 # Manual runs queue behind a running top-up (never cancelled), so a tap is not lost.
-concurrency: { group: brandmedia, cancel-in-progress: false }
+concurrency: { group: 'brandmedia-${{ github.event.inputs.manual || ''auto'' }}', cancel-in-progress: false }
 jobs:
   make:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     defaults: { run: { working-directory: shorts } }
     steps:
       - uses: actions/checkout@v4

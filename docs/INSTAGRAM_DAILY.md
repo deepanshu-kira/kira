@@ -120,3 +120,12 @@ Dashboard > Instagram > **Banao** ab teen hisson mein hai: **Photo banao**, **Re
 ## Voice settings dashboard se
 
 Instagram > Banao > Reel > "Reel ki voice", aur Roz ka Short tab > "Short ki voice". Save kiye bina sab pehle jaisa chalta hai. Lagu karne ke liye Worker deploy (`npm run deploy`) aur code GitHub par push dono chahiye.
+
+## v5.25 Reels (ye upar likhi purani baaton ki jagah leta hai)
+- Roz ka default: 1 photo + 4 reel (reel 0 se 5). Purani save ki hui ginti ek baar ignore hoti hai.
+- Workflow din mein 4 baar chalta hai aur 2 din ka stock rakhta hai.
+- Banao mein pura description (1500 akshar) likh sakte ho; AI na likh paye to generic post nahi banti.
+- Voice ko sirf script jati hai. Purane style notes chahiye to settings mein `reel_voice_notes` / `voice_notes` true.
+- Gemini voice na mile aur reel ka stock ho, to reel agle run mein banti hai.
+- Research: apni best posts + news headlines (12 ghante cache), Posts tab mein dekh sakte ho.
+- AI background picture tabhi, jab Gemini key mein image quota ho.

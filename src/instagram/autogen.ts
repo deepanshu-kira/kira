@@ -8,6 +8,7 @@ import { dayNumber, PILLARS } from './brand.ts';
 import { addPool, cleanNote, poolStock, TG_MAX_BYTES } from './pool.ts';
 import { shortsRefs } from './refs.ts';
 import { manualDelivered } from './manual.ts';
+import { research } from './research.ts';
 
 // v5.19 AUTO MEDIA. Boss asked for "I do nothing": the photos and reels are made by the GitHub pipeline (shorts/brandmedia/), not sent by hand.
 // KIRA (this Worker) is the planner: she knows the brand, the topic of the day, what YouTube Shorts are doing and what was made recently.
@@ -15,9 +16,9 @@ import { manualDelivered } from './manual.ts';
 // (silently, only to get a file id), and registers it with POST /ingest/igmedia. From there it is the normal pool and the normal daily autopilot. Both routes use INGEST_KEY (ingest.ts).
 
 export const AHEAD_DAYS = 2; // keep this many days of stock, so one missed GitHub run never empties the page
-export const MAX_PHOTOS_PER_RUN = 6, MAX_REELS_PER_RUN = 3;
+export const MAX_PHOTOS_PER_RUN = 6, MAX_REELS_PER_RUN = 3; // the workflow runs 4 times a day
 
-export interface Brief { kind: 'image' | 'video'; pillar: string; title: string; angle: string; refs: { titles: string[]; tags: string[]; ideas: string[] }; n: number; format?: 'tips' | 'story' }
+export interface Brief { kind: 'image' | 'video'; pillar: string; title: string; angle: string; refs: { titles: string[]; tags: string[]; ideas: string[] }; n: number; format?: 'tips' | 'story'; brief?: string; like?: string; research?: string; urgent?: boolean }
 export interface Plan { on: boolean; reason: string; brand: string; avoid: string[]; briefs: Brief[] }
 
 export const autogenOn = async (env: Env): Promise<boolean> => (await getSetting(env, 'ig_autogen')) !== '0';
@@ -35,10 +36,11 @@ export async function autogenPlan(env: Env, now = Date.now()): Promise<Plan> {
   const { day } = istParts(now);
   const base = dayNumber(day) + stock.image + stock.video; // moves on as stock is added, so the topics keep changing
   const briefs: Brief[] = [];
+  const learned = await research(env, now);
   const mk = async (kind: 'image' | 'video', i: number): Promise<void> => {
     const p = PILLARS[(base + i * 2 + (kind === 'video' ? 3 : 0)) % PILLARS.length];
     const r = await shortsRefs(env, p, now).catch(() => ({ titles: [], tags: [], ideas: [], source: 'none' as const }));
-    briefs.push({ kind, pillar: p.id, title: p.title, angle: p.angle, refs: { titles: r.titles, tags: r.tags, ideas: r.ideas }, n: i });
+    briefs.push({ kind, pillar: p.id, title: p.title, angle: p.angle, refs: { titles: r.titles, tags: r.tags, ideas: r.ideas }, n: i, ...(learned ? { research: learned } : {}), ...(kind === 'video' && i === 0 && stock.video === 0 ? { urgent: true } : {}) });
   };
   for (let i = 0; i < needPhotos; i++) await mk('image', i);
   for (let i = 0; i < needReels; i++) await mk('video', i);

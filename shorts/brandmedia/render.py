@@ -52,7 +52,7 @@ def _em(headline: str) -> str:
     return E(" ".join(ws[:-2])) + " <em>" + E(" ".join(ws[-2:])) + "</em>"
 
 
-def card_html(c: dict, tag: str, n: int = 0) -> str:
+def card_html(c: dict, tag: str, n: int = 0, bg: str = "") -> str:
     top = f"<div class=top><div class=logo>{logo_html()}</div><div class=chip>{E(tag[:26])}</div></div>"
     foot = "<div class=foot><span>Apna brand grow karo</span><b>WhatsApp: link in bio</b></div>"
     lay = c["layout"]
@@ -70,6 +70,8 @@ def card_html(c: dict, tag: str, n: int = 0) -> str:
     else:
         body = f"<div class=wrap>{top}<div style='margin:auto 0'><h1 style='font-size:148px'>{_em(c['headline'])}</h1><p class=sub>{E(c['sub'])}</p></div>{foot}</div>"
         extra = ".sub{margin-top:44px;font-size:48px;line-height:1.3;color:var(--ash);font-weight:600;max-width:900px}"
+    if bg:  # an AI picture behind the words, darkened so the text stays easy to read
+        extra += f".bg{{background:linear-gradient(180deg,rgba(13,11,10,.80),rgba(13,11,10,.66) 45%,rgba(13,11,10,.90)),url('{bg}') center/cover}}"
     return _page(1080, 1350, body).replace("{extra}", extra)
 
 

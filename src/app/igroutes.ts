@@ -11,6 +11,7 @@ import { addRule, autoSettings, deleteRule, editRule, listRules, runAutoReply, s
 import { parseWhen, splitUrls } from '../tools/instagram.ts';
 import { dailyHistory, dailyView, postOneNow, setBrand, setDailyCounts, setDailyOn, setDailyTimes, setDays, setFooter, setPause, setSite, setAutogen, skipSlot, skipToday, unskipSlot } from '../instagram/daily.ts';
 import { addPoolUrl, deletePool, getPoolItem, listPool, pinPool, setPoolNote, unpinPool } from '../instagram/pool.ts';
+import { research } from '../instagram/research.ts';
 import { clearManual, isManualKind, manualState, previewPath, triggerManual, MANUAL_KINDS } from '../instagram/manual.ts';
 import { dispatchConfigured } from '../shorts/dispatch.ts';
 
@@ -261,8 +262,12 @@ export function mountInstagram(app: App): void {
     if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
     if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
     if (!isManualKind(b.kind)) return c.json({ error: 'kind galat hai' }, 400);
-    const r = await triggerManual(c.env, b.kind, b.topic, Date.now(), b.format);
+    const r = await triggerManual(c.env, b.kind, b.topic, Date.now(), b.format, b.like);
     return r.ok ? c.json(r) : c.json({ ok: false, error: r.message }, 409);
+  });
+  app.get('/ig/research', async (c) => {
+    if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+    return c.json({ text: await research(c.env) });
   });
   app.post('/ig/manual-clear', async (c) => {
     const b = await json(c);

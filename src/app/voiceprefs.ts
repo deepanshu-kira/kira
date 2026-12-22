@@ -13,7 +13,7 @@ export const VOICE_RANGES: Record<VoiceKind, Record<string, Range>> = {
   short: { speed: { min: 1, max: 1.2 }, story_speed: { min: 1, max: 1.2 }, pitch: { min: -3, max: 1 }, pause: { min: 0.1, max: 0.45 } },
 };
 export const VOICE_DEFAULTS: Record<VoiceKind, Record<string, string | number>> = {
-  reel: { voice: 'Puck', speed: 1.05, pitch: -1, pause: 0.2 },
+  reel: { voice: 'Puck', speed: 1, pitch: 0, pause: 0.2 },
   short: { voice: 'Puck', story_voice: 'Charon', speed: 1.1, story_speed: 1.06, pitch: 0, pause: 0.3 },
 };
 

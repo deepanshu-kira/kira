@@ -31,7 +31,9 @@ def _ctx(brief: dict, brand: str, avoid: list[str]) -> str:
     if refs.get("ideas"):
         ref_lines.append("People search for: " + " | ".join(refs["ideas"][:8]))
     return (f"BRAND:\n{brand[:2400]}\n\nTOPIC: {brief.get('title')}. {brief.get('angle')}\n\n"
-            f"REFERENCES:\n{chr(10).join(ref_lines) or '(none)'}\n\nAVOID (made recently):\n{chr(10).join('- ' + a for a in avoid[:14]) or '(nothing)'}")
+            f"REFERENCES:\n{chr(10).join(ref_lines) or '(none)'}\n\n"
+            f"RESEARCH (what worked on our own page, and today's headlines; use it to pick the angle and hook):\n{str(brief.get('research') or '(none)')[:1600]}\n\n"
+            f"AVOID (made recently):\n{chr(10).join('- ' + a for a in avoid[:14]) or '(nothing)'}")
 
 
 def _s(v, n: int) -> str:
@@ -63,21 +65,91 @@ def clean_photo(j: dict) -> dict | None:
     return out
 
 
+class DescriptionFailed(RuntimeError):
+    """Boss described what he wants and the AI could not write it: say so. A ready-made generic post is never put in its place."""
+
+
+ART_RULE = 'Every scene also has "art": one short ENGLISH line describing the background picture that matches that scene (objects, place, action; no text in the picture).'
+
+
+def _asked(brief: dict) -> str:
+    """The owner's own request (his description, and/or a post of his that the new one should resemble)."""
+    out = []
+    if str(brief.get("brief") or "").strip():
+        out.append("OWNER'S DESCRIPTION (this is what to make; follow it closely: subject, story, characters, order, tone, length, offer and any lines he wrote):\n" + str(brief["brief"])[:1600])
+    if str(brief.get("like") or "").strip():
+        out.append("MAKE IT LIKE THIS EARLIER POST OF OURS (same subject, hook style and structure, but a fresh take with new wording):\n" + str(brief["like"])[:1200])
+    return "\n\n".join(out)
+
+
+def _custom_reel(brief: dict, brand: str, asked: str) -> dict:
+    prompt = f"""You write ONE Instagram Reel exactly as the page owner asks. Voice-over is Hindi, on-screen text is Hinglish.
+BRAND:\n{brand[:1800]}\n\n{asked}
+
+The owner's request decides the subject, story, mood, length and number of scenes. Do NOT replace it with general marketing tips. Facts, names, prices and offers that HE wrote may be used; invent none.
+Characters you may use (ids): "raju" = a shop owner, "meera" = an online seller, "ara" = the friendly guide/narrator.
+Return ONE JSON object only:
+{{"kind":"story" if it is a made-up story, else "custom",
+ "end_card": false only if he does not want a ScaleAra ending, else true,
+ "tag":"2 or 3 word label for this reel",
+ "note":"one or two sentences (max 250 characters) saying what the reel shows",
+ "scenes":[ 4 to 10 objects (about 3 seconds each):
+   {{"who":"raju|meera|ara","emotion":"neutral|happy|worried|surprised|thinking","screen":"big on-screen text, Hinglish, max 5 words",
+     "sub":"small line, max 8 words","bubble":"what the character says on screen, max 9 words, or empty",
+     "voice":"the spoken line in HINDI (Devanagari), max 22 words, natural speech","art":"..."}} ]}}
+{ART_RULE}
+{RULES}"""
+    why = ""
+    for _ in range(3):
+        try:
+            j = llm.generate_json(prompt + (f"\nYour last answer was not usable ({why}). Follow the JSON shape and write every voice line in Devanagari." if why else ""), temperature=0.7)
+            c = clean_reel(j, "story" if j.get("kind") == "story" else "custom", lo=3, hi=10)
+            if c:
+                c["format"] = "story" if j.get("kind") == "story" else "custom"
+                c["tag"] = _s(j.get("tag"), 24) or "Reel"
+                c["end_card"] = j.get("end_card") is not False
+                return c
+            why = "too few usable scenes"
+        except Exception as e:  # noqa: BLE001
+            why = f"{type(e).__name__}: {str(e)[:100]}"
+    raise DescriptionFailed(why)
+
+
 def photo(brief: dict, brand: str, avoid: list[str], idx: int) -> dict:
+    asked = _asked(brief)
+    if asked:
+        why = ""
+        for _ in range(3):
+            try:
+                j = llm.generate_json(f"""Design ONE Instagram photo card exactly as the page owner asks.
+BRAND:\n{brand[:1800]}\n\n{asked}
+
+Return ONE JSON object with "layout" = "list" (headline, points: exactly 3), "statement" (headline, sub) or "versus" (headline, wrong: 2, right: 2), whichever suits the request;
+plus "note" (max 250 characters, what the card says) and "art" (one English line: the background picture that matches, no text in it).
+{RULES}""", temperature=0.7)
+                c = clean_photo(j)
+                if c:
+                    return {**c, "art": _s(j.get("art"), 220)}
+                why = "unusable layout"
+            except Exception as e:  # noqa: BLE001
+                why = type(e).__name__
+        raise DescriptionFailed(why)
     layout_hint = ("list", "statement", "versus")[(idx + len(avoid)) % 3]
     prompt = f"""You design ONE Instagram photo card (text only) for a small Indian marketing agency's page.
 {_ctx(brief, brand, avoid)}
 
 Make a card with layout "{layout_hint}". Return ONE JSON object only:
+Add "art": one English line describing a background picture that matches (no text in it).
 - layout "list": {{"layout":"list","headline":"max 6 words","points":["3 short points, max 8 words each"],"note":"..."}}
 - layout "statement": {{"layout":"statement","headline":"max 8 words","sub":"one sentence, max 20 words","note":"..."}}
 - layout "versus": {{"layout":"versus","headline":"max 6 words","wrong":["2 short wrong habits"],"right":["2 short right habits"],"note":"..."}}
 "note" = one or two sentences (max 250 characters) that say exactly what the card says, used later to write the caption.
 {RULES}"""
     try:
-        c = clean_photo(llm.generate_json(prompt, temperature=0.9))
+        j = llm.generate_json(prompt, temperature=0.9)
+        c = clean_photo(j)
         if c:
-            return c
+            return {**c, "art": _s(j.get("art"), 220)}
     except Exception as e:  # noqa: BLE001
         print(f"photo content: AI unavailable ({type(e).__name__}), using the plain bank")
     bank = fallback.PHOTOS.get(brief.get("pillar"), fallback.PHOTOS["story"])
@@ -90,17 +162,17 @@ WHO = ("ara", "raju", "meera")
 EMOTIONS = ("neutral", "happy", "worried", "surprised", "thinking")
 
 
-def clean_reel(j: dict, fmt: str = "tips") -> dict | None:
+def clean_reel(j: dict, fmt: str = "tips", lo: int = 4, hi: int = 7) -> dict | None:
     scenes = []
-    for s in (j.get("scenes") or [])[:7]:
+    for s in (j.get("scenes") or [])[:hi]:
         who = str(s.get("who") or "ara").lower().strip()
         emo = str(s.get("emotion") or "neutral").lower().strip()
         sc = {"screen": _s(s.get("screen"), 38), "sub": _s(s.get("sub"), 60), "voice": voicelayer.clean_line(s.get("voice")),
-              "who": who if who in WHO else "ara", "emotion": emo if emo in EMOTIONS else "neutral", "bubble": _s(s.get("bubble"), 70)}
+              "who": who if who in WHO else "ara", "emotion": emo if emo in EMOTIONS else "neutral", "bubble": _s(s.get("bubble"), 70), "art": _s(s.get("art"), 220)}
         if sc["screen"] and re.search(r"[\u0900-\u097f]", sc["voice"]):
             scenes.append(sc)
     note = _s(j.get("note"), 280)
-    if len(scenes) < 4 or len(note) < 20:
+    if len(scenes) < lo or len(note) < 20:
         return None
     if fmt == "story" and not any(x["who"] in ("raju", "meera") for x in scenes):
         return None  # a story needs its own characters, not just the host
@@ -114,6 +186,8 @@ def pick_format(brief: dict, idx: int, avoid: list[str]) -> str:
 
 
 def reel(brief: dict, brand: str, avoid: list[str], idx: int) -> dict:
+    if asked := _asked(brief):
+        return _custom_reel(brief, brand, asked)
     fmt = pick_format(brief, idx, avoid)
     if fmt == "story":
         prompt = f"""You write a 30-40 second Instagram Reel that tells a SHORT FICTIONAL BUSINESS STORY for a small Indian marketing agency (ScaleAra). Voice-over is Hindi, on-screen text is Hinglish.
@@ -129,7 +203,7 @@ Return ONE JSON object only:
     "sub":"small line in Hinglish, max 8 words",
     "bubble":"what the character says on screen, Hinglish, max 9 words (empty for the last scene)",
     "voice":"the narrator's line in HINDI (Devanagari script), one or two short sentences, at most 20 words, written exactly as a friendly person SPEAKS (everyday words, contractions like 'सुनिए', 'देखिए', 'अरे' are fine), not like a notice"}} ]}}
-The story is made up: never present it as a real client or a real result. {RULES}"""
+The story is made up: never present it as a real client or a real result. {ART_RULE} {RULES}"""
     else:
         prompt = f"""You write a 28-38 second Instagram Reel for a small Indian marketing agency (ScaleAra). Voice-over is Hindi, on-screen text is Hinglish. The host is Ara, ScaleAra's friendly guide.
 {_ctx(brief, brand, avoid)}
@@ -142,6 +216,7 @@ Return ONE JSON object only:
     "sub":"small line in Hinglish, max 8 words",
     "voice":"what the voice says, in HINDI (Devanagari script), one or two short sentences, at most 20 words, written exactly as a friendly person SPEAKS to a friend (everyday words, 'देखिए', 'सुनिए' are fine), never formal or bookish; English brand words like WhatsApp may be written in Devanagari"}} ]}}
 The hook must stop the scroll (a question or a bold claim that is TRUE). The three points must be concrete and useful.
+{ART_RULE}
 {RULES}"""
     try:
         c = clean_reel(llm.generate_json(prompt, temperature=0.9), fmt)

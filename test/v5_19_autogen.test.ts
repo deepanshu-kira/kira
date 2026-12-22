@@ -7,7 +7,7 @@ import '../src/tools/registry.ts';
 import { mountIngest } from '../src/ingest.ts';
 import { saveToken } from '../src/instagram/client.ts';
 import { igCacheClear } from '../src/instagram/api.ts';
-import { setDailyOn, setDailyCounts, dailyView } from '../src/instagram/daily.ts';
+import { setDailyCounts, setDailyOn, dailyView } from '../src/instagram/daily.ts';
 import { igDailyCommand } from '../src/instagram/dailycmd.ts';
 import { autogenPlan, AHEAD_DAYS } from '../src/instagram/autogen.ts';
 import { listPool, poolStock } from '../src/instagram/pool.ts';
@@ -44,7 +44,8 @@ test('plan: empty while the autopilot is off, auto media is off or Instagram is 
 
 test('plan: asks for exactly what is missing and shrinks as media is registered', async () => {
   const { env, call } = await setup();
-  await setDailyOn(env, true); // default 2 photos + 1 reel per day
+  await setDailyCounts(env, 2, 1);
+  await setDailyOn(env, true);
   const p = await (await call('/ingest/igmedia/plan')).json() as any;
   assert.equal(p.briefs.filter((b: any) => b.kind === 'image').length, 2 * AHEAD_DAYS);
   assert.equal(p.briefs.filter((b: any) => b.kind === 'video').length, 1 * AHEAD_DAYS);

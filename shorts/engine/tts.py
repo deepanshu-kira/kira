@@ -157,8 +157,9 @@ def _write_wav(path: Path, pcm: bytes) -> None:
 
 
 def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str | None = None, lock: dict[str, Any] | None = None,
-            check: Callable[[Path, str], str | None] | None = None) -> float:
-    """`lock` is shared by every scene of one video: the first model that answers is the ONLY one used for the rest (a different model sounds like a different person)."""
+            check: Callable[[Path, str], str | None] | None = None, notes: bool = True) -> float:
+    """notes=False: ONLY the transcript is sent, so there is no instruction the voice could read aloud.
+    `lock` is shared by every scene of one video: the first model that answers is the ONLY one used for the rest (a different model sounds like a different person)."""
     lock = lock if lock is not None else _ACTIVE_LOCK
     models = [lock["model"]] if lock.get("model") else os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts").split(",")
     voice = voice or os.environ.get("GEMINI_TTS_VOICE", "Puck")
@@ -171,7 +172,7 @@ def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str |
         force_bare = False
         for attempt in range(3):
             # last attempt: the bare transcript, with no instruction that could be spoken
-            bare = force_bare or attempt == 2
+            bare = not notes or force_bare or attempt == 2
             prompt = text if bare else PROMPT_FRAME.format(style=style, text=text)
             body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
             try:
@@ -183,20 +184,22 @@ def _gemini(text: str, path: Path, key: str, *, style: str = STYLE, voice: str |
                     last = RuntimeError(f"voice clip {seconds:.1f}s does not fit {len(text.split())} words (spoken instruction or repeat)")
                     print(f"      Voice clip rejected: {last}")
                     continue
-                if check is not None and not bare:  # listen: did the voice read its notes?
+                if check is not None and (not bare or not notes):  # listen: is it the script and nothing else?
                     try:
                         _write_wav(path, got)
                         why = check(path, text)
                     except Exception as e:  # noqa: BLE001
                         print(f"      Voice check failed ({type(e).__name__}); making the clip without delivery notes")
                         why = UNVERIFIED
+                    if why == UNVERIFIED and not notes:
+                        why = None  # could not listen, but nothing except the script was sent
                     if why:
                         force_bare = why == UNVERIFIED
                         last = RuntimeError(f"voice clip rejected: {why}")
                         continue
                 pcm = got
                 lock["model"] = model.strip()
-                if bare:
+                if bare and notes:
                     lock["bare"] = lock.get("bare", 0) + 1  # this line had to be made without the delivery notes
                 break
             except Exception as e:  # noqa: BLE001
@@ -287,7 +290,7 @@ def level_volume(scenes: list[dict[str, Any]], work_dir: Path, target_db: float 
 def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: str, api_key: str, story: bool = False, story_voice: str | None = None, story_rate: str | None = None,
             speed: float | None = None, pause_cap: float = pace.PAUSE_CAP, character_voices: bool = False, target_wps: float | None = None,
             direction: str | None = None, check: Callable[[Path, str], str | None] | None = None, even_hi: float | None = None, edge_pitch: str = "+0Hz",
-            gemini_voice: str | None = None) -> str:
+            gemini_voice: str | None = None, notes: bool = True) -> str:
     """Fills every scene with audio_path, duration_seconds and words. Returns the engine used ("gemini" or "edge").
     ONE voice, ONE model and ONE delivery identity for the whole video (see IDENTITY); if Gemini fails half-way the WHOLE video is redone with the edge voice, never mixed.
     After the clips exist every scene is eased to the same speaking speed (`even_pace`) and the same loudness (`level_volume`).
@@ -308,7 +311,7 @@ def narrate(*, scenes: list[dict[str, Any]], voice: str, work_dir: Path, rate: s
             # the delivery note is part of the DIRECTOR'S NOTES block (never spoken); the transcript is only the voiceover
             base = direction or (STORY_STYLE.format(mood=MOOD_STYLE.get(s.get("mood", "calm"), MOOD_STYLE["calm"])) if story else STYLE)
             style = IDENTITY + " " + base + ("" if direction else " " + voiceover.delivery_note(s)) + (_voice_note(s) if character_voices else "")
-            d = _gemini(s["narration"], raw, api_key, style=style, voice=chosen, **({"check": check} if check else {}))
+            d = _gemini(s["narration"], raw, api_key, style=style, voice=chosen, **({"check": check} if check else {}), **({} if notes else {"notes": False}))
             try:
                 d, words = _natural(raw, final, s, speed=speed, pause_cap=pause_cap)
                 s.update(audio_path=str(final), duration_seconds=d, words=words)

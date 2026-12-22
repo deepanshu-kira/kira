@@ -205,7 +205,7 @@ async function igDailyCard(refresh) {
   const [d, hist] = await Promise.all([getJson('/ig/daily'), getJson('/ig/daily-history?days=7')]);
   if (d.error) return card('zap', 'Roz ka auto-post', el('p', { class: 'dim' }, d.error));
   const photos = el('select', { 'aria-label': 'Roz kitni photo' }, [0, 1, 2, 3, 4].map((n) => el('option', { value: String(n) }, n + ' photo')));
-  const reels = el('select', { 'aria-label': 'Roz kitni reel' }, [0, 1, 2, 3].map((n) => el('option', { value: String(n) }, n + ' reel')));
+  const reels = el('select', { 'aria-label': 'Roz kitni reel' }, [0, 1, 2, 3, 4, 5].map((n) => el('option', { value: String(n) }, n + ' reel')));
   photos.value = String(d.photos); reels.value = String(d.reels);
   const pt = el('input', { value: (d.photoTimes || []).join(', '), 'aria-label': 'Photo ke samay', placeholder: '12:30, 21:00', maxlength: '60' });
   const rt = el('input', { value: (d.reelTimes || []).join(', '), 'aria-label': 'Reel ke samay', placeholder: '19:30', maxlength: '60' });
@@ -330,7 +330,7 @@ async function igMaker(kind, refresh) {
   const isReel = kind === 'reel', name = isReel ? 'Reel' : 'Photo';
   const root = el('div', { class: 'stack' });
   const voice = isReel ? voiceCard('reel') : null; // built once, so a redraw does not lose unsaved sliders
-  const topic = el('input', { placeholder: isReel ? 'Reel ka topic (khali = KIRA khud chunegi)' : 'Photo ka topic (khali = KIRA khud chunegi)', 'aria-label': name + ' ka topic', maxlength: '200' });
+  const topic = el('textarea', { rows: '5', placeholder: isReel ? 'Reel kaisi chahiye, pura likho: kahani, characters, kya bolna hai, offer, mood (khali = KIRA khud chunegi)' : 'Photo kaisi chahiye, pura likho (khali = KIRA khud chunegi)', 'aria-label': name + ' ka description', maxlength: '1500' });
   if (igState.seed) { topic.value = igState.seed; igState.seed = ''; }
   const fmt = el('select', { 'aria-label': 'Reel ka style' }, [['auto', 'Auto (kabhi tips, kabhi kahani)'], ['tips', 'Tips: Ara samjhati hai'], ['story', 'Kahani: business story (Raju, Meera, Ara)']].map(([k, t]) => el('option', { value: k }, t)));
   fmt.value = store.get('ig_reel_fmt', 'auto');
@@ -352,7 +352,7 @@ async function igMaker(kind, refresh) {
     if (!all.configured) body.push(el('p', { class: 'dim' }, 'Ye button abhi band hai: Worker secrets GITHUB_TOKEN, GITHUB_REPO aur INGEST_KEY chahiye, aur GitHub secrets (KIRA_URL, INGEST_KEY, TELEGRAM_BOT_TOKEN, OWNER_CHAT_ID, GEMINI_API_KEY). Steps: docs/INSTAGRAM_DAILY.md. Tab tak \"Link se post\" chalta hai.'));
     if (v.mode === 'idle' || v.mode === 'late') {
       if (v.mode === 'late') body.push(el('p', { class: 'dim' }, v.text), el('div', { class: 'row' }, [igButton('Rukavat hatao, dobara banao', async () => { if (!confirm('Pichhli request hata dein aur nayi shuru karein?')) return; await redo(); }, 'ghost', 'refresh')]));
-      else body.push(field('Topic (optional)', topic), ...(isReel ? [field('Reel ka style', fmt)] : []), el('div', { class: 'row' }, [make]));
+      else body.push(field('Description (optional)', topic), ...(isReel ? [field('Reel ka style', fmt)] : []), el('div', { class: 'row' }, [make]));
       if (!all.configured) make.disabled = true;
     } else if (v.mode === 'making') {
       body.push(el('div', { class: 'row' }, [el('span', { class: 'pill' }, v.text)]),
@@ -602,14 +602,20 @@ function igPostsCard(media, err, profile, go) {
           igButton('Numbers', async () => { const r = await send('/ig/insights?media_id=' + encodeURIComponent(m.id), 'GET'); const i = r.insights || {}; out.hidden = false; out.textContent = Object.keys(i).length ? Object.entries(i).map(([k, x]) => `${k}: ${igNum(x)}`).join('\n') : (r.error || 'Is post ke numbers abhi nahi aaye.'); }, 'ghost', 'chart'),
           igButton('Comments', async () => { cm.hidden = !cm.hidden; if (!cm.hidden && !cm.childNodes.length) await igLoadComments(cm, m.id); }, 'ghost', 'chat'),
           m.caption ? igButton('Caption copy', async () => igCopy(m.caption, 'Caption'), 'ghost', 'copy') : null,
-          m.caption && go ? igButton('Isi jaisa banao', async () => { igState.seed = String(m.caption).split('\n')[0].slice(0, 120); igState.kind = igKind(m) === 'Reel' ? 'reel' : 'image'; igState.seedKind = igKind(m) === 'Reel' ? 'reel' : 'photo'; go('banao'); }, 'ghost', 'zap') : null,
+          m.caption && go ? igButton('Isi jaisa banao', async () => {
+            const kind = igKind(m) === 'Reel' || igKind(m) === 'Video' ? 'reel' : 'photo';
+            if (!confirm(`Is post jaisi nayi ${kind === 'reel' ? 'reel' : 'photo'} abhi banayein?\n\n(Sirf banegi, post tum apne click se karoge.)`)) return;
+            const r = await igPost('/ig/manual-make', { kind, topic: '', like: String(m.caption).slice(0, 1500), confirm: true });
+            toast(r.message); igState.seedKind = kind; await go('banao'); window.scrollTo({ top: 0, behavior: 'smooth' });
+          }, 'ghost', 'zap') : null,
           link ? el('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, 'Kholo') : null,
         ]), out, cm)));
     }
   };
   for (const [k, label] of [['latest', 'Naye pehle'], ['best', 'Sabse achhi pehle']]) sortBar.append(el('button', { type: 'button', role: 'tab', 'data-v': k, class: igState.sort === k ? 'on' : '', onclick: () => { igState.sort = k; for (const b of sortBar.children) b.classList.toggle('on', b.dataset.v === k); render(); } }, label));
   render();
-  return card('video', 'Latest posts', [media.length ? summary : null, media.length > 1 ? sortBar : null, box], null);
+  const learned = el('div', { class: 'pre', hidden: true });
+  return card('video', 'Latest posts', [el('div', { class: 'row' }, [igButton('Page aur trend research dekho', async () => { const r = await getJson('/ig/research'); learned.hidden = false; learned.textContent = r.text || r.error || 'Abhi research ke liye data nahi hai.'; }, 'ghost', 'chart')]), learned, media.length ? summary : null, media.length > 1 ? sortBar : null, box], null);
 }
 
 async function igLoadComments(box, mediaId) {

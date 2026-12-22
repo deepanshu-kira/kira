@@ -143,16 +143,17 @@ def _hz(v: Any, default: str) -> str:
 @dataclass(frozen=True)
 class Profile:
     gemini_voice: str = "Puck"
-    speed: float = 1.05
+    speed: float = 1.0
     pause_cap: float = 0.20
-    target_wps: float = 2.7
-    story_wps: float = 2.45
-    even_max: float = 1.10
-    pitch: float = -1.0  # semitones, Gemini voice (negative = less sharp)
+    target_wps: float = 2.6
+    story_wps: float = 2.4
+    even_max: float = 1.06
+    pitch: float = 0.0  # semitones, Gemini voice (negative = less sharp)
     edge_voice: str = "hi-IN-MadhurNeural"
-    edge_rate: str = "+4%"
-    edge_pitch: str = "-4Hz"
+    edge_rate: str = "+0%"
+    edge_pitch: str = "+0Hz"
     verify: bool = True
+    notes: bool = False  # True sends delivery notes to the voice; it sometimes reads them aloud
 
     def wps(self, story: bool) -> float:
         return min(self.target_wps, self.story_wps) if story else self.target_wps
@@ -173,6 +174,7 @@ class Profile:
             edge_voice=edge if re.fullmatch(r"[a-z]{2}-[A-Z]{2}-\w{3,30}Neural", edge) else d.edge_voice,
             edge_rate=_rate(e.get("BRAND_VOICE_RATE") or s.get("reel_voice_rate"), d.edge_rate),
             edge_pitch=_hz(s.get("reel_edge_pitch"), d.edge_pitch),
+            notes=str(s.get("reel_voice_notes", "")).strip().lower() in ("1", "true", "yes", "on"),
             verify=str(e.get("BRAND_VOICE_VERIFY", "1")).strip().lower() not in ("0", "false", "no", "off"),
         )
 

@@ -46,7 +46,7 @@ def test_rejected_or_unheard_clips_are_remade(monkeypatch, tmp_path):
 
 def test_profile_is_clamped():
     p = vl.Profile.load({"reel_voice_speed": 9, "reel_voice_pitch": "abc", "reel_edge_pitch": "-99Hz"}, env={})
-    assert p.speed == 1.15 and p.pitch == -1.0 and p.edge_pitch == "-20Hz"
+    assert p.speed == 1.15 and p.pitch == 0.0 and p.edge_pitch == "-20Hz"
 
 
 def test_model_scripts_are_cleaned():

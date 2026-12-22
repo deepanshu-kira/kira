@@ -8,7 +8,9 @@
 :root{--ink:#0d0b0a;--smoke:#171412;--line:#2a2521;--bone:#f1ebe3;--ash:#a39a90;--ember:#ff5a2c;--gold:#ffd93d}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:1080px;height:1920px;overflow:hidden;background:var(--ink);color:var(--bone);font-family:HindDev,HindLat,'Noto Sans Devanagari','DejaVu Sans',sans-serif;font-weight:700}
-#bg,#fx,#stage{position:absolute;inset:0}
+#bg,#fx,#stage,#photo,#shade{position:absolute;inset:0}
+#photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+#shade{display:none;background:linear-gradient(180deg,rgba(13,11,10,.82) 0%,rgba(13,11,10,.55) 42%,rgba(13,11,10,.30) 66%,rgba(13,11,10,.92) 100%)}
 .blob{position:absolute;left:0;top:0;border-radius:50%;filter:blur(90px);will-change:transform}
 .dot{position:absolute;left:0;top:0;width:10px;height:10px;border-radius:50%;background:var(--ember)}
 #logo{position:absolute;left:70px;top:96px;font-family:HindLat,sans-serif;font-weight:700;font-size:58px;letter-spacing:-1px;line-height:1;z-index:5}
@@ -38,7 +40,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:var(--ink);color
 #btn{display:inline-block;margin-top:56px;background:var(--ember);color:#160905;font-size:66px;border-radius:999px;padding:28px 80px;font-family:HindLat,sans-serif}
 #site{margin-top:34px;font-size:46px;color:var(--bone);font-family:HindLat,sans-serif;letter-spacing:1px}
 </style>
-<div id="bg"></div><div id="fx"></div>
+<div id="bg"></div><div id="photo"></div><div id="shade"></div><div id="fx"></div>
 <div id="logo"></div><div id="tag"></div><div id="kahani" style="display:none">Ek chhoti kahani (kaalpanik)</div>
 <div id="stage">
   <div id="head"><div id="title"></div><div id="sub"></div></div>
@@ -72,7 +74,10 @@ function setReel(data) {
   const fx = $('fx'); fx.innerHTML = '';
   for (let i = 0; i < 18; i++) { const d = document.createElement('div'); d.className = 'dot'; const s = 5 + rnd(i) * 9; d.style.width = d.style.height = s + 'px'; fx.appendChild(d); DOTS.push(d); }
   R.scenes.forEach((s) => { s.words = s.words || []; s.chunks = chunks(s.words); });
+  const ph = $('photo'); ph.innerHTML = '';
+  R.scenes.forEach((s) => { s.img = null; if (s.bg) { const im = new Image(); im.src = s.bg; ph.appendChild(im); s.img = im; } });
   lastScene = -1;
+  return Promise.all(Array.from(ph.children, (im) => im.decode().catch(() => { im.remove(); })));
 }
 function sceneAt(t) { let k = 0; for (let i = 0; i < R.scenes.length; i++) if (t >= R.scenes[i].start) k = i; return k; }
 
@@ -92,14 +97,14 @@ function buildScene(k) {
   s.right = right;
   $('char').style.left = (right ? 500 : 60) + 'px';
   $('nm').style.left = (right ? 550 : 110) + 'px'; $('nm').style.top = '1560px';
-  $('nm').style.display = R.fmt === 'story' && s.who !== 'ara' ? 'block' : 'none';
+  $('nm').style.display = R.fmt !== 'tips' && s.who !== 'ara' ? 'block' : 'none';
   $('nm').textContent = (window.BIZ_NAMES && BIZ_NAMES[s.who]) || '';
   const bub = $('bubble'); bub.textContent = s.bubble || ''; bub.className = right ? 'l' : 'r';
   bub.style.left = (right ? 60 : 550) + 'px'; bub.style.display = s.bubble ? 'block' : 'none';
-  const showBadge = R.fmt !== 'story' && !s.bubble && k > 0 && !s.last;
+  const showBadge = R.fmt === 'tips' && !s.bubble && k > 0 && !s.last;
   const badge = $('badge'); badge.style.display = showBadge ? 'flex' : 'none'; badge.textContent = String(k).padStart(2, '0');
   badge.style.left = (right ? 130 : 700) + 'px'; badge.style.top = '1020px';
-  const bars = $('bars'); bars.style.display = !showBadge && !s.bubble && !s.last ? 'flex' : 'none'; bars.style.left = (right ? 90 : 640) + 'px'; bars.style.top = '1100px';
+  const bars = $('bars'); bars.style.display = !showBadge && !s.bubble && !s.last && !s.bg ? 'flex' : 'none'; bars.style.left = (right ? 90 : 640) + 'px'; bars.style.top = '1100px';
   s.bubbleTop = 960 + (k % 2) * 20;
 }
 
@@ -107,6 +112,9 @@ function renderFrame(t) {
   if (!R) return;
   const k = sceneAt(t), s = R.scenes[k], lt = t - s.start, out = s.dur - lt;
   if (k !== lastScene) { buildScene(k); lastScene = k; }
+  R.scenes.forEach((x) => { if (x.img) x.img.style.display = x === s ? 'block' : 'none'; });
+  $('shade').style.display = s.img ? 'block' : 'none';
+  if (s.img) { const z = 1.06 + 0.10 * clamp(lt / s.dur); s.img.style.transform = `scale(${z}) translateX(${(k % 2 ? 1 : -1) * 14 * clamp(lt / s.dur)}px)`; s.img.style.opacity = String(clamp(lt / 0.2)); }
   BLOBS.forEach((b, i) => { const a = t * (0.16 + i * 0.07) + i * 2.1; b.style.transform = `translate(${540 + Math.cos(a) * (380 - i * 70) - 380}px,${(i === 2 ? 1500 : 500 + i * 380) + Math.sin(a * 1.2) * 260 - 380}px)`; });
   DOTS.forEach((d, i) => { const sp = 40 + rnd(i + 9) * 70, y = ((rnd(i + 3) * 2100 - t * sp) % 2100 + 2100) % 2100 - 100; d.style.transform = `translate(${rnd(i) * 1040}px,${y}px)`; d.style.opacity = String(0.12 + 0.3 * rnd(i + 5)); });
   const fadeOut = s.last ? 1 : clamp(out / 0.16), fadeIn = clamp(lt / 0.12), vis = fadeOut * fadeIn;

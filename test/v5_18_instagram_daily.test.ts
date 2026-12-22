@@ -11,7 +11,7 @@ import { igCacheClear } from '../src/instagram/api.ts';
 import { getPost, listPosts } from '../src/instagram/posts.ts';
 import { igTick } from '../src/instagram/tick.ts';
 import { PILLARS } from '../src/instagram/brand.ts';
-import { assembleCaption, dailyCfg, dailyTick, dailyView, parseTimes, planSlots, postOneNow, setDailyOn, setDailyTimes, templateCaption, dayStart } from '../src/instagram/daily.ts';
+import { assembleCaption, dailyCfg, dailyTick, dailyView, parseTimes, planSlots, postOneNow, setDailyCounts, setDailyOn, setDailyTimes, templateCaption, dayStart } from '../src/instagram/daily.ts';
 import { addPool, addPoolUrl, cleanNote, deletePool, getPoolItem, ingestTelegram, listPool, mediaUrl, poolStock, serveMedia } from '../src/instagram/pool.ts';
 import { igDailyCommand } from '../src/instagram/dailycmd.ts';
 import { captionProblem } from '../src/instagram/api.ts';
@@ -43,6 +43,7 @@ async function setup(routes: Record<string, unknown> = {}, extra: Record<string,
     ...routes,
   });
   await saveToken(env, TOKEN, 5_000_000);
+  await setDailyCounts(env, 2, 1); // these tests are written for 2 photos + 1 reel
   return { env, db, f };
 }
 

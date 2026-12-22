@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 import traceback
@@ -17,8 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine import notify  # noqa: E402
 
-from . import content, kira, render  # noqa: E402
-from .reel import make_reel  # noqa: E402
+from . import backdrop, content, kira, render  # noqa: E402
+from .reel import VoiceUnavailable, make_reel  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[1] / "output" / "brandmedia"
 SAMPLE = {"on": True, "brand": "ScaleAra: Indian growth agency (websites, social media, marketplaces, shop solutions).", "avoid": [],
@@ -48,17 +49,22 @@ def main(argv: list[str] | None = None) -> int:
     if not briefs:
         print(f"nothing to make ({plan.get('reason', 'no briefs')})")
         return 0
-    made = failed = 0
+    made = failed = later = 0
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for i, b in enumerate(briefs):
         try:
             if b["kind"] == "image":
                 c = content.photo(b, plan.get("brand", ""), plan.get("avoid", []), i)
                 path = OUT / f"{stamp}-{i}-photo.jpg"
-                render.screenshot_many([(render.card_html(c, b["title"]), path, 1080, 1350, "jpeg")])
+                pic = [{"art": c.get("art")}]
+                OUT.mkdir(parents=True, exist_ok=True)
+                backdrop.add(pic, OUT, os.environ.get("GEMINI_API_KEY", ""))
+                tag = "ScaleAra" if b.get("brief") or b.get("like") else b["title"]
+                render.screenshot_many([(render.card_html(c, tag, bg=backdrop.data_uri(pic[0].get("image_path"))), path, 1080, 1350, "jpeg")])
             else:
                 c = content.reel(b, plan.get("brand", ""), plan.get("avoid", []), i)
-                path = make_reel(c["scenes"], OUT / f"{stamp}-{i}-reel.mp4", OUT / f"work-{stamp}-{i}", seed=int(time.time()) % 97 + i, fmt=c.get("format", "tips"), tag=("Kahani" if c.get("format") == "story" else b["title"]))
+                path = make_reel(c["scenes"], OUT / f"{stamp}-{i}-reel.mp4", OUT / f"work-{stamp}-{i}", seed=int(time.time()) % 97 + i, fmt=c.get("format", "tips"), tag=c.get("tag") or ("Kahani" if c.get("format") == "story" else b["title"]),
+                                 end_card=c.get("end_card", True), backup_voice=bool(a.manual or a.dry or b.get("urgent")))
             print(f"made {path.name} ({path.stat().st_size // 1024} KB): {c['note'][:80]}")
             if not a.dry:
                 res = kira.register(b["kind"], kira.to_telegram(b["kind"], path), c["note"], manual=bool(a.manual))
@@ -67,6 +73,13 @@ def main(argv: list[str] | None = None) -> int:
                     notify.telegram(f"{'Photo' if b['kind'] == 'image' else 'Reel'} taiyar hai. Dashboard > Instagram > Banao mein dekho aur \"Abhi post karo\" dabao.")
                 plan.setdefault("avoid", []).append(c["note"][:90])
             made += 1
+        except VoiceUnavailable as e:
+            later += 1
+            print(f"LATER {b['kind']}: {e}")
+        except content.DescriptionFailed as e:
+            failed += 1
+            print(f"FAILED description: {e}")
+            notify.telegram("Instagram: AI abhi tumhare description se nahi likh payi, isliye koi generic post nahi banayi. Thodi der baad \"Rukavat hatao\" dabakar dobara banao.")
         except Exception as e:  # noqa: BLE001
             failed += 1
             print(f"FAILED {b['kind']} {b.get('pillar')}: {type(e).__name__}: {str(e)[:200]}")
@@ -75,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         notify.telegram("Instagram: tumhari manual photo/reel nahi ban payi. GitHub Actions > Instagram auto media ka log dekho.")
     elif failed:
         notify.telegram(f"Instagram auto media: {failed} item nahi ban paye, {made} ban gaye. GitHub Actions > Instagram auto media ka log dekho.")
-    return 0 if made else 1
+    return 0 if made or (later and not failed) else 1
 
 
 if __name__ == "__main__":

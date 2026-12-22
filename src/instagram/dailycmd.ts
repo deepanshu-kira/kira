@@ -15,7 +15,7 @@ import { addPoolUrl, deletePool, listPool } from './pool.ts';
 export const IGDAILY_HELP = `Roz ka Instagram autopilot (2 photo + 1 reel, apne-aap, bina poochhe):
 /igdaily - haal (ON/OFF, aaj ka plan, pool)
 /igdaily on | off - chalu / band (ON karne par KIRA khud post karti hai, Boss ka apna switch)
-/igdaily photos 2 - roz kitni photo (0 se 4)   |   /igdaily reels 1 - roz kitni reel (0 se 3)
+/igdaily photos 2 - roz kitni photo (0 se 4)   |   /igdaily reels 4 - roz kitni reel (0 se 5)
 /igdaily times photo 12:30, 9pm - photo ke samay (IST)   |   /igdaily times reel 7:30pm   |   "default" likho to wapas apne-aap wale samay
 /igdaily now photo | reel - abhi ek extra post
 /igdaily auto on | off - photo/reel KIRA khud banaye (default ON, tumhe kuch bhejna nahi)
@@ -90,7 +90,7 @@ export async function igDailyCommand(env: Env, raw: string): Promise<string | nu
     if (word === 'off') { await setDailyOn(env, false); return 'Band. Jo posts pehle se line mein hain wo apne samay par jayengi; rokni ho to dashboard > Instagram > Queue mein Cancel.'; }
     if (word === 'photos' || word === 'reels') {
       const n = Number(args[0]);
-      if (!Number.isInteger(n) || n < 0 || n > (word === 'photos' ? 4 : 3)) return `Roz ${word === 'photos' ? 'photo' : 'reel'} 0 se ${word === 'photos' ? 4 : 3} tak rakh sakte ho. Jaise: /igdaily ${word} ${word === 'photos' ? 2 : 1}`;
+      if (!Number.isInteger(n) || n < 0 || n > (word === 'photos' ? 4 : 5)) return `Roz ${word === 'photos' ? 'photo' : 'reel'} 0 se ${word === 'photos' ? 4 : 5} tak rakh sakte ho. Jaise: /igdaily ${word} ${word === 'photos' ? 2 : 1}`;
       await setDailyCounts(env, word === 'photos' ? n : undefined, word === 'reels' ? n : undefined);
       return `Theek hai: roz ${n} ${word === 'photos' ? 'photo' : 'reel'}.\n${await igDailyStatus(env)}`;
     }

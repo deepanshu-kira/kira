@@ -23,7 +23,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine import music, tts, voice_generator, voiceprefs  # noqa: E402
 
-from . import render, voice as take, voicelayer  # noqa: E402
+from . import backdrop, render, voice as take, voicelayer  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "templates" / "brand_reel.html"
@@ -60,19 +60,19 @@ def spoken(text: str) -> str:
     return " ".join(t.split())
 
 
-def prepare(scenes: list[dict], fmt: str) -> list[dict]:
+def prepare(scenes: list[dict], fmt: str, end_card: bool = True) -> list[dict]:
     """Every scene gets a speaker and a mood. Tips reels are hosted by Ara; story reels may use Raju and Meera, and Ara always closes."""
     out = []
     n = len(scenes)
     for i, sc in enumerate(scenes):
         who = sc.get("who") if sc.get("who") in WHO else "ara"
         emo = sc.get("emotion") if sc.get("emotion") in EMOTIONS else ("happy" if i == n - 1 else "neutral")
-        if fmt != "story":
+        if fmt == "tips":
             who = "ara"
-        if i == n - 1:
+        if i == n - 1 and end_card:
             who, emo = "ara", "happy"
-        out.append({**sc, "who": who, "emotion": emo, "voice": spoken(sc.get("voice", "")), "last": i == n - 1,
-                    "bubble": str(sc.get("bubble") or "")[:90] if fmt == "story" else ""})
+        out.append({**sc, "who": who, "emotion": emo, "voice": spoken(sc.get("voice", "")), "last": i == n - 1 and end_card,
+                    "bubble": str(sc.get("bubble") or "")[:90] if fmt != "tips" and not (i == n - 1 and end_card) else ""})
     return out
 
 
@@ -101,7 +101,11 @@ def _edge(items: list[dict], work: Path, p: voicelayer.Profile, story: bool) -> 
     return "edge"
 
 
-def make_voice(items: list[dict], work: Path, fmt: str = "tips") -> str:
+class VoiceUnavailable(RuntimeError):
+    """The good voice could not be made and the robotic backup voice is not wanted for this reel."""
+
+
+def make_voice(items: list[dict], work: Path, fmt: str = "tips", backup: bool = True) -> str:
     """Fills every item with audio_path, duration_seconds and words. Returns the engine used. Text, delivery, pitch and checks: brandmedia/voicelayer.py.
     1) ONE Gemini take of the whole script, cut into scenes; 2) cut not trusted: one Gemini call per scene; 3) Gemini down or sound broken: edge-tts for the whole video."""
     voicelayer.prepare_script(items)
@@ -118,7 +122,7 @@ def make_voice(items: list[dict], work: Path, fmt: str = "tips") -> str:
     if key:
         verifier = voicelayer.make_verifier(p, key)
         common: dict[str, Any] = {"speed": p.speed, "pause_cap": p.pause_cap, "target_wps": p.wps(story), "even_hi": p.even_max,
-                                  "direction": voicelayer.direction(story), "check": verifier.check if verifier else None}
+                                  "direction": voicelayer.direction(story), "check": verifier.check if verifier else None, "notes": p.notes}
         try:
             try:
                 engine = take.narrate_take(items, work, key, voice_name=p.gemini_voice, story=story, **common)
@@ -133,6 +137,8 @@ def make_voice(items: list[dict], work: Path, fmt: str = "tips") -> str:
         if engine and (bad := voicelayer.audit(items)):
             print(f"      Voice audit failed ({'; '.join(bad)}); edge-tts for the whole video")
             engine = ""
+    if not engine and key and not backup:
+        raise VoiceUnavailable("Gemini voice not available right now; the reel is made later instead of with the backup voice")
     engine = engine or _edge(items, work, p, story)
     if bad := voicelayer.audit(items):
         raise RuntimeError("reel voice is broken: " + "; ".join(bad))
@@ -166,7 +172,7 @@ def encode_frames(items: list[dict], total: float, voice: Path, out: Path, tag: 
 
     frames = max(1, math.ceil(total * FPS))
     data = {"fmt": fmt, "tag": tag[:26], "logo": render.logo_html(),
-            "scenes": [{k: it.get(k) for k in ("start", "dur", "screen", "sub", "who", "emotion", "bubble", "words", "last")} for it in items]}
+            "scenes": [{k: it.get(k) for k in ("start", "dur", "screen", "sub", "who", "emotion", "bubble", "words", "last")} | {"bg": backdrop.data_uri(it.get("image_path"))} for it in items]}
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-", "-i", str(voice), "-map", "0:v", "-map", "1:a",
            "-vf", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-maxrate", "4000k", "-bufsize", "8000k",
            "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", "60", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
@@ -231,16 +237,18 @@ def verify_mp4(path: Path, expect_seconds: float | None = None) -> dict[str, Any
     return {"seconds": dur, "bytes": path.stat().st_size, "video": v["codec_name"], "audio": a["codec_name"]}
 
 
-def make_reel(scenes: list[dict], out: Path, work: Path, seed: int = 0, fmt: str = "tips", tag: str = "") -> Path:
+def make_reel(scenes: list[dict], out: Path, work: Path, seed: int = 0, fmt: str = "tips", tag: str = "", backup_voice: bool = True, end_card: bool = True) -> Path:
     """scenes: [{screen, sub, voice, who?, emotion?, bubble?}]. BRAND_TEST_SILENT=1 (tests only) skips the network voice and uses 3 second silent scenes."""
     work.mkdir(parents=True, exist_ok=True)
-    items = prepare(scenes, fmt)
+    items = prepare(scenes, fmt, end_card)
     for it in items:
         it["narration"] = it["voice"]
-    engine = make_voice(items, work, fmt)
+    engine = make_voice(items, work, fmt, backup_voice)
     for it in items:
         it["words"] = it.get("words") or voice_generator.spread_words(it["narration"], float(it["duration_seconds"]))
     total = timeline(items)
+    if os.environ.get("BRAND_TEST_SILENT") != "1":
+        backdrop.add(items, work, os.environ.get("GEMINI_API_KEY", ""))
     voice = voice_track(items, total, work / "voice.wav")
     raw = work / "raw.mp4"
     encode_frames(items, total, voice, raw, tag, fmt)

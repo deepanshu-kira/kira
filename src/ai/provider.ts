@@ -226,11 +226,13 @@ const callGroq = async (env: Env, o: GenOpts, turns: ChatMsg[]) => {
 
 /** v5.14: NVIDIA NIM (build.nvidia.com): free API key (no card), ~40 requests/minute, OpenAI-compatible. Several models are tried in order. v5.15: list re-checked Dec 2026. */
 const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-export const NVIDIA_DEFAULT_MODELS = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'meta/llama-3.3-70b-instruct', 'openai/gpt-oss-120b'];
+export const NVIDIA_DEFAULT_MODELS = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'google/gemma-4-31b-it', 'nvidia/nemotron-3-ultra-550b-a55b'];
+/** v5.22.1: NVIDIA switched these off (HTTP 410): dropped even if NVIDIA_MODEL still lists them. */
+const NVIDIA_RETIRED = /^(?:meta\/llama-3\.3-70b-instruct|openai\/gpt-oss-120b)$/i;
 /** v5.14: OpenRouter: one key, many open models. Only ":free" models, so it can never cost money. Free plan: ~20 requests/minute, ~50/day, no card.
  * v5.15: OpenRouter replaced its whole free roster (gpt-oss-120b:free and llama-3.3-70b:free are PAID now). Models from different vendors on purpose (the two Gemma 4 free models are often refused by Google at the same time); `openrouter/free` picks any free model that is up. */
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-export const OPENROUTER_DEFAULT_MODELS = ['nvidia/nemotron-3-ultra-550b-a55b:free', 'baidu/ernie-5.5-flash-preview:free', 'openrouter/free'];
+export const OPENROUTER_DEFAULT_MODELS = ['z-ai/glm-5.3:free', 'nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-31b-it:free', 'openrouter/free'];
 /** Names of models that are paid now: dropped even if an old CF/OPENROUTER setting still lists them. */
 const OPENROUTER_RETIRED = /^(?:openai\/gpt-oss-120b|meta-llama\/llama-3\.3-70b-instruct):free$/i;
 /** v5.14: Workers AI models change often (Qwen3-30B was switched off on 2026-11-20). Several are tried in order; a retired one is skipped for 6 hours. */
@@ -242,7 +244,7 @@ export function modelList(raw: string | undefined, defaults: readonly string[], 
   const l = String(raw ?? '').split(',').map((x) => x.trim()).filter((x) => x && !(drop && drop.test(x)));
   return l.length ? l : [...defaults];
 }
-const nvidiaModels = (env: Env) => modelList(env.NVIDIA_MODEL, NVIDIA_DEFAULT_MODELS);
+const nvidiaModels = (env: Env) => modelList(env.NVIDIA_MODEL, NVIDIA_DEFAULT_MODELS, NVIDIA_RETIRED);
 const openrouterModels = (env: Env) => modelList(env.OPENROUTER_MODEL, OPENROUTER_DEFAULT_MODELS, OPENROUTER_RETIRED);
 export const cfModels = (env: Env) => modelList(env.CF_CHAT_MODEL, CF_DEFAULT_MODELS, CF_RETIRED);
 

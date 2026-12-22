@@ -72,3 +72,13 @@ test('v5.22.1: streamed chat, the big model times out -> one Flash-Lite model an
   assert.deepEqual(seen, ['gemini-3.8-flash', 'gemini-3.1-flash-lite']);
   assert.deepEqual(thinking, [{ thinkingLevel: 'low' }, { thinkingLevel: 'low' }]);
 });
+
+test('v5.22.1: an old NVIDIA_MODEL setting that names a switched-off model is dropped', async () => {
+  const { D1 } = makeDb();
+  const env = makeEnv(D1, { NVIDIA_API_KEY: 'n', NVIDIA_MODEL: 'meta/llama-3.3-70b-instruct, openai/gpt-oss-120b, test/live' } as any);
+  const models: string[] = [];
+  globalThis.fetch = (async (_u: any, init: any) => { models.push(JSON.parse(init.body).model); return qOk(); }) as typeof fetch;
+  await generate(env, base);
+  globalThis.fetch = realFetch;
+  assert.deepEqual(models, ['test/live']);
+});

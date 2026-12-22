@@ -54,6 +54,10 @@ class DashActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface fun token(): String = if (origin.isNotEmpty() && pageOrigin == origin) store.token else ""
         @JavascriptInterface fun isApp(): Boolean = true
+        @JavascriptInterface fun siteLogin(site: String) {
+            if (pageOrigin != origin || site !in SiteLoginActivity.SITES) return
+            runOnUiThread { startActivityForResult(Intent(this@DashActivity, SiteLoginActivity::class.java).putExtra("site", site), REQ_LOGIN) }
+        }
         @JavascriptInterface fun close() { runOnUiThread { finish() } }
         /** "Logout" inside the in-app dashboard logs this phone out (same as Settings > Phone jodo). */
         @JavascriptInterface fun logout() {
@@ -159,6 +163,13 @@ class DashActivity : Activity() {
         super.onActivityResult(req, res, data)
         when (req) {
             REQ_FILE -> { fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data) ?: arrayOf()); fileCb = null }
+            REQ_LOGIN -> {
+                val site = data?.getStringExtra("site")
+                val cookies = data?.getStringExtra("cookies")
+                if (res == RESULT_OK && site != null && cookies != null && pageOrigin == origin) {
+                    web.evaluateJavascript("window.kiraSiteCookies && window.kiraSiteCookies(${org.json.JSONObject.quote(site)}, ${org.json.JSONObject.quote(cookies)})", null)
+                }
+            }
             REQ_SAVE -> {
                 val text = pendingSave; pendingSave = null
                 val uri = data?.data
@@ -180,6 +191,7 @@ class DashActivity : Activity() {
     companion object {
         private const val REQ_FILE = 71
         private const val REQ_SAVE = 72
+        private const val REQ_LOGIN = 73
         private const val OFFLINE_HTML = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>" +
             "<body style='margin:0;min-height:100vh;display:grid;place-items:center;background:#05060a;color:#eef0f6;font:15px system-ui;text-align:center;padding:24px'>" +
             "<div><div style='font-size:40px'>&#9729;</div><h2 style='margin:12px 0 6px'>Server tak nahi pahunch paya</h2>" +

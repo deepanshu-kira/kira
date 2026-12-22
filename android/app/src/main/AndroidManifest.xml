@@ -35,6 +35,7 @@
         </activity>
 
         <!-- v5.1: full web dashboard inside the app (KIRA server origin only). Not shown over the lock screen. -->
+        <activity android:name=".SiteLoginActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".DashActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize"/>
 
         <!-- Phase 10: Share to KIRA (links, text, photos, screenshots, PDFs) -->

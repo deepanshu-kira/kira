@@ -156,7 +156,7 @@ function autoApplyCard(a, refresh) {
     el('div', { class: 'lbl' }, 'Login wali sites (ek baar login, phir auto apply)'),
     sess.length ? el('div', { class: 'row' }, sess.map((x) => plButton(`${x.label} connected: hatao`, async () => { await plPost('/jobs/sessions/delete', { site: x.site }); toast(`${x.label} ka login hata diya`); refresh(); }, 'sm'))) : el('p', { class: 'faint' }, 'Abhi koi site connected nahi.'),
     el('p', { class: 'dim' }, a.can_store_sessions
-      ? 'Apne computer par terminal mein chalao: python login_once.py naukri (ya internshala, foundit, shine). Browser khulega, aap khud login karo (OTP/captcha aapke), phir Enter dabao. Password KIRA ko nahi jata, sirf browser ka login session, encrypted. LinkedIn par yeh jaan-bujhkar nahi hai: wahan automation se account band hone ka darr rehta hai.'
+      ? 'Neeche "Login kahan chahiye" mein apni site ka "login karo" button dabao (phone ki KIRA app mein). Site ke apne page par normal login; password KIRA ko nahi jata.'
       : 'Login save karne ke liye Worker mein TOKEN_ENC_KEY secret set karo (32 random bytes, base64). Uske bina KIRA login session store nahi karti.'));
   if (a.running) setTimeout(() => { if (box && box.isConnected) refresh(); }, 20000);
   const box = card('zap', 'Auto Apply', [
@@ -453,6 +453,12 @@ const ROUTE_CLS = { auto: 'ok', 'login-needed': 'bad', blocked: '', manual: '', 
 
 // One card: for every job site, does it need a login, what can KIRA do, is the login saved, and how to connect it (paste cookies, no terminal).
 function loginCard(plat, refresh) {
+  const inApp = !!(window.KiraApp && window.KiraApp.siteLogin);
+  // app ki login screen login ke baad yahi function bulati hai
+  window.kiraSiteCookies = async (site, cookies) => {
+    try { await plPost('/jobs/sessions/save', { site, cookies, confirm: true }); toast('Login connect ho gaya. Ab "Auto apply abhi chalao" dabao.'); refresh(); }
+    catch (e) { toast(String((e && e.message) || e), 'bad'); }
+  };
   const rows = plat.platforms.filter((p) => p.mode !== 'form');
   const box = el('div', { class: 'list' });
   const dayLeft = (t) => (t ? Math.max(0, Math.round((t - Date.now()) / 86_400_000)) : 0);
@@ -468,6 +474,7 @@ function loginCard(plat, refresh) {
     if (p.waiting) detail.push(`${p.waiting} job intezaar mein`);
     const paste = el('textarea', { rows: '4', placeholder: 'Yahan cookies paste karo (Cookie-Editor > Export > JSON, ya "name=value; name2=value2")', 'aria-label': p.label + ' cookies', spellcheck: 'false', autocapitalize: 'off' });
     const pasteBox = el('div', { class: 'ig-edit', hidden: true }, [
+      el('p', { class: 'dim' }, 'Aasaan tareeka: phone ki KIRA app mein "login karo" dabao. Neeche wala tareeka sirf computer ke liye backup hai.'),
       el('div', { class: 'steps' }, [
         el('div', { class: 'st' }, el('i', {}, '1'), el('span', {}, `Apne browser mein ${p.label} par login karo (password/OTP/captcha aapke).`)),
         el('div', { class: 'st' }, el('i', {}, '2'), el('span', {}, 'Cookie-Editor extension kholo > Export > JSON copy karo (ya DevTools > Network > koi request > Cookie header copy karo).')),
@@ -487,8 +494,7 @@ function loginCard(plat, refresh) {
       el('div', { class: 'row' }, el('b', {}, p.label), status),
       el('div', { class: 'faint' }, p.note), detail.length ? el('div', { class: 'faint' }, detail.join(' · ')) : null,
       el('div', { class: 'row' }, [
-        p.mode === 'session' && plat.can_store ? plButton(on ? 'Naya login paste karo' : 'Login connect karo', async () => { pasteBox.hidden = !pasteBox.hidden; }, on ? 'ghost sm' : 'pri sm', 'upload') : null,
-        p.mode === 'session' ? el('button', { type: 'button', class: 'pill', onclick: () => copyText('python login_once.py ' + p.key) }, 'Terminal command copy: python login_once.py ' + p.key) : null,
+        p.mode === 'session' && plat.can_store ? plButton(on ? 'Dobara login karo' : p.label + ' login karo', async () => { if (inApp) window.KiraApp.siteLogin(p.key); else pasteBox.hidden = !pasteBox.hidden; }, on ? 'ghost sm' : 'pri sm', 'upload') : null,
         on ? plButton('Login hatao', async () => { if (!(await confirmDialog(p.label + ' ka login hatao?', 'Auto apply is site par ruk jayega.', 'Haan, hatao'))) return; await plPost('/jobs/sessions/delete', { site: p.key }); toast('Login hata diya'); refresh(); }, 'ghost sm', 'trash') : null,
       ]), pasteBox)));
   }

@@ -212,9 +212,8 @@ class MainActivity : Activity() {
         }
         val banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            background = panelBg(Theme.fade(Theme.card, 0xCC), Theme.border, 24, true)
-            setPadding(dp(16), dp(10), dp(16), dp(12)); isClickable = true; press { toggleConvo() }
-            addView(core, LinearLayout.LayoutParams(dp(210), dp(210)))
+                        setPadding(dp(16), dp(10), dp(16), dp(12)); isClickable = true; press { toggleConvo() }
+            addView(core, LinearLayout.LayoutParams(-1, minOf(dp(300), (resources.displayMetrics.heightPixels * 0.36f).toInt())))
             addView(stateLine, LinearLayout.LayoutParams(-1, -2))
             addView(lastLine, LinearLayout.LayoutParams(-1, -2))
             addView(briefLine, LinearLayout.LayoutParams(-1, -2))

@@ -30,10 +30,8 @@ class HudPanel(
     override fun onBoundsChange(b: Rect) {
         val i = d
         val l = b.left + i; val t = b.top + i; val r = b.right - i; val bt = b.bottom - i
-        val c = minOf(cut * d, (r - l) / 3f, (bt - t) / 3f)
         path.reset()
-        path.moveTo(l + c, t); path.lineTo(r, t); path.lineTo(r, bt - c); path.lineTo(r - c, bt)
-        path.lineTo(l, bt); path.lineTo(l, t + c); path.close()
+        path.addRoundRect(l, t, r, bt, 16f * d, 16f * d, Path.Direction.CW)
         paint.shader = if (fillEnd != fill) LinearGradient(l, t, r, bt, fill, fillEnd, Shader.TileMode.CLAMP) else null
     }
 
@@ -42,13 +40,6 @@ class HudPanel(
         canvas.drawPath(path, paint)
         line.color = edge; line.strokeWidth = d
         canvas.drawPath(path, line)
-        if (!brackets) return
-        val b = bounds
-        val l = b.left + d; val t = b.top + d; val r = b.right - d; val bt = b.bottom - d
-        val n = 18f * d
-        line.color = Theme.accent; line.strokeWidth = 2f * d
-        canvas.drawLine(r - n, t, r, t, line); canvas.drawLine(r, t, r, t + n, line)
-        canvas.drawLine(l, bt - n, l, bt, line); canvas.drawLine(l, bt, l + n, bt, line)
     }
 
     override fun setAlpha(alpha: Int) {}
@@ -72,11 +63,6 @@ class HudBackdrop(private val d: Float) : Drawable() {
     override fun draw(canvas: Canvas) {
         val b = bounds
         canvas.drawRect(b, base)
-        val step = 32f * d
-        var x = b.left.toFloat()
-        while (x < b.right) { canvas.drawLine(x, b.top.toFloat(), x, b.bottom.toFloat(), grid); x += step }
-        var y = b.top.toFloat()
-        while (y < b.bottom) { canvas.drawLine(b.left.toFloat(), y, b.right.toFloat(), y, grid); y += step }
         canvas.drawRect(b, glow)
     }
 

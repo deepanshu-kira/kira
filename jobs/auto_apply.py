@@ -68,28 +68,52 @@ def _skip(plan: dict, log, reason: str) -> None:
         _report({"manual_run": True, "applied": 0, "manual": 0, "error": 0, "found": 0, "reason": reason, "items": []})
 
 
+# site ke apne Apply buttons; na milein to role/name se dhoondte hain
+APPLY_SELECTORS = {"naukri": "#apply-button", "internshala": "#easy_apply_button, #top_easy_apply_button"}
+CONFIRM_RE = re.compile(r"applied successfully|successfully applied|application (has been |was )?(sent|submitted)", re.I)
+
+
+def _login_wall(page) -> bool:
+    return "login" in page.url.lower() or bool(page.locator("input[type=password]:visible").count())
+
+
+def _apply_button(page, site: str | None):
+    finds = [page.locator(APPLY_SELECTORS[site])] if site in APPLY_SELECTORS else []
+    finds += [page.get_by_role("button", name=APPLY_BTN), page.get_by_role("link", name=APPLY_BTN)]
+    return next((f.first for f in finds if f.count() and f.first.is_visible()), None)
+
+
 def _submit_logged_in(page, url: str) -> bool:
     """One-click apply on a site Boss is logged in to. True only when the page confirms it. A login page raises SessionExpired;
     any question, form or pop-up that needs an answer is never guessed (returns False: manual apply)."""
-    page.goto(url, timeout=45000)
-    page.wait_for_timeout(3000)
-    if "login" in page.url.lower() or page.locator("input[type=password]:visible").count():
-        raise SessionExpired
-    if APPLIED_RE.search(page.inner_text("body")):
-        return False  # already applied earlier (maybe by hand): KIRA keeps it in the queue, nothing to click
-    button = page.get_by_role("button", name=APPLY_BTN)
-    if not button.count():
-        button = page.get_by_role("link", name=APPLY_BTN)
-    if not button.count():
-        return False  # only "apply on company site" or no button: manual
-    button.first.click()
-    page.wait_for_timeout(5000)
-    if "login" in page.url.lower() or page.locator("input[type=password]:visible").count():
-        raise SessionExpired
-    text = page.inner_text("body")
-    if re.search(r"applied successfully|successfully applied|application (has been |was )?(sent|submitted)", text, re.I):
-        return True
-    return False  # a questionnaire or an unknown screen appeared: leave it for Boss
+    LAST["note"] = ""
+    try:
+        page.goto(url, timeout=45000)
+    except Exception:  # noqa: BLE001 - nothing clicked yet, so one retry is safe
+        page.goto(url, timeout=60000)
+    button = None
+    for _ in range(10):  # the button is drawn by script: wait for it instead of one fixed delay
+        page.wait_for_timeout(1000)
+        if _login_wall(page):
+            raise SessionExpired
+        if APPLIED_RE.search(page.inner_text("body")):
+            LAST["note"] = "pehle se apply kiya hua lagta hai: check karke Mark as applied dabao"
+            return False
+        button = _apply_button(page, site_of(url))
+        if button:
+            break
+    if not button:
+        LAST["note"] = "one-click Apply button nahi mila (company site par apply, ya job band)"
+        return False
+    button.click()
+    for _ in range(15):
+        page.wait_for_timeout(1000)
+        if _login_wall(page):
+            raise SessionExpired
+        if CONFIRM_RE.search(page.inner_text("body")):
+            return True
+    LAST["note"] = "Apply dabaya par confirmation nahi mila (sawal puche honge): khud check karo"
+    return False
 
 
 LAST = {"note": ""}  # why the last form was left for Boss (read once by _apply_one)

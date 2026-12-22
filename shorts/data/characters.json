@@ -61,11 +61,77 @@
       },
       "first_seen": "2026-12-20",
       "last_used": "2026-12-22",
-      "appearances": 3,
+      "appearances": 4,
       "topics": [
         "The comic origin and Avengers Doomsday theory behind Stark Solutions",
         "Is Spider-Man 4 secretly adapting Marvel's Devil's Reign?",
-        "The hidden Captain America shield in Iron Man 2"
+        "The hidden Captain America shield in Iron Man 2",
+        "Doctor Strange's scrapped Boris role in Avengers: Doomsday"
+      ]
+    },
+    {
+      "id": "echo",
+      "name": "Echo Drift",
+      "hindi": "इको ड्रिफ्ट",
+      "kind": "created",
+      "role": "A rogue archivist who hunts for lost script drafts and scrapped plot points to uncover hidden truths.",
+      "personality": "Paranoid, fast-talking, cynical, observant, and restless.",
+      "speech": "Rapid-fire delivery with staccato pauses; uses technical jargon and cinema-conspiracy slang.",
+      "voice": "Sharp, metallic, frantic, and slightly distorted.",
+      "voice_tone": [
+        "warm"
+      ],
+      "expressions": "Constantly darting eyes and a twitching brow that suggests they are watching multiple screens at once.",
+      "relations": "An uneasy informant to Cipher who often questions the validity of the HeroVerse data streams.",
+      "catchphrase": "Drafts never die, bhai.",
+      "use_for": "When the topic involves deleted scenes, scrapped scripts, or production rumors that have been wiped from official records.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Angular with a faint, jagged scar across the left cheek.",
+        "build": "Slender and wiry.",
+        "hair": "Choppy, bleached white hair that looks unevenly cut.",
+        "attire": "A layered, oversized tech-wear coat with many deep, hidden pockets.",
+        "ornaments": "A bulky, flickering holographic wrist-cuff on the right arm.",
+        "signature": "A glowing, amber-colored monocle-like sensor over the left eye.",
+        "colors": "Slate grey, charcoal, and neon amber."
+      },
+      "look": "Angular with a faint, jagged scar across the left cheek. Slender and wiry. hair: Choppy, bleached white hair that looks unevenly cut. wearing A layered, oversized tech-wear coat with many deep, hidden pockets. ornaments: A bulky, flickering holographic wrist-cuff on the right arm. always with A glowing, amber-colored monocle-like sensor over the left eye. key colours: Slate grey, charcoal, and neon amber.",
+      "style": {
+        "skin": "#d3d3d3",
+        "hair": "#ffffff",
+        "hairStyle": "short",
+        "suit": "#333333",
+        "suit2": "#555555",
+        "trim": "#ffbf00",
+        "boots": "#000000",
+        "cape": null,
+        "mask": null,
+        "emblem": "question",
+        "eyes": "glow",
+        "brow": "#ffffff",
+        "glasses": true,
+        "prop": null,
+        "beard": "stubble",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "young",
+        "build": "slim",
+        "accessory": "none",
+        "mark": "scar",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-22",
+      "last_used": "2026-12-22",
+      "appearances": 1,
+      "topics": [
+        "Doctor Strange's scrapped Boris role in Avengers: Doomsday"
       ]
     }
   ]

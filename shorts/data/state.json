@@ -228,6 +228,28 @@
       "created_at": "2026-12-21T14:24:27.544776+00:00",
       "quality": 6.8,
       "notes": "The hook is good but needs to be more punchy; instead of a question, start with a bold claim like 'Kingpin is about to ban all superheroes in Spider-M; The middle section is too vague; replace 'data never lies' with a specific detail, like 'Kingpin's campaign posters appearing in set photos' to grou"
+    },
+    {
+      "run_id": "20261222_125133",
+      "ist_day": "2026-12-22",
+      "theme": "Trending Now",
+      "topic": "Heroes captured by Doctor Doom in Avengers: Doomsday",
+      "title": "Doctor Doom's Secret Prison",
+      "video_id": "hn3iDDHPWa8",
+      "privacy_status": "private",
+      "safety": {
+        "safe": true,
+        "concerns": [],
+        "reasoning": "The script discusses fictional Marvel characters and fan theories in a speculative manner without presenting them as factual news or violating community guidelines."
+      },
+      "dry_run": false,
+      "source": "trending",
+      "extra": true,
+      "idea_id": null,
+      "seconds": 23.2,
+      "created_at": "2026-12-22T12:53:20.394196+00:00",
+      "quality": 6.5,
+      "notes": "The hook is good but needs to be more specific; instead of asking if he has captured them, state 'Doctor Doom is holding Avengers captive in his new p; The script relies heavily on 'fan theory' without explaining where these 'clues' come from, making the accuracy score low; clarify that these are le"
     }
   ]
 }

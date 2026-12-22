@@ -19,6 +19,9 @@ WORDS = {
 def number(n: int) -> str:
     if n < 100:
         return NUM[n]
+    if 1100 <= n <= 1999:  # saal: unnees sau ninyanve
+        head, rest = divmod(n, 100)
+        return f"{NUM[head]} सौ" + (f" {NUM[rest]}" if rest else "")
     for size, name in ((10_000_000, "करोड़"), (100_000, "लाख"), (1000, "हज़ार"), (100, "सौ")):
         if n >= size:
             head, rest = divmod(n, size)

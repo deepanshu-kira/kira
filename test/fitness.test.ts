@@ -295,7 +295,7 @@ test('fitness dashboard API: everything the commands do, without Telegram', asyn
   assert.equal((await appRoutes.request('/fitness/log', { method: 'POST', body: '{}' }, env)).status, 401);
   assert.equal((await call('/fitness/today?locked=1')).status, 403);
   const none: any = await (await call('/fitness/today')).json();
-  assert.deepEqual([none.linked, none.view, none.nudge], [false, null, '19:30']);
+  assert.deepEqual([none.linked, none.view, none.nudge], [false, null, '7:30 PM']);
 
   await saveFit(env, { d: state({ done: {}, water: {} }, 2000), u: 2000, plan: planFor(real) });
   const t0: any = await (await call('/fitness/today')).json();
@@ -322,8 +322,8 @@ test('fitness dashboard API: everything the commands do, without Telegram', asyn
   assert.match(((await (await call('/fitness/report?kind=week')).json()) as any).text, /7 din|sync nahi/);
   assert.match(((await (await call('/fitness/report?kind=progress')).json()) as any).text, /Weight/);
   assert.equal((await call('/fitness/report?kind=x')).status, 400);
-  assert.match(((await (await call('/fitness/nudge', { value: '20:15' })).json()) as any).text, /8:15 PM/);
-  assert.equal(((await (await call('/fitness/today')).json()) as any).nudge, '20:15');
+  assert.match(((await (await call('/fitness/nudge', { value: '8:15 PM' })).json()) as any).text, /8:15 PM/);
+  assert.equal(((await (await call('/fitness/today')).json()) as any).nudge, '8:15 PM');
   assert.equal((await call('/fitness/nudge', { value: '09:00' })).status, 400);
   assert.match(((await (await call('/fitness/nudge', { value: 'off' })).json()) as any).text, /band/);
   assert.equal(((await (await call('/fitness/today')).json()) as any).nudge, 'off');

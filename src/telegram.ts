@@ -1,3 +1,4 @@
+import { noticeAction } from './instagram/notice.ts';
 import { reviewShort } from './shorts/review.ts';
 import { jobsCommand, JOBS_DONE_MARKUP } from './jobs/commands.ts';
 import { shortsCommand } from './shorts/commands.ts';
@@ -114,14 +115,17 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
 
   const uid = Number(update.update_id ?? 0);
   const last = Number((await getSetting(env, 'last_update_id')) ?? 0);
-  if (uid && uid <= last) return; // Telegram retry
-  if (uid) await setSetting(env, 'last_update_id', String(uid));
+  // Telegram ek hafte chup rehne ke baad naya random id de sakta hai, isliye sirf paas ke purane id retry maane jate hain
+  const lastAt = Number((await getSetting(env, 'last_update_at')) ?? Date.now());
+  if (uid && uid <= last && last - uid < 1000 && Date.now() - lastAt < 6 * 86_400_000) return; // Telegram retry
+  if (uid) { await setSetting(env, 'last_update_id', String(uid)); await setSetting(env, 'last_update_at', String(Date.now())); }
 
   if (cb) {
     const [kind, id, id2] = String(cb.data ?? '').split(':');
     await tg(env, 'answerCallbackQuery', { callback_query_id: cb.id });
     if (kind === 'ap') await sendMessage(env, chatId, await approvePending(env, id));
     else if (kind === 'rj') await sendMessage(env, chatId, await rejectPending(env, id));
+    else if (kind === 'ig') await sendMessage(env, chatId, await noticeAction(env, id, Number(id2)));
     else if (kind === 'sr') await sendMessage(env, chatId, await reviewShort(env, id, Number(id2)));
     else if (kind === 'jb') { // v5.16: buttons under the new-jobs message: queue everything / mark the queue as applied
       const r = await jobsCommand(env, id === 'all' ? '/jobs apply all' : '/jobs done all');

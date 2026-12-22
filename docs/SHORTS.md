@@ -17,6 +17,7 @@ Channel: **HeroVerse** (`shorts/config/settings.example.json` + `niches.json` ka
 Theme, topics ke pools aur scene ka mix badalna ho to `shorts/config/weekly_plan.json` edit karo (agar theme ka naam badalte ho to `src/shorts/plan.ts` mein bhi wahi naam; `npm test` pakad leta hai agar dono alag hon).
 
 ## Roz 2 Shorts + auto approve
+- Instagram: har scheduled post se 30 min pehle Telegram notify (Approve / Cancel); jawab na do to post ho jaati hai.
 - Public hone ka samay: 1 PM aur 7 PM IST (KIRA setting `shorts_slots`). 30 min pehle Telegram par approval; jawab na mile to auto public. `shorts_auto` = off se band.
 - Zaroori: Worker mein `GITHUB_TOKEN`, `GITHUB_REPO`. Safety check fail wali video kabhi auto public nahi hoti.
 - Uchcharan theek karna ho: `shorts/config/pronunciation.json`.

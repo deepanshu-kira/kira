@@ -186,7 +186,7 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     const row = await recordShort(c.env, data);
     if (row && !known && row.privacy === 'private' && !row.dry_run && row.video_id) {
       // safety fail wali video kabhi auto public nahi hoti
-      if (data.safe === false || !(await scheduleShort(c.env, row, data.quality, data.notes))) await sendReview(c.env, row, data.quality, data.notes);
+      if (data.safe === false || !(await scheduleShort(c.env, row, data.quality, data.notes))) await sendReview(c.env, row, data.quality, data.notes, data.safe === false ? 'Safety check ne roka: ye apne-aap public NAHI hogi.' : 'Auto approve chalu nahi hai (GITHUB_TOKEN / GITHUB_REPO dekho ya shorts_auto off hai).');
     }
     return row ? c.json({ ok: true, id: row.id }) : c.json({ ok: false, error: 'invalid short' }, 400);
   });

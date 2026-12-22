@@ -240,7 +240,7 @@ test('tools: new tools exist with the right trust level, notes work on a locked 
     assert.equal(p1.ok, false, 'timer needs an unlocked phone'); assert.equal(await X.pomoActive(env), false);
     const p2 = await run('pomodoro_start', { minutes: 25 });
     assert.equal(p2.ok, true); assert.match(p2.text, /Focus shuru/);
-    const d1 = await run('reminder_before_add', { text: 'Bijli bill', offsets: '2', when: '2026-12-20 09:00' });
+    const d1 = await run('reminder_before_add', { text: 'Bijli bill', offsets: '2', when: '2027-12-20 09:00' });
     assert.equal(d1.ok, true); assert.match(d1.text, /Yaad-dilane/);
     const del = await run('notebox_delete', { id: 1 });
     assert.ok(del.pending, 'delete asks for approval first');
@@ -668,11 +668,11 @@ test('dashboard routes: pin/edit note, edit din-pehle, delete expense/diary/udha
     assert.equal((await post('/life/note/1/edit', { text: 'naya #w2' })).status, 200);
     assert.equal((await post('/life/note/1/edit', { text: '#sirf' })).status, 400);
     const notes: any = await (await get('/life/notes?tag=w2')).json(); assert.deepEqual([notes.items[0].text, notes.items[0].pinned], ['naya', true]);
-    assert.equal((await post('/life/before', { text: 'Bijli', offsets: '2', repeat: 'once', date: '2026-12-20', time: '09:00' })).status, 200);
-    assert.equal((await post('/life/before/1/edit', { text: 'Paani', offsets: '1', repeat: 'once', date: '2026-12-22', time: '10:30', locked: true })).status, 403);
-    assert.equal((await post('/life/before/1/edit', { text: 'Paani', offsets: '1', repeat: 'once', date: '2026-12-22', time: '10:30' })).status, 200);
-    const d: any = db.prepare('SELECT text,day,offsets,slot FROM dated').get(); assert.deepEqual([d.text, d.day, d.offsets, d.slot], ['Paani', '2026-12-22', '1', 630]);
-    assert.equal((await post('/life/before/1/edit', { text: 'Sirf text' })).status, 200); assert.equal((db.prepare('SELECT day FROM dated').get() as any).day, '2026-12-22');
+    assert.equal((await post('/life/before', { text: 'Bijli', offsets: '2', repeat: 'once', date: '2027-12-20', time: '09:00' })).status, 200);
+    assert.equal((await post('/life/before/1/edit', { text: 'Paani', offsets: '1', repeat: 'once', date: '2027-12-22', time: '10:30', locked: true })).status, 403);
+    assert.equal((await post('/life/before/1/edit', { text: 'Paani', offsets: '1', repeat: 'once', date: '2027-12-22', time: '10:30' })).status, 200);
+    const d: any = db.prepare('SELECT text,day,offsets,slot FROM dated').get(); assert.deepEqual([d.text, d.day, d.offsets, d.slot], ['Paani', '2027-12-22', '1', 630]);
+    assert.equal((await post('/life/before/1/edit', { text: 'Sirf text' })).status, 200); assert.equal((db.prepare('SELECT day FROM dated').get() as any).day, '2027-12-22');
     assert.equal((await post('/life/before/1/edit', { date: '2020-01-01', offsets: '1', repeat: 'once', time: '09:00' })).status, 400);
     assert.equal((await post('/life/before/77/edit', { text: 'koi nahi' })).status, 400);
 

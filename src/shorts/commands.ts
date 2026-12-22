@@ -8,7 +8,7 @@ import { reviewShort } from './review.ts';
 import { addIdea, dropIdea, getIdea, listIdeas, MAX_IDEA_CHARS } from './ideas.ts';
 
 // v5.16 Shorts commands (Telegram + dashboard command box). Plain code. Null when the text is not a /short command.
-export const SHORTS_HELP = `Roz ka YouTube Short (GitHub par banta hai, roz shaam 7 baje IST):
+export const SHORTS_HELP = `Roz ka YouTube Short (GitHub par banta hai, roz 2 Shorts, 1 PM aur 7 PM IST):
 /short - aaj ka haal + pichhle Shorts
 /short idea <apna idea> - idea queue mein daalo (roz ka Short pehle queue ka idea lega, phir theme se)
 /short ideas - queue ke ideas   |   /short drop <id> - idea hatao
@@ -53,7 +53,7 @@ export async function shortsCommand(env: Env, raw: string): Promise<string | nul
   }
   if (word === 'queue') {
     const q = await getQueue(env);
-    return q.length ? `Aage ke liye taiyaar Shorts (upload apne samay par, roz shaam 7 baje):\n${q.map((x) => `${x.day} | ${x.title} | ${Math.round(x.seconds)}s`).join('\n')}` : 'Aage ke liye koi Short taiyaar nahi. /short prep se banao; yeh GitHub par apne-aap bhi banta hai (subah 2 aur dopahar 2 baje).';
+    return q.length ? `Aage ke liye taiyaar Shorts (upload apne samay par: 1 PM aur 7 PM):\n${q.map((x) => `${x.day} | ${x.title} | ${Math.round(x.seconds)}s`).join('\n')}` : 'Aage ke liye koi Short taiyaar nahi. /short prep se banao; yeh GitHub par apne-aap bhi banta hai (subah 2 aur dopahar 2 baje).';
   }
   if (word === 'prep' || word === 'prepare') return (await triggerShort(env, { prepare: true })).message;
   if (word === 'post') {
@@ -104,7 +104,7 @@ export async function shortsCommand(env: Env, raw: string): Promise<string | nul
   const days = (await listShorts(env, 60)).filter((s) => !s.dry_run).map((s) => s.ist_day);
   const head = done
     ? `Aaj ka Short ban gaya (${done.theme || THEMES[dayOf(today)]}): ${done.title}${done.video_id ? `\nhttps://youtu.be/${done.video_id}` : ''}${done.privacy && done.privacy !== 'public' ? `\nPrivacy: ${done.privacy} (YouTube Studio se public karo)` : ''}`
-    : `Aaj ka Short abhi nahi bana. Theme: ${THEMES[dayOf(today)]}. Roz 7 baje apne-aap banta hai${dispatchConfigured(env) ? '; abhi chahiye to /short now.' : '.'}`;
+    : `Aaj ka Short abhi nahi bana. Theme: ${THEMES[dayOf(today)]}. Roz 1 PM aur 7 PM par apne-aap aata hai${dispatchConfigured(env) ? '; abhi chahiye to /short now.' : '.'}`;
   const s = streak([...new Set(days)], today);
   const queued = await getQueue(env);
   const waiting = queued.length ? `\nAage ke liye taiyaar: ${queued.length} (${queued.map((x) => x.day.slice(5)).join(', ')}). /short queue` : '';

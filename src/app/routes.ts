@@ -73,9 +73,10 @@ async function killSwitchText(env: Env, text: string): Promise<string | null> {
 appRoutes.post('/pair', async (c) => {
   const b = await json(c);
   // v5.8.3: a lock after 5 wrong codes is told apart from a wrong code (it refuses even the right code, which looked like "code galat")
-  const left = await pairLockLeftMs(c.env);
+  const ip = c.req.header('cf-connecting-ip') ?? '';
+  const left = await pairLockLeftMs(c.env, ip);
   if (left > 0) return c.json({ error: `Pairing ${Math.ceil(left / 60_000)} minute ke liye band hai (5 galat code). Telegram mein /pair bhejo: naya code band hua pairing wapas khol deta hai.`, reason: 'locked' }, 429);
-  const token = await redeemPairCode(c.env, String(b.code ?? ''), String(b.name ?? 'phone'));
+  const token = await redeemPairCode(c.env, String(b.code ?? ''), String(b.name ?? 'phone'), ip);
   return token ? c.json({ token }) : c.json({ error: 'code galat ya 10 minute se purana hai (ek code ek baar hi chalta hai). Telegram mein /pair se naya code lo.', reason: 'wrong' }, 403);
 });
 

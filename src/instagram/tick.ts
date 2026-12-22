@@ -5,6 +5,7 @@ import { IgNotConnected, refreshTokenIfDue } from './client.ts';
 import { runAutoReply, weeklyReport } from './auto.ts';
 import { advancePost, duePosts, markStuckPublishing } from './posts.ts';
 import { dailyTick } from './daily.ts';
+import { noticeTick } from './notice.ts';
 
 // Cron hook (every 5 minutes). Idle cost: ONE settings query; nothing else when Instagram is not connected.
 // Scheduled posts only exist because Boss confirmed them himself. Replies come from his own rules (plain code, no AI).
@@ -17,8 +18,9 @@ export async function igTick(env: Env, now = Date.now()): Promise<void> {
 
   await markStuckPublishing(env, now).catch(log('stuck'));
   if (s.ig_daily_on === '1') await dailyTick(env, now).catch(log('daily')); // v5.18: Boss's daily autopilot switch (prepares at most one post per tick)
+  const noticed = await noticeTick(env, now).then(() => true).catch((e) => { log('notice')(e); return false; });
   const due = await duePosts(env, now).catch((e) => { log('queue')(e); return []; });
-  for (const p of due) await advancePost(env, p, now).catch(log('post'));
+  for (const p of due.filter((x) => noticed || x.status !== 'queued')) await advancePost(env, p, now).catch(log('post'));
 
   if (s.ig_auto_reply === '1' || s.ig_auto_hide === '1') await runAutoReply(env, s.ig_name ?? '', now).catch(log('auto reply'));
   await refreshTokenIfDue(env, now);

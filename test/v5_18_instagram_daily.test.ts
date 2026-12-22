@@ -173,7 +173,7 @@ test('daily: with the switch ON a slot is prepared 45 minutes before its time, c
     assert.equal((await listPosts(env)).length, 1);
 
     // not due yet: the normal cron does not touch it
-    await igTick(env, s1.runAt - 10 * 60_000);
+    await igTick(env, s1.runAt - 30 * 60_000); // 30 min pehle Telegram notify
     assert.equal((await getPost(env, posts[0].id))!.status, 'queued');
     // at its time: container -> processing -> published, once
     await igTick(env, s1.runAt + 1000);

@@ -84,10 +84,10 @@ def upload_video(
         raise RuntimeError(f"YouTube upload returned no video id: {response}")
 
     if thumbnail_path and thumbnail_path.is_file():
-        youtube.thumbnails().set(
-            videoId=video_id,
-            media_body=MediaFileUpload(str(thumbnail_path)),
-        ).execute()
+        try:  # the video is already up: a thumbnail problem must not fail the run (a retry would upload it twice)
+            youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumbnail_path))).execute()
+        except Exception as e:  # noqa: BLE001
+            print(f"      Thumbnail not set ({type(e).__name__}: {str(e)[:120]})")
 
     actual = str((response.get("status") or {}).get("privacyStatus") or privacy_status)
     return str(video_id), actual

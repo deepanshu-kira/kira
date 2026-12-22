@@ -163,4 +163,7 @@ jobs:
           [ -e data/characters.json ] && git add data/characters.json
           [ -d data/characters ] && git add -A data/characters
           [ -d data/stories ] && git add -A data/stories
-          git diff --staged --quiet || { git commit -m "chore: record Short run" && git pull --rebase -q && git push; }
+          git diff --staged --quiet && exit 0
+          git commit -m "chore: record Short run"
+          for i in 1 2 3 4 5; do git pull --rebase -q && git push && exit 0; git rebase --abort 2>/dev/null || true; sleep $((i * 10)); done
+          exit 1

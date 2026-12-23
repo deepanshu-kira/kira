@@ -101,7 +101,7 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: shorts/output/ready
-          key: ready-${{ github.run_id }}
+          key: ready-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ready-
 
       - name: Run pipeline
@@ -152,7 +152,7 @@ jobs:
         if: always() && !github.event.inputs.publish_id
         with:
           path: shorts/output/ready
-          key: ready-${{ github.run_id }}
+          key: ready-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save state (keeps the one-Short-per-day guard across runs)
         if: always()

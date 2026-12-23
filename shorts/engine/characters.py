@@ -21,7 +21,6 @@ never blocks a Short: any failure returns an empty plan and the built-in cast is
 from __future__ import annotations
 
 import colorsys
-import json
 import re
 import zlib
 from pathlib import Path

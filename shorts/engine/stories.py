@@ -7,7 +7,6 @@ The GitHub workflow commits both (see .github/workflows/shorts.yml), the same wa
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
 from datetime import date, timedelta

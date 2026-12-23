@@ -21,7 +21,7 @@ import { aiProblems } from './ai/provider.ts';
  * Everything here is plain code - no AI calls. Phase 4: FRIDAY (briefs, rules, mail alerts, quiet hours) runs from fridayTick.
  */
 export async function dispatch(env: Env): Promise<void> {
-  await expirePending(env);
+  await expirePending(env).catch((e) => console.error('expire pending failed', String(e).slice(0, 160))); // must never stop reminders
   await housekeeping(env).catch((e) => console.error('housekeeping failed', String(e).slice(0, 160)));
   if (await isStopped(env)) return; // KIRA STOP disables automations
   await watchAi(env).catch((e) => console.error('ai watch failed', String(e).slice(0, 160)));

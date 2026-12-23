@@ -14,25 +14,23 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+from . import safejson
+
 MAX_OPEN_DAYS = 10  # a series whose next part never got made for this long is dropped so it cannot block new stories forever
 KEEP_FINISHED = 12
 
 
 def load(path: Path) -> dict[str, Any]:
-    if path.is_file():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and isinstance(data.get("series"), list):
-                return data
-        except (OSError, ValueError):
-            pass
+    data = safejson.read(path)
+    if isinstance(data, dict) and isinstance(data.get("series"), list):
+        return data
     return {"series": []}
 
 
 def save(path: Path, store: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     store["series"] = store["series"][-KEEP_FINISHED - 3:]
-    path.write_text(json.dumps(store, indent=2, ensure_ascii=False), encoding="utf-8")
+    safejson.write(path, store)
 
 
 def slug(text: str) -> str:

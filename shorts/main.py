@@ -32,7 +32,7 @@ from engine import voiceprefs  # noqa: E402
 from engine import content_safety_check, notify, planner, script_writer, thumbnail_generator  # noqa: E402
 from engine import idea_brief, kira_sync, pacing, readyq, topic_generator, voice_generator  # noqa: E402
 from engine import cast, characters, images, music, quality, script_lint, tts, voiceover  # noqa: E402
-from engine import stories, story_pipeline, story_themes  # noqa: E402
+from engine import safejson, stories, story_pipeline, story_themes  # noqa: E402
 from engine.scene_renderer import render_video  # noqa: E402
 from engine.youtube_uploader import publish_video, upload_video  # noqa: E402
 
@@ -50,9 +50,7 @@ def ready_root() -> Path:
 
 
 def load_json(path: Path, default: object) -> object:
-    if path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))
-    return default
+    return safejson.read(path, default)
 
 
 def load_settings() -> dict:
@@ -63,8 +61,7 @@ def load_settings() -> dict:
 
 
 def save_state(state: dict) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    safejson.write(STATE_PATH, state)
 
 
 def already_posted(state: dict, day_key: str) -> bool:

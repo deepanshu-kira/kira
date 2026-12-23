@@ -27,6 +27,8 @@ import zlib
 from pathlib import Path
 from typing import Any
 
+from . import safejson
+
 from . import cast, llm, story_bible, voiceover
 
 FILE = "characters.json"
@@ -221,13 +223,14 @@ def path_in(data_dir: Path) -> Path:
 
 def load(path: Path) -> dict[str, Any]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("characters"), list):
-            data["characters"] = [c for c in data["characters"] if isinstance(c, dict) and c.get("id")]
-            data.setdefault("version", LIB_VERSION)
-            return data
-    except (OSError, ValueError):
-        pass
+        data = safejson.read(path)
+    except safejson.CorruptStateError as e:  # only the saved looks: a new library is better than no Short
+        print(f"::warning::{e}")
+        data = None
+    if isinstance(data, dict) and isinstance(data.get("characters"), list):
+        data["characters"] = [c for c in data["characters"] if isinstance(c, dict) and c.get("id")]
+        data.setdefault("version", LIB_VERSION)
+        return data
     return {"version": LIB_VERSION, "characters": []}
 
 
@@ -247,7 +250,7 @@ def prune(lib: dict[str, Any]) -> dict[str, Any]:
 def save(path: Path, lib: dict[str, Any]) -> None:
     prune(lib)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"version": LIB_VERSION, "characters": lib["characters"]}, indent=2, ensure_ascii=False), encoding="utf-8")
+    safejson.write(path, {"version": LIB_VERSION, "characters": lib["characters"]})
 
 
 def find(lib: dict[str, Any], key: Any) -> dict[str, Any] | None:

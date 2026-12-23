@@ -81,6 +81,8 @@ jobs:
         working-directory: shorts
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50   # older copies of data/*.json, used if one of them is broken
 
       - uses: actions/setup-python@v5
         with:
@@ -157,6 +159,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          files="data/state.json data/stories.json data/voice_rate.json data/characters.json"
+          python -m engine.safejson $files   # never commit a broken file
           git add data/state.json
           [ -e data/stories.json ] && git add data/stories.json
           [ -e data/voice_rate.json ] && git add data/voice_rate.json
@@ -165,5 +169,12 @@ jobs:
           [ -d data/stories ] && git add -A data/stories
           git diff --staged --quiet && exit 0
           git commit -m "chore: record Short run"
-          for i in 1 2 3 4 5; do git pull --rebase -q && git push && exit 0; git rebase --abort 2>/dev/null || true; sleep $((i * 10)); done
+          for i in 1 2 3 4 5; do
+            # someone else changed the same data file: merge both copies' records instead of losing this run's record
+            if ! git pull --rebase -q; then
+              python -m engine.safejson $files && git add $(ls $files 2>/dev/null) && GIT_EDITOR=true git rebase --continue || git rebase --abort || true
+            fi
+            git push && exit 0
+            sleep $((i * 10))
+          done
           exit 1

@@ -73,6 +73,20 @@ export async function igComments(env: Env, mediaId: string, own: string, limit =
   }));
 }
 
+/** Every username that commented on a post (top-level comments), lowercased. Pages of 50, at most maxPages; complete=false means there were more. Used by the weekly lucky draw to match entries to real comments. */
+export async function igCommenters(env: Env, mediaId: string, maxPages = 25): Promise<{ users: string[]; complete: boolean }> {
+  if (!/^\d{5,25}$/.test(mediaId)) return { users: [], complete: true };
+  const users = new Set<string>();
+  let after = '';
+  for (let page = 0; page < maxPages; page++) {
+    const d = await igCall(env, 'GET', `${mediaId}/comments`, { fields: 'username,timestamp', limit: 50, ...(after ? { after } : {}) });
+    for (const c of (d.data ?? []) as any[]) if (c?.username) users.add(str(c.username, 40).toLowerCase());
+    after = str(d?.paging?.cursors?.after, 300);
+    if (!d?.paging?.next || !after) return { users: [...users], complete: true };
+  }
+  return { users: [...users], complete: false };
+}
+
 const CID = /^\d{5,25}(_\d{5,25})?$/;
 export const isCommentId = (s: unknown): s is string => typeof s === 'string' && CID.test(s);
 export async function igReply(env: Env, commentId: string, text: string): Promise<string> {

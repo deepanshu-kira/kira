@@ -82,6 +82,37 @@ REELS = {
         {"screen": "Scaleara", "sub": "WhatsApp karo, link bio mein", "voice": "अपने ब्रांड को आगे बढ़ाइए। स्केलियारा को व्हाट्सऐप करें।"}]},
 }
 
+# v5.24: banks for the two pillars that are used only while they are true (an open lucky draw / something new on the website). Kept apart from PHOTOS/REELS,
+# which are the daily rotation. No prices, no numbers, no winner names: the live facts only reach the AI path (WEBSITE LIVE NOW).
+LIVE_PHOTOS = {
+    "luckydraw": [
+        {"layout": "list", "headline": "Free demo jeetne ke 4 steps", "points": ["Page ko follow karo", "Reel ko like karo", "Reel par comment karo", "Website par free form bharo"],
+         "note": "Lucky draw: free demo jeetne ke 4 steps. Follow, like, comment, phir website par free entry form. Link bio mein."},
+        {"layout": "statement", "headline": "Har hafte ek FREE demo", "sub": "Entry bilkul free hai. Har hafte ek winner chuna jata hai. Link bio mein.",
+         "note": "Lucky draw: har hafte ek winner ko free demo. Entry free hai, link bio mein."},
+    ],
+    "site": [
+        {"layout": "statement", "headline": "Website par naya kya hai?", "sub": "Plans, hamare kaam aur is hafte ka lucky draw. Sab ek jagah, link bio mein.",
+         "note": "Website par naya kya hai: plans, hamare kaam aur lucky draw. Link bio mein."},
+        {"layout": "list", "headline": "Hamari website par milega", "points": ["Simple plans aur saaf price", "Hamare kaam ke examples", "Hafte ka free demo lucky draw"],
+         "note": "Website par milega: simple plans, hamare kaam ke examples aur hafte ka free demo lucky draw."},
+    ],
+}
+LIVE_REELS = {
+    "luckydraw": {"note": "Lucky draw: har hafte ek winner ko free demo. Follow, like, comment karo aur website par free form bharo.", "scenes": [
+        {"screen": "Free demo jeetna hai?", "sub": "Har hafte ek winner", "voice": "क्या आप फ्री डेमो जीतना चाहते हैं? हर हफ़्ते एक विजेता चुना जाता है।"},
+        {"screen": "Page follow karo", "sub": "Pehla step", "voice": "पहला काम, हमारे पेज को फ़ॉलो कीजिए।"},
+        {"screen": "Like aur comment", "sub": "Is reel par", "voice": "दूसरा काम, इस रील को लाइक और कमेंट कीजिए।"},
+        {"screen": "Website par form", "sub": "Entry bilkul free", "voice": "तीसरा काम, वेबसाइट पर फ्री एंट्री फ़ॉर्म भरिए। लिंक बायो में है।"},
+        {"screen": "Scaleara", "sub": "Free entry, link bio mein", "voice": "एंट्री बिल्कुल फ्री है। स्केलियारा के साथ अपना डेमो जीतिए।"}]},
+    "site": {"note": "Website par naya kya hai: plans, hamare kaam aur is hafte ka lucky draw. Link bio mein.", "scenes": [
+        {"screen": "Website par naya kya?", "sub": "Ek nazar mein", "voice": "हमारी वेबसाइट पर इस वक़्त क्या चल रहा है? एक नज़र देखिए।"},
+        {"screen": "Plans saaf price", "sub": "Koi hidden charge nahi", "voice": "आसान प्लान और साफ़ कीमत, कोई छिपा खर्च नहीं।"},
+        {"screen": "Hamare kaam", "sub": "Examples dekho", "voice": "हमारे काम के उदाहरण भी वहीं देख सकते हैं।"},
+        {"screen": "Hafte ka lucky draw", "sub": "Free demo jeeto", "voice": "और हर हफ़्ते एक फ्री डेमो का लकी ड्रॉ भी चलता है।"},
+        {"screen": "Scaleara", "sub": "Link bio mein", "voice": "सब कुछ एक जगह, लिंक बायो में है।"}]},
+}
+
 
 # Fictional business stories (no real client, no numbers, no results). Used when every AI is busy. who: raju = local shop owner, meera = small online seller, ara = ScaleAra's guide.
 def _sc(who, emotion, screen, sub, bubble, voice):

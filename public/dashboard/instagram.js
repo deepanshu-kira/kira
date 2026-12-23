@@ -5,7 +5,7 @@
 
 const igState = { kind: 'image', open: null, seed: '', seedKind: '', sort: 'latest', make: 'photo' };
 const IG_MAKE = [['photo', 'Photo banao'], ['reel', 'Reel banao'], ['link', 'Link se post']];
-const IG_SECTIONS = [['aaj', 'Aaj'], ['banao', 'Banao'], ['queue', 'Queue'], ['posts', 'Posts'], ['reply', 'Auto-reply'], ['account', 'Account']];
+const IG_SECTIONS = [['aaj', 'Aaj'], ['banao', 'Banao'], ['queue', 'Queue'], ['posts', 'Posts'], ['lucky', 'Lucky draw'], ['reply', 'Auto-reply'], ['account', 'Account']];
 const IG_TAG_RE = /#[\p{L}\p{N}_]+/gu;
 const IG_TAGS_DEFAULT = [
   { n: 'Brand', t: '#scaleara' },
@@ -145,6 +145,7 @@ async function instagramTab(v) {
     banao: async () => igBanao(refresh),
     queue: () => igQueueCard(refresh),
     posts: async () => igPostsCard(d.media || [], d.media_error, p, (k) => go(k)),
+    lucky: () => igLuckyCard(refresh),
     reply: () => igAutoCard(refresh),
     account: async () => igAccountCard(refresh),
   };
@@ -160,6 +161,42 @@ async function instagramTab(v) {
   for (const [k, label] of IG_SECTIONS) seg.append(el('button', { type: 'button', role: 'tab', 'data-v': k, onclick: () => go(k) }, label));
   v.append(seg, body);
   await go(store.get('ig_sec', 'aaj'));
+}
+
+// v5.24 weekly lucky draw: Boss's own switch and buttons. Entries live on the website (scaleara.in/admin/luckydraw); KIRA only checks the Instagram comments and asks the website to pick one winner.
+async function igLuckyCard(refresh) {
+  const v = await getJson('/ig/lucky');
+  if (v.error) return card('zap', 'Lucky draw', el('p', { class: 'dim' }, v.error));
+  const day = (ms) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+  const d = v.draw, lw = v.last_winner;
+  const act = (label, path, ask, body = {}, cls = '', ic) => igButton(label, async () => { if (ask && !confirm(ask)) return; const r = await igPost(path, { ...body, confirm: true }); toast(r.text ? String(r.text).slice(0, 140) : 'Ho gaya.'); await refresh(); }, cls, ic);
+  const link = el('input', { placeholder: 'https://www.instagram.com/reel/...', 'aria-label': 'Is hafte ki lucky draw reel ka link', maxlength: '300', spellcheck: 'false', autocapitalize: 'off' });
+  return card('zap', 'Hafte ka free-demo lucky draw', [
+    el('div', { class: 'row' }, [
+      el('span', { class: 'pill ' + (v.on ? 'ok' : 'bad') }, v.on ? 'Apne-aap draw: ON' : 'Apne-aap draw: OFF'),
+      !v.configured ? el('span', { class: 'pill bad' }, 'SCALEARA_KEY set nahi') : null,
+      v.configured && !v.instagram ? el('span', { class: 'pill bad' }, 'Instagram jodi nahi') : null,
+    ]),
+    v.error ? el('p', { class: 'dim' }, 'Website se jawab nahi mila: ' + v.error) : null,
+    d ? el('div', { class: 'row' }, [igStat('Entry', d.entries), igStat('Comment verify', d.verified)]) : null,
+    d ? el('div', { class: 'faint' }, 'Hafta ' + d.week + ' · band hoga ' + day(d.closes_at) + ' IST · ' + (d.reel ? 'reel mil gayi' : 'reel ka link nahi mila')) : null,
+    d && d.prize ? el('div', { class: 'faint' }, 'Inaam: ' + d.prize) : null,
+    lw ? el('p', {}, 'Pichhla winner: ' + lw.name + ' (hafta ' + lw.week + ', ' + lw.rule + ')') : null,
+    el('div', { class: 'faint' }, 'Entry aur winners ki poori list website par: scaleara.in/admin/luckydraw. Instagram sirf comments dikhata hai, follow/like nahi: unke liye winner ki profile khud dekh lo.'),
+    el('div', { class: 'row' }, [
+      v.on
+        ? act('Band karo', '/ig/lucky-set', 'Apne-aap draw band karein? Website par entry chalti rahegi.', { on: false }, 'ghost', 'x')
+        : act('Chalu karo', '/ig/lucky-set', 'Lucky draw ON karein? Closing ke baad KIRA comments check karke ek winner chunegi aur website par dikha degi.', { on: true }, 'pri', 'zap'),
+      act('Abhi draw karo', '/ig/lucky-now', 'Jo draw band ho chuka hai uska winner abhi chunein?', {}, '', 'refresh'),
+      act('Redraw', '/ig/lucky-redraw', 'Pichhla winner valid nahi? Use hatakar naya winner chunein?', {}, 'ghost', 'refresh'),
+    ]),
+    el('div', { class: 'lbl' }, 'Is hafte ki reel ka link'),
+    el('div', { class: 'row' }, [link, igButton('Link jodo', async () => { const r = await igPost('/ig/lucky-reel-link', { url: link.value, confirm: true }); toast(String(r.text || 'Ho gaya.').slice(0, 140)); await refresh(); }, '', 'plus')]),
+    el('div', { class: 'row' }, [
+      act('Lucky draw reel banao', '/ig/lucky-make', 'Lucky draw ki reel banana shuru karein? Post tabhi hogi jab tum dekhkar khud bhejoge.', { kind: 'reel' }, '', 'video'),
+      act('Winner card banao', '/ig/lucky-make', null, { kind: 'card' }, '', 'camera'),
+    ]),
+  ]);
 }
 
 function igAccountCard(refresh) {

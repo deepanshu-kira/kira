@@ -11,7 +11,7 @@ import { fetchReadable } from '../ai/share.ts';
 import { captionProblem } from './api.ts';
 import { IgNotConnected } from './client.ts';
 import { postNow, queuePost } from './posts.ts';
-import { CTAS, DEFAULT_BRAND, DEFAULT_SITE, dayNumber, pillarFor, PILLARS, type Pillar } from './brand.ts';
+import { CTAS, DEFAULT_BRAND, DEFAULT_SITE, dayNumber, isLuckyNote, LUCKY_TAIL, pillarFor, PILLARS, type Pillar } from './brand.ts';
 import { fetchPreviewB64, markUsed, mediaUrl, poolStock, releaseItem, reserveNext, type PoolItem, type PoolKind } from './pool.ts';
 import { refsBlock, shortsRefs, type Refs } from './refs.ts';
 
@@ -219,7 +219,7 @@ export async function prepareSlot(env: Env, cfg: DailyCfg, day: string, sl: Slot
     ]);
     const cap = await writeCaption(env, { kind: sl.kind, pillar, brand, note: item.note, seen, refs, recent, seed: dayNumber(day) + sl.index });
     const url = await mediaUrl(env, item, now);
-    const withF = withFooter(cap.caption, cfg.footer);
+    const withF = withFooter(isLuckyNote(item.note) ? withFooter(cap.caption, LUCKY_TAIL) : cap.caption, cfg.footer); // v5.24: a lucky draw post always carries the rules line
     const finalCaption = captionProblem(withF) ? cap.caption : withF; // Boss's footer never makes a caption unpostable
     const postId = await queuePost(env, { kind: sl.kind === 'reel' ? 'reel' : 'image', urls: [url], caption: finalCaption, shareToFeed: true, runAt: Math.max(sl.runAt, now) }, now);
     const note = `${pillar.title}${cap.ai ? '' : ' (plain caption, AI busy tha)'}${cap.music ? ` | music: ${cap.music}` : ''}${refs.source === 'none' ? '' : ` | ref: ${refs.source}`}`;

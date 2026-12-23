@@ -77,6 +77,30 @@ export const PILLARS: Pillar[] = [
   },
 ];
 
+// v5.24: two pillars that are NOT in the daily rotation. They are used only while they are true: a lucky draw is open, or something on the website changed (src/instagram/sitelive.ts).
+export const LUCKY_PILLAR: Pillar = {
+  id: 'luckydraw', title: 'Weekly lucky draw (free demo)', query: 'instagram giveaway ideas small business hindi',
+  angle: "Promote ScaleAra's weekly FREE lucky draw: one winner every week gets a free demo service. How to enter: follow the page, like and comment on the lucky draw reel, then fill the free entry form on the website (link in bio). Use ONLY the facts in WEBSITE LIVE NOW (prize, closing time, last winner). Entry is free, no purchase needed. Never promise that anyone will win.",
+  tags: ['#LuckyDraw', '#FreeDemo', '#GiveawayIndia', '#SmallBusinessIndia', '#Scaleara'],
+  fallback: [
+    'Is hafte ek winner ko ScaleAra ka FREE demo milega.\n\nPage follow karo, reel like aur comment karo, phir website par free entry form bharo. Link bio mein hai. Entry bilkul free hai.',
+    'Free demo jeetna hai? Teen kaam: follow, like aur comment. Phir website par ek chhota form.\n\nHar hafte ek winner chuna jata hai. Link bio mein.',
+  ],
+};
+export const SITE_PILLAR: Pillar = {
+  id: 'site', title: 'Live on our website', query: 'website launch offer small business hindi',
+  angle: 'Tell people what is live on the ScaleAra website right now (a running offer, plans, new client reviews, new work, the weekly lucky draw). Use ONLY the facts in WEBSITE LIVE NOW. Be specific about ONE thing, and end by pointing to the link in bio.',
+  tags: ['#WebsiteOffer', '#SmallBusinessIndia', '#DigitalIndia', '#BusinessGrowthIndia', '#Scaleara'],
+  fallback: [
+    'Hamari website par abhi ek naya offer chal raha hai.\n\nPlans, kaam aur offer ek jagah dekhne ke liye bio ka link kholo.',
+    'Website par naya kya hai? Plans, hamare kaam aur is hafte ka free demo lucky draw.\n\nSab ek jagah, link bio mein.',
+  ],
+};
+export const extraPillar = (id: string): Pillar | null => (id === 'luckydraw' ? LUCKY_PILLAR : id === 'site' ? SITE_PILLAR : null);
+/** Added to the caption of every lucky draw post (Instagram's promotion rules: official rules + the release/non-sponsorship line). */
+export const LUCKY_TAIL = 'Free entry, no purchase needed. Rules: scaleara.in/lucky-draw. Not sponsored, endorsed or administered by, or associated with, Instagram.';
+export const isLuckyNote = (note: string): boolean => /lucky[\s-]*draw|free demo/i.test(note);
+
 export const CTAS = [
   'Apne brand ke liye plan chahiye? WhatsApp par message karo, 24 ghante mein reply.',
   'Website, social media ya marketplace: kahan se shuru karein? Hume WhatsApp karo.',

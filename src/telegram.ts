@@ -15,6 +15,8 @@ import { fitCommand } from './fitness/commands.ts';
 import { startConnect, finishConnect, disconnect, isConnected, writeEnabled } from './google/client.ts';
 import { startConnect as igStart, igOauthReady, igStatus } from './instagram/client.ts';
 import { igDailyCommand } from './instagram/dailycmd.ts';
+import { luckyAction } from './instagram/luckydraw.ts';
+import { luckyCommand } from './instagram/luckycmd.ts';
 import { ingestTelegram } from './instagram/pool.ts';
 import { stockText } from './instagram/daily.ts';
 import { createPairCode, listDevices, revokeDevice } from './app/devices.ts';
@@ -104,7 +106,7 @@ Seedha likho ya VOICE MESSAGE bhejo (koi / command type karne ki zaroorat nahi):
 /backup - abhi backup file maango (har Sunday apne-aap)
 /disconnect_google - Google hatao
 /connect_instagram - Instagram page jodo (dashboard ke Instagram tab ke liye)
-/igdaily - roz 2 photo + 1 reel apne-aap post (/igdaily help se poori list), /igpool - bheji hui photo/reels ka stock
+/lucky - hafte ka free-demo lucky draw (/lucky on, now, redraw), /igdaily - roz 2 photo + 1 reel apne-aap post (/igdaily help se poori list), /igpool - bheji hui photo/reels ka stock
 KIRA STOP / KIRA START - sab automation band / chalu`;
 
 export async function handleUpdate(env: Env, update: any): Promise<void> {
@@ -126,6 +128,7 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
     if (kind === 'ap') await sendMessage(env, chatId, await approvePending(env, id));
     else if (kind === 'rj') await sendMessage(env, chatId, await rejectPending(env, id));
     else if (kind === 'ig') await sendMessage(env, chatId, await noticeAction(env, id, Number(id2)));
+    else if (kind === 'ld') await sendMessage(env, chatId, await luckyAction(env, id, Number(id2))); // v5.24 winner buttons (Boss's own taps)
     else if (kind === 'sr') await sendMessage(env, chatId, await reviewShort(env, id, Number(id2)));
     else if (kind === 'jb') { // v5.16: buttons under the new-jobs message: queue everything / mark the queue as applied
       const r = await jobsCommand(env, id === 'all' ? '/jobs apply all' : '/jobs done all');
@@ -283,6 +286,8 @@ export async function handleUpdate(env: Env, update: any): Promise<void> {
   const jobs = await jobsCommand(env, text);
   if (jobs !== null) { await sendMessage(env, chatId, jobs, /^\/jobs?\s+apply/i.test(text) && /jobs done all/.test(jobs) ? JOBS_DONE_MARKUP : undefined); return; }
 
+  const lk = await luckyCommand(env, text); // v5.24 weekly lucky draw (Boss's own typed commands, no AI)
+  if (lk !== null) { await sendMessage(env, chatId, lk); return; }
   const igd = await igDailyCommand(env, text); // v5.18 daily Instagram autopilot (Boss's own typed commands, no AI)
   if (igd !== null) { await sendMessage(env, chatId, igd); return; }
 

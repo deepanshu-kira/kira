@@ -1,3 +1,4 @@
+import { ldReady, luckyMakeCard, luckyMakeReel, luckyNow, luckyRedraw, luckySetReel, luckyView, setLuckyOn } from '../instagram/luckydraw.ts';
 import type { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { audit, isStopped } from '../db.ts';
@@ -250,6 +251,34 @@ export function mountInstagram(app: App): void {
       const text = await postOneNow(c.env, kind); igCacheClear(c.env); return c.json({ ok: true, text });
     } catch (e) { return fail(c, e, 'Post nahi ho payi.'); }
   });
+
+  // ---- v5.24 weekly lucky draw. Turning it ON, "draw now", redraw and every "banao" are Boss's own click (confirm:true) on an unlocked phone. The AI has no tool for any of this.
+  app.get('/ig/lucky', async (c) => {
+    if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+    return c.json({ ...(await luckyView(c.env)), now: Date.now() });
+  });
+  app.post('/ig/lucky-set', async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    if (b.on === true) {
+      if (await isStopped(c.env)) return c.json({ error: 'STOP mode on hai.' }, 409);
+      if (!ldReady(c.env)) return c.json({ error: 'SCALEARA_KEY secret set nahi hai (docs/LUCKY_DRAW.md).' }, 409);
+      if (!(await igStatus(c.env)).connected) return c.json({ error: friendlyError(new IgNotConnected()) }, 409);
+    }
+    await setLuckyOn(c.env, b.on === true);
+    return c.json({ ok: true });
+  });
+  const luckyDo = (name: string, fn: (env: Env, b: Record<string, unknown>) => Promise<string>) => app.post(name, async (c) => {
+    const b = await json(c);
+    if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
+    if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
+    try { return c.json({ ok: true, text: await fn(c.env, b) }); } catch (e) { return c.json({ error: String((e as Error).message ?? e).slice(0, 200) }, 422); }
+  });
+  luckyDo('/ig/lucky-now', (env) => luckyNow(env));
+  luckyDo('/ig/lucky-redraw', (env) => luckyRedraw(env));
+  luckyDo('/ig/lucky-reel-link', (env, b) => luckySetReel(env, String(b.url ?? '').trim()));
+  luckyDo('/ig/lucky-make', async (env, b) => (b.kind === 'card' ? await luckyMakeCard(env) : await luckyMakeReel(env)).message);
 
   // ---- v5.22 "Photo banao" / "Reel banao": Boss's own click starts ONE item on the GitHub pipeline. Nothing is posted by these routes.
   app.get('/ig/manual-status', async (c) => {

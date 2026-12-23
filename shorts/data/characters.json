@@ -60,12 +60,80 @@
         "kind": "human"
       },
       "first_seen": "2026-12-20",
-      "last_used": "2026-12-22",
-      "appearances": 3,
+      "last_used": "2026-12-24",
+      "appearances": 4,
       "topics": [
         "The comic origin and Avengers Doomsday theory behind Stark Solutions",
         "Is Spider-Man 4 secretly adapting Marvel's Devil's Reign?",
-        "The hidden Captain America shield in Iron Man 2"
+        "The hidden Captain America shield in Iron Man 2",
+        "James Gunn's Superman suit and the Kingdom Come theory"
+      ]
+    },
+    {
+      "id": "relic",
+      "name": "Relic",
+      "hindi": "रेलिक",
+      "kind": "created",
+      "role": "An expert in comic book history and visual language who identifies the artistic inspirations behind modern superhero suits.",
+      "personality": "['nostalgic', 'meticulous', 'opinionated', 'articulate']",
+      "speech": "Uses long, descriptive sentences filled with comic book terminology, often referencing specific artists or decades.",
+      "voice": "Deep, raspy, slow and very authoritative",
+      "voice_tone": [
+        "serious",
+        "reverent",
+        "dramatic"
+      ],
+      "expressions": "Furrows brows intently when examining visual details, often peering over the top of spectacles.",
+      "relations": "Acts as a mentor figure to Pixel and a primary source of history for Vee.",
+      "catchphrase": "History kabhi jhooth nahi bolti.",
+      "use_for": "When the topic requires deep-dive historical context or legacy analysis.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Weathered face with deep laugh lines.",
+        "build": "Broad, slightly stooped shoulders.",
+        "hair": "Thinning, silver-grey hair.",
+        "attire": "A tweed blazer over a turtleneck.",
+        "ornaments": "Thick, gold-rimmed spectacles.",
+        "signature": "A vintage comic book tucked into his pocket.",
+        "colors": "Earth tones like brown, charcoal, and ochre."
+      },
+      "look": "Weathered face with deep laugh lines. Broad, slightly stooped shoulders. hair: Thinning, silver-grey hair. wearing A tweed blazer over a turtleneck. ornaments: Thick, gold-rimmed spectacles. always with A vintage comic book tucked into his pocket. key colours: Earth tones like brown, charcoal, and ochre.",
+      "style": {
+        "skin": "#d2a487",
+        "hair": "#c0c0c0",
+        "hairStyle": "short",
+        "suit": "#4b3621",
+        "suit2": "#2e251a",
+        "trim": "#d4af37",
+        "boots": "#3e2723",
+        "cape": null,
+        "mask": null,
+        "emblem": "shield",
+        "eyes": "normal",
+        "brow": "#c0c0c0",
+        "glasses": true,
+        "prop": null,
+        "beard": "stubble",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "old",
+        "build": "broad",
+        "accessory": "none",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-24",
+      "last_used": "2026-12-24",
+      "appearances": 1,
+      "topics": [
+        "James Gunn's Superman suit and the Kingdom Come theory"
       ]
     }
   ]

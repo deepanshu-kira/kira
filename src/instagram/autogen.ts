@@ -6,7 +6,8 @@ import { igStatus } from './client.ts';
 import { brandText, dailyCfg } from './daily.ts';
 import { dayNumber, extraPillar, PILLARS } from './brand.ts';
 import { markPillarUsed, siteLive } from './sitelive.ts';
-import { addPool, cleanNote, poolStock, TG_MAX_BYTES } from './pool.ts';
+import { addPool, cleanNote, COVER_MIME, poolStock, TG_MAX_BYTES, videoNotes } from './pool.ts';
+import { isRepeat } from './unique.ts';
 import { shortsRefs } from './refs.ts';
 import { manualDelivered } from './manual.ts';
 import { research } from './research.ts';
@@ -20,7 +21,7 @@ export const AHEAD_DAYS = 2; // keep this many days of stock, so one missed GitH
 export const MAX_PHOTOS_PER_RUN = 6, MAX_REELS_PER_RUN = 3; // the workflow runs 4 times a day
 
 export interface Brief { kind: 'image' | 'video'; pillar: string; title: string; angle: string; refs: { titles: string[]; tags: string[]; ideas: string[] }; n: number; format?: 'tips' | 'story'; brief?: string; like?: string; research?: string; urgent?: boolean; site?: string }
-export interface Plan { on: boolean; reason: string; brand: string; avoid: string[]; briefs: Brief[] }
+export interface Plan { on: boolean; reason: string; brand: string; avoid: string[]; used?: string[]; briefs: Brief[] }
 
 export const autogenOn = async (env: Env): Promise<boolean> => (await getSetting(env, 'ig_autogen')) !== '0';
 
@@ -51,10 +52,10 @@ export async function autogenPlan(env: Env, now = Date.now()): Promise<Plan> {
   for (let i = 0; i < needReels; i++) await mk('video', i);
   if (live) await markPillarUsed(env, usedLive ? live : { ...live, pillar: null }, now).catch(() => undefined);
   const recent = (await env.DB.prepare("SELECT note FROM ig_pool WHERE note<>'' ORDER BY id DESC LIMIT 14").all<{ note: string }>()).results.map((r) => clip(r.note, 90));
-  return { on: true, reason: 'ok', brand: (await brandText(env, cfg, now)).slice(0, 2600), avoid: recent, briefs };
+  return { on: true, reason: 'ok', brand: (await brandText(env, cfg, now)).slice(0, 2600), avoid: recent, used: await videoNotes(env), briefs };
 }
 
-export interface AddBody { kind?: unknown; file_id?: unknown; unique_id?: unknown; thumb?: unknown; size?: unknown; note?: unknown; manual?: unknown }
+export interface AddBody { kind?: unknown; file_id?: unknown; unique_id?: unknown; thumb?: unknown; size?: unknown; note?: unknown; manual?: unknown; cover?: unknown }
 /** The pipeline registers a file it already sent to Boss's chat. Returns the pool id (null = already known). */
 export async function autogenAdd(env: Env, b: AddBody): Promise<number | null> {
   const kind = b.kind === 'video' ? 'video' : b.kind === 'image' ? 'image' : null;
@@ -63,7 +64,10 @@ export async function autogenAdd(env: Env, b: AddBody): Promise<number | null> {
   const size = Number(b.size) || 0;
   if (size > TG_MAX_BYTES) throw new Error('file too large for Telegram bot download (20 MB)');
   const thumb = /^[\w-]{10,200}$/.test(String(b.thumb ?? '')) ? String(b.thumb) : '';
-  const added = await addPool(env, { kind, src: 'tg', ref: id, uniq: `tg:${uq}`, thumb, mime: kind === 'video' ? 'video/mp4' : 'image/jpeg', size, note: cleanNote(String(b.note ?? '')) });
+  const note = cleanNote(String(b.note ?? ''));
+  // the same reel is never kept twice (Boss's own "banao" request is exempt: he asked for exactly that)
+  if (kind === 'video' && b.manual !== true && isRepeat(note, await videoNotes(env))) return null;
+  const added = await addPool(env, { kind, src: 'tg', ref: id, uniq: `tg:${uq}`, thumb, mime: kind === 'video' ? (b.cover === true ? COVER_MIME : 'video/mp4') : 'image/jpeg', size, note });
   // v5.22: a file made for Boss's own "Photo banao / Reel banao" click goes to the front and shows up in the dashboard. It is never posted here.
   if (added !== null && b.manual === true) await manualDelivered(env, added, kind);
   return added;

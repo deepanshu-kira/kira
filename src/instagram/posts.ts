@@ -2,7 +2,7 @@ import type { Env } from '../types.ts';
 import { audit } from '../db.ts';
 import { proactive } from '../friday/notify.ts';
 import { IgError, IgNotConnected } from './client.ts';
-import { returnToPool } from './pool.ts';
+import { reelThumbOffset, returnToPool } from './pool.ts';
 import { containerStatus, createContainer, mediaPermalink, postProblem, publishContainer, type PostKind } from './api.ts';
 
 // Posting to Instagram in two steps (create a container, then publish it). A queued row moves queued -> creating -> processing -> publishing -> published.
@@ -96,7 +96,8 @@ export async function advancePost(env: Env, post: IgPost, now = Date.now()): Pro
     if (post.kind !== 'story' && (await publishedLast24h(env, now)) >= DAILY_POST_CAP) { await set(env, post.id, post.status, 'queued', { run_at: now + HOUR }, now); return 'skipped'; }
     if ((await set(env, post.id, post.status, 'creating', {}, now)).meta.changes !== 1) return 'skipped';
     try {
-      const container = await createContainer(env, post.kind, post.urls, post.caption, post.share_to_feed === 1);
+      const cover = post.kind === 'reel' ? await reelThumbOffset(env, post.urls[0]) : undefined;
+      const container = await createContainer(env, post.kind, post.urls, post.caption, post.share_to_feed === 1, cover);
       await set(env, post.id, 'creating', 'processing', { container }, now);
       return 'processing';
     } catch (e) {

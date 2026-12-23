@@ -33,6 +33,7 @@ MAX_BYTES = 18_000_000
 GAP = 0.04  # seconds between two lines: the voice pieces already end with their own tiny natural breath (engine/pace.py)
 MIN_SCENE = 1.5
 END_HOLD = 1.7  # the closing card stays this long after the last word
+COVER_EMOTION = "surprised"
 WHO = ("ara", "raju", "meera")
 EMOTIONS = ("neutral", "happy", "worried", "surprised", "thinking")
 
@@ -167,11 +168,13 @@ def voice_track(items: list[dict], total: float, out: Path) -> Path:
     return out
 
 
-def encode_frames(items: list[dict], total: float, voice: Path, out: Path, tag: str, fmt: str) -> None:
+def encode_frames(items: list[dict], total: float, voice: Path, out: Path, tag: str, fmt: str, cover: str = "") -> None:
     from playwright.sync_api import sync_playwright
 
     frames = max(1, math.ceil(total * FPS))
-    data = {"fmt": fmt, "tag": tag[:26], "logo": render.logo_html(),
+    title = " ".join(str(cover or items[0].get("screen") or "").split())[:40]
+    face = next((it["who"] for it in items if it["who"] != "ara"), "ara")  # a story shows its own character on the cover
+    data = {"fmt": fmt, "tag": tag[:26], "logo": render.logo_html(), "cover": {"title": title, "who": face, "emotion": COVER_EMOTION},
             "scenes": [{k: it.get(k) for k in ("start", "dur", "screen", "sub", "who", "emotion", "bubble", "words", "last")} | {"bg": backdrop.data_uri(it.get("image_path"))} for it in items]}
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-", "-i", str(voice), "-map", "0:v", "-map", "1:a",
            "-vf", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-maxrate", "4000k", "-bufsize", "8000k",
@@ -237,7 +240,7 @@ def verify_mp4(path: Path, expect_seconds: float | None = None) -> dict[str, Any
     return {"seconds": dur, "bytes": path.stat().st_size, "video": v["codec_name"], "audio": a["codec_name"]}
 
 
-def make_reel(scenes: list[dict], out: Path, work: Path, seed: int = 0, fmt: str = "tips", tag: str = "", backup_voice: bool = True, end_card: bool = True) -> Path:
+def make_reel(scenes: list[dict], out: Path, work: Path, seed: int = 0, fmt: str = "tips", tag: str = "", backup_voice: bool = True, end_card: bool = True, cover: str = "") -> Path:
     """scenes: [{screen, sub, voice, who?, emotion?, bubble?}]. BRAND_TEST_SILENT=1 (tests only) skips the network voice and uses 3 second silent scenes."""
     work.mkdir(parents=True, exist_ok=True)
     items = prepare(scenes, fmt, end_card)
@@ -251,7 +254,7 @@ def make_reel(scenes: list[dict], out: Path, work: Path, seed: int = 0, fmt: str
         backdrop.add(items, work, os.environ.get("GEMINI_API_KEY", ""))
     voice = voice_track(items, total, work / "voice.wav")
     raw = work / "raw.mp4"
-    encode_frames(items, total, voice, raw, tag, fmt)
+    encode_frames(items, total, voice, raw, tag, fmt, cover)
     mixed = work / "mixed.mp4"
     music.add_music(raw, mixed, work, volume=float(os.environ.get("BRAND_MUSIC_VOLUME", "0.16")), seed=seed)
     final = mixed

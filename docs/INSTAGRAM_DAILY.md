@@ -129,3 +129,9 @@ Instagram > Banao > Reel > "Reel ki voice", aur Roz ka Short tab > "Short ki voi
 - Gemini voice na mile aur reel ka stock ho, to reel agle run mein banti hai.
 - Research: apni best posts + news headlines (12 ghante cache), Posts tab mein dekh sakte ho.
 - AI background picture tabhi, jab Gemini key mein image quota ho.
+
+## v5.25: reel cover aur duplicate reels
+- Nayi reels ek bana-banaya cover (bada headline + character) se shuru hoti hain, wahi Instagram ka thumbnail banta hai.
+- Pool mein pehle se padi reels post hote waqt 1.5 second wala frame cover banta hai.
+- Jo reels pehle hi post ho chuki hain unka cover API se nahi badalta: Dashboard > Instagram > Posts > "Naya cover" se photo banao, phir Instagram app mein reel > Edit > Cover > Add from camera roll.
+- Duplicate: pipeline purani reel jaisi script dobara nahi banati, KIRA use pool mein nahi leti, aur posted reel jaisi waiting reel autopilot chhod deta hai (pin ki hui ya "Abhi post karo" wali chalti hai).

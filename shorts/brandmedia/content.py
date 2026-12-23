@@ -97,6 +97,7 @@ Return ONE JSON object only:
  "end_card": false only if he does not want a ScaleAra ending, else true,
  "tag":"2 or 3 word label for this reel",
  "note":"one or two sentences (max 250 characters) saying what the reel shows",
+ "cover":"thumbnail headline, Hinglish, 3 to 5 words that make people curious, true",
  "scenes":[ 4 to 10 objects (about 3 seconds each):
    {{"who":"raju|meera|ara","emotion":"neutral|happy|worried|surprised|thinking","screen":"big on-screen text, Hinglish, max 5 words",
      "sub":"small line, max 8 words","bubble":"what the character says on screen, max 9 words, or empty",
@@ -180,7 +181,7 @@ def clean_reel(j: dict, fmt: str = "tips", lo: int = 4, hi: int = 7) -> dict | N
         return None
     if fmt == "story" and not any(x["who"] in ("raju", "meera") for x in scenes):
         return None  # a story needs its own characters, not just the host
-    return {"note": note, "scenes": scenes, "format": fmt}
+    return {"note": note, "scenes": scenes, "format": fmt, "cover": _s(j.get("cover"), 34)}
 
 
 def pick_format(brief: dict, idx: int, avoid: list[str]) -> str:
@@ -201,6 +202,7 @@ Characters (use these ids only): "raju" = Raju bhaiya, owner of an ordinary loca
 Story shape: 1) a relatable problem or a bad day, 2) the mistake they keep making, 3) turning point: Ara shows ONE simple, true tip, 4) what they do differently (no numbers, no fake results), 5) closing call to action by Ara (message ScaleAra on WhatsApp; the link is in the bio).
 Return ONE JSON object only:
 {{"note":"one or two sentences (max 250 characters) saying what the story teaches, used later to write the caption",
+ "cover":"thumbnail headline, Hinglish, 3 to 5 words that make people curious (a sharp question or problem), true: no invented numbers or promises",
  "scenes":[ 5 or 6 objects:
    {{"who":"raju|meera|ara","emotion":"neutral|happy|worried|surprised|thinking",
     "screen":"big on-screen text in Hinglish, Roman letters, max 5 words (last scene: ScaleAra)",
@@ -214,6 +216,7 @@ The story is made up: never present it as a real client or a real result. {ART_R
 
 Return ONE JSON object only:
 {{"note":"one or two sentences (max 250 characters) saying what the reel teaches, used later to write the caption",
+ "cover":"thumbnail headline, Hinglish, 3 to 5 words that make people curious (a sharp question or problem), true: no invented numbers or promises",
  "scenes":[ 5 objects: scene 1 = hook, scenes 2-4 = one point each, scene 5 = call to action for ScaleAra (message on WhatsApp; the link is in the bio)
    {{"who":"ara","emotion":"neutral|happy|worried|surprised|thinking",
     "screen":"big on-screen text in Hinglish, Roman letters, max 5 words (scene 5: ScaleAra)",

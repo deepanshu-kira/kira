@@ -4,7 +4,7 @@ import { dispatchConfigured } from '../shorts/dispatch.ts';
 import { istParts } from '../friday/schedule.ts';
 import { brandText, dailyCfg } from './daily.ts';
 import { dayNumber, PILLARS } from './brand.ts';
-import { cleanNote, getPoolItem, mediaUrl, pinPool, poolStock } from './pool.ts';
+import { cleanNote, getPoolItem, mediaUrl, pinPool, poolStock, videoNotes } from './pool.ts';
 import { shortsRefs } from './refs.ts';
 import { research } from './research.ts';
 import type { Plan } from './autogen.ts';
@@ -112,7 +112,7 @@ export async function manualPlan(env: Env, k: ManualKind, now = Date.now()): Pro
   const learned = own ? '' : await research(env, now);
   const angle = st.topic ? `${p.angle} BOSS'S TOPIC FOR THIS ONE (use it as the main idea): ${st.topic}` : p.angle;
   const recent = (await env.DB.prepare("SELECT note FROM ig_pool WHERE note<>'' ORDER BY id DESC LIMIT 14").all<{ note: string }>()).results.map((x) => clip(x.note, 90));
-  return { on: true, reason: 'manual', brand: (await brandText(env, cfg, now)).slice(0, 2600), avoid: own ? [] : recent, briefs: [{ kind: poolKind(k), pillar: p.id, title: p.title, angle, refs: { titles: r.titles, tags: r.tags, ideas: r.ideas }, n: 0, ...(fmt === 'auto' ? {} : { format: fmt }), ...(st.topic ? { brief: st.topic } : {}), ...(like ? { like } : {}), ...(learned ? { research: learned } : {}) }] };
+  return { on: true, reason: 'manual', brand: (await brandText(env, cfg, now)).slice(0, 2600), avoid: own ? [] : recent, used: own || k !== 'reel' ? [] : await videoNotes(env), briefs: [{ kind: poolKind(k), pillar: p.id, title: p.title, angle, refs: { titles: r.titles, tags: r.tags, ideas: r.ideas }, n: 0, ...(fmt === 'auto' ? {} : { format: fmt }), ...(st.topic ? { brief: st.topic } : {}), ...(like ? { like } : {}), ...(learned ? { research: learned } : {}) }] };
 }
 
 /** Called when the pipeline registers a file for a manual request: the item goes to the front of the pool and the dashboard shows it. */

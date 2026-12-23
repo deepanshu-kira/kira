@@ -39,6 +39,14 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:var(--ink);color
 #end p{margin-top:30px;font-size:58px;color:var(--ash);font-family:HindLat,HindDev,sans-serif;font-weight:600}
 #btn{display:inline-block;margin-top:56px;background:var(--ember);color:#160905;font-size:66px;border-radius:999px;padding:28px 80px;font-family:HindLat,sans-serif}
 #site{margin-top:34px;font-size:46px;color:var(--bone);font-family:HindLat,sans-serif;letter-spacing:1px}
+#cover{position:absolute;inset:0;z-index:20;display:none;background:radial-gradient(circle at 50% 74%,#7a2a14 0%,rgba(122,42,20,0) 48%),var(--ink)}
+#cover .logo{position:absolute;left:0;right:0;top:300px;text-align:center;font-family:HindLat,sans-serif;font-size:66px;line-height:1}
+#cover .logo i{font-style:italic;color:var(--ember)}#cover .logo img{height:72px;display:inline-block}
+#ckick{position:absolute;left:50%;top:440px;transform:translateX(-50%) rotate(-3deg);background:var(--gold);color:#140f0c;border-radius:14px;padding:12px 38px;font-family:HindLat,HindDev,sans-serif;font-size:52px;white-space:nowrap}
+#ctitle{position:absolute;left:60px;right:60px;top:560px;height:540px;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:8px 26px;font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppercase;line-height:1.12;text-align:center}
+#ctitle span{text-shadow:0 8px 0 rgba(0,0,0,.55)}
+#ctitle span.em{background:var(--ember);color:#160905;text-shadow:none;border-radius:14px;padding:0 20px}
+#cchar{position:absolute;left:280px;top:1100px;width:520px;height:676px}
 </style>
 <div id="bg"></div><div id="photo"></div><div id="shade"></div><div id="fx"></div>
 <div id="logo"></div><div id="tag"></div><div id="kahani" style="display:none">Ek chhoti kahani (kaalpanik)</div>
@@ -50,6 +58,7 @@ html,body{width:1080px;height:1920px;overflow:hidden;background:var(--ink);color
   <div id="end"><div class="wm">Scale<i>Ara</i></div><p id="esub"></p><div id="btn">WhatsApp karo</div><div id="site">scaleara.in</div></div>
   <div id="caps"></div>
 </div>
+<div id="cover"><div class="logo"></div><div id="ckick">Ruko! Ye dekho</div><div id="ctitle"></div><div id="cchar"></div></div>
 <script src="biz_characters.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -57,6 +66,19 @@ const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
 const easeBack = (x) => { x = clamp(x); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 let R = null, BLOBS = [], DOTS = [], lastScene = -1, titleSpans = [];
+const COVER_HOLD = 0.55, COVER_FADE = 0.15; // the first frames are the thumbnail (Instagram uses frame 0); the profile grid crops to the middle
+function buildCover(c, logo) {
+  const box = $('cover');
+  box.style.display = c && c.title ? 'block' : 'none';
+  if (!c || !c.title) return;
+  box.querySelector('.logo').innerHTML = logo;
+  const words = String(c.title).split(/\s+/).filter(Boolean), t = $('ctitle');
+  t.innerHTML = '';
+  words.forEach((w, i) => { const sp = document.createElement('span'); sp.textContent = w; if (i >= words.length - Math.min(2, Math.ceil(words.length / 2))) sp.className = 'em'; t.appendChild(sp); });
+  $('cchar').innerHTML = bizCharacter(c.who || 'ara', 0.3, { mouth: 0.7, emotion: c.emotion || 'surprised', talk: false });
+  let size = 210; t.style.fontSize = size + 'px';
+  while (size > 90 && (t.scrollHeight > t.clientHeight || t.scrollWidth > t.clientWidth)) { size -= 6; t.style.fontSize = size + 'px'; }
+}
 const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
 function chunks(words) {
@@ -76,6 +98,7 @@ function setReel(data) {
   R.scenes.forEach((s) => { s.words = s.words || []; s.chunks = chunks(s.words); });
   const ph = $('photo'); ph.innerHTML = '';
   R.scenes.forEach((s) => { s.img = null; if (s.bg) { const im = new Image(); im.src = s.bg; ph.appendChild(im); s.img = im; } });
+  buildCover(data.cover, data.logo);
   lastScene = -1;
   return Promise.all(Array.from(ph.children, (im) => im.decode().catch(() => { im.remove(); })));
 }
@@ -110,6 +133,8 @@ function buildScene(k) {
 
 function renderFrame(t) {
   if (!R) return;
+  const cov = $('cover');
+  if (R.cover && R.cover.title) { const o = 1 - clamp((t - COVER_HOLD) / COVER_FADE); cov.style.opacity = String(o); cov.style.display = o > 0 ? 'block' : 'none'; }
   const k = sceneAt(t), s = R.scenes[k], lt = t - s.start, out = s.dur - lt;
   if (k !== lastScene) { buildScene(k); lastScene = k; }
   R.scenes.forEach((x) => { if (x.img) x.img.style.display = x === s ? 'block' : 'none'; });

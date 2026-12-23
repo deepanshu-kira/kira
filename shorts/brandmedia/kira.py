@@ -59,10 +59,12 @@ def plan(manual: str | None = None) -> dict:
     return _call("GET", "/ingest/igmedia/plan" + (f"?manual={manual}" if manual in ("photo", "reel") else ""))
 
 
-def register(kind: str, tg: dict, note: str, manual: bool = False) -> dict:
+def register(kind: str, tg: dict, note: str, manual: bool = False, cover: bool = False) -> dict:
     body = {"kind": kind, "file_id": tg["file_id"], "unique_id": tg["unique_id"], "thumb": tg.get("thumb", ""), "size": tg.get("size", 0), "note": note}
     if manual:
         body["manual"] = True
+    if cover:
+        body["cover"] = True  # the video opens with a designed cover frame, so KIRA leaves Instagram's default (first frame)
     return _call("POST", "/ingest/igmedia", body)
 
 

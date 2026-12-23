@@ -102,3 +102,6 @@ Kaise: har ek par partner account banao, apne clients ko website banate waqt unk
 - "key mana kar di (403)": dono secret alag hain, dobara same daalo. "404": website par `KIRA_KEY` nahi daala ya deploy nahi hua.
 - "reel ka link nahi mila": `/lucky reel <link>` bhejo.
 - Dashboard par "Comment verify" 0: reel par kisi ne comment nahi kiya ya username form wale se alag hai. Admin mein entry par "Mark comment" dabake haath se verify kar sakte ho.
+
+## v5.25: dashboard se settings aur entries
+Instagram tab > Lucky draw mein inaam, band hone ka din/samay, entries ki list, Block / Wapas lo aur CSV. Website ka naya code bhi deploy hona chahiye (`/api/kira/manage`).

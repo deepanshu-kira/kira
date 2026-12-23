@@ -1,8 +1,9 @@
 import type { Env } from '../types.ts';
-import { getSetting } from '../db.ts';
+import { audit, getSetting } from '../db.ts';
 import { safeEqual } from '../security/auth.ts';
 import { clip } from '../life/store.ts';
 import { validMediaUrl } from './api.ts';
+import { isRepeat } from './unique.ts';
 
 // v5.18 The media inbox. Boss sends photos / reels to KIRA on Telegram (or adds an https link); the daily autopilot (daily.ts) posts them later.
 // Only Boss's own Telegram chat can add to the pool (handleUpdate checks the chat id first), so nothing a stranger writes can ever be posted.
@@ -43,11 +44,28 @@ export async function deletePool(env: Env, id: number): Promise<boolean> {
 }
 export const cleanNote = (s: string): string => clip(String(s).replace(/<[^>]*>/g, ' ').replace(/https?:\/\/\S+/gi, ' ').replace(/\s+/g, ' ').trim(), 300);
 
-/** The oldest waiting item of this kind is reserved for one post. Reserved items that never became a post are released by daily.ts. */
+/** Notes of the videos already made: every status (waiting, posted, skipped) unless `postedOnly`. */
+export async function videoNotes(env: Env, postedOnly = false, limit = 150): Promise<string[]> {
+  return (await env.DB.prepare(`SELECT note FROM ig_pool WHERE kind='video' AND note<>''${postedOnly ? " AND status='used'" : ''} ORDER BY id DESC LIMIT ?`).bind(limit).all<{ note: string }>()).results.map((r) => r.note);
+}
+
+/**
+ * The oldest waiting item of this kind is reserved for one post. Reserved items that never became a post are released by daily.ts.
+ * A waiting reel that says the same thing as one already posted is skipped (not posted twice), unless Boss pinned it himself.
+ */
 export async function reserveNext(env: Env, kind: PoolKind, now = Date.now()): Promise<PoolItem | null> {
-  for (let i = 0; i < 3; i++) {
-    const row = await env.DB.prepare("SELECT id FROM ig_pool WHERE status='new' AND kind=? ORDER BY CASE WHEN used_at>0 THEN used_at ELSE 0 END DESC, CASE WHEN used_at<0 THEN 1 ELSE 0 END, id LIMIT 1").bind(kind).first<{ id: number }>();
+  let posted: string[] | null = null;
+  for (let i = 0; i < 8; i++) {
+    const row = await env.DB.prepare("SELECT id,note,used_at FROM ig_pool WHERE status='new' AND kind=? ORDER BY CASE WHEN used_at>0 THEN used_at ELSE 0 END DESC, CASE WHEN used_at<0 THEN 1 ELSE 0 END, id LIMIT 1").bind(kind).first<{ id: number; note: string; used_at: number }>();
     if (!row) return null;
+    if (kind === 'video' && row.used_at <= 0) {
+      posted ??= await videoNotes(env, true);
+      if (isRepeat(row.note, posted)) {
+        await env.DB.prepare("UPDATE ig_pool SET status='skipped' WHERE id=? AND status='new'").bind(row.id).run();
+        await audit(env, 'instagram_daily', 'L2', 'duplicate skipped', `pool #${row.id}`);
+        continue;
+      }
+    }
     const r = await env.DB.prepare("UPDATE ig_pool SET status='reserved', used_at=? WHERE id=? AND status='new'").bind(now, row.id).run();
     if ((r.meta.changes ?? 0) === 1) return getPoolItem(env, row.id);
   }
@@ -148,6 +166,22 @@ async function sig(secret: string, id: number, exp: number): Promise<string> {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`igm.${id}.${exp}`)));
 }
+/** Reels made by the new pipeline open with a designed cover (marked in the mime). */
+export const COVER_MIME = 'video/mp4; cover=first';
+export const OLD_REEL_COVER_MS = 1500; // older reels start with an empty frame; 1.5 s in, the headline and character are on screen
+
+/**
+ * Which frame Instagram should use as the reel's cover, in ms. Instagram's default is the very first frame.
+ * undefined = keep the default (a new reel with a built-in cover, or a link that is not from KIRA's pool).
+ */
+export async function reelThumbOffset(env: Env, url: string): Promise<number | undefined> {
+  const base = String(env.PUBLIC_URL ?? '').replace(/\/$/, '') + '/igm/';
+  if (!url.startsWith(base)) return undefined;
+  const id = Number(/^(\d{1,9})\.(?:mp4|mov)\?/.exec(url.slice(base.length))?.[1] ?? 0);
+  const it = id ? await getPoolItem(env, id) : null;
+  return it && it.kind === 'video' && !it.mime.includes('cover=first') ? OLD_REEL_COVER_MS : undefined;
+}
+
 const extOf = (it: PoolItem): string => (it.kind === 'image' ? 'jpg' : /quicktime/i.test(it.mime) ? 'mov' : 'mp4');
 
 /** The address Instagram downloads from. Telegram files go through KIRA (signed, 3 days); an https link is used as it is. */

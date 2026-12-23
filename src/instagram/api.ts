@@ -140,10 +140,10 @@ export function postProblem(kind: string, urls: string[], caption: string): stri
 }
 
 /** Step 1 of publishing: Instagram fetches the media and prepares a "container". Returns its id. Nothing is public yet. */
-export async function createContainer(env: Env, kind: PostKind, urls: string[], caption: string, shareToFeed = true): Promise<string> {
+export async function createContainer(env: Env, kind: PostKind, urls: string[], caption: string, shareToFeed = true, thumbOffset?: number): Promise<string> {
   const media = (u: string) => (isVideo(u) ? { video_url: u } : { image_url: u });
   if (kind === 'image') return String((await igCall(env, 'POST', '{me}/media', { image_url: urls[0], caption })).id);
-  if (kind === 'reel') return String((await igCall(env, 'POST', '{me}/media', { media_type: 'REELS', video_url: urls[0], caption, share_to_feed: shareToFeed })).id);
+  if (kind === 'reel') return String((await igCall(env, 'POST', '{me}/media', { media_type: 'REELS', video_url: urls[0], caption, share_to_feed: shareToFeed, ...(thumbOffset ? { thumb_offset: thumbOffset } : {}) })).id);
   if (kind === 'story') return String((await igCall(env, 'POST', '{me}/media', { media_type: 'STORIES', ...media(urls[0]) })).id);
   const kids: string[] = [];
   for (const u of urls) kids.push(String((await igCall(env, 'POST', '{me}/media', { is_carousel_item: true, ...(isVideo(u) ? { media_type: 'VIDEO', video_url: u } : { image_url: u }) })).id));

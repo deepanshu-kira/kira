@@ -1,4 +1,4 @@
-import { ldReady, luckyMakeCard, luckyMakeReel, luckyNow, luckyRedraw, luckySetReel, luckyView, setLuckyOn } from '../instagram/luckydraw.ts';
+import { ldReady, luckyEntry, luckyManage, luckySaveSettings, luckyMakeCard, luckyMakeReel, luckyNow, luckyRedraw, luckySetReel, luckyView, setLuckyOn } from '../instagram/luckydraw.ts';
 import type { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { audit, isStopped } from '../db.ts';
@@ -11,7 +11,8 @@ import { cancelPost, editQueued, getPost, listPosts, postNow, queuePost, retryab
 import { addRule, autoSettings, deleteRule, editRule, listRules, runAutoReply, setAuto, setRuleActive, testComment } from '../instagram/auto.ts';
 import { parseWhen, splitUrls } from '../tools/instagram.ts';
 import { dailyHistory, dailyView, postOneNow, setBrand, setDailyCounts, setDailyOn, setDailyTimes, setDays, setFooter, setPause, setSite, setAutogen, skipSlot, skipToday, unskipSlot } from '../instagram/daily.ts';
-import { addPoolUrl, deletePool, getPoolItem, listPool, pinPool, setPoolNote, unpinPool } from '../instagram/pool.ts';
+import { addPoolUrl, deletePool, getPoolItem, listPool, pinPool, setPoolNote, unpinPool, videoNotes, type PoolItem } from '../instagram/pool.ts';
+import { isRepeat } from '../instagram/unique.ts';
 import { research } from '../instagram/research.ts';
 import { clearManual, isManualKind, manualState, previewPath, triggerManual, MANUAL_KINDS } from '../instagram/manual.ts';
 import { dispatchConfigured } from '../shorts/dispatch.ts';
@@ -199,7 +200,10 @@ export function mountInstagram(app: App): void {
   app.get('/ig/daily', async (c) => {
     if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
     const [v, items] = await Promise.all([dailyView(c.env), listPool(c.env, 'new', 20)]);
-    return c.json({ ...v, pool: items.map((i) => ({ id: i.id, kind: i.kind, src: i.src, note: i.note, at: i.created_at, pinned: i.used_at > 0 })) });
+    // dup: a waiting reel that says the same as a posted one, or as one ahead of it in the line
+    const seen = await videoNotes(c.env, true);
+    const dup = (i: PoolItem): boolean => { if (i.kind !== 'video') return false; const d = isRepeat(i.note, seen); seen.push(i.note); return d; };
+    return c.json({ ...v, pool: items.map((i) => ({ id: i.id, kind: i.kind, src: i.src, note: i.note, at: i.created_at, pinned: i.used_at > 0, dup: dup(i) })) });
   });
   app.post('/ig/daily-set', async (c) => {
     const b = await json(c);
@@ -257,6 +261,12 @@ export function mountInstagram(app: App): void {
     if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
     return c.json({ ...(await luckyView(c.env)), now: Date.now() });
   });
+  // settings + entry list from the website (names and phone numbers: unlocked phone only)
+  app.get('/ig/lucky-manage', async (c) => {
+    if (c.req.query('locked') === '1') return c.json({ error: LOCKED_MSG }, 403);
+    try { return c.json(await luckyManage(c.env, idOf(c.req.query('draw')) ?? undefined)); }
+    catch (e) { return c.json({ error: String((e as Error).message ?? e).slice(0, 200) }, 422); }
+  });
   app.post('/ig/lucky-set', async (c) => {
     const b = await json(c);
     if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
@@ -274,6 +284,12 @@ export function mountInstagram(app: App): void {
     if (b.locked) return c.json({ error: LOCKED_MSG }, 403);
     if (b.confirm !== true) return c.json({ error: 'Confirm nahi hua.' }, 400);
     try { return c.json({ ok: true, text: await fn(c.env, b) }); } catch (e) { return c.json({ error: String((e as Error).message ?? e).slice(0, 200) }, 422); }
+  });
+  luckyDo('/ig/lucky-settings', (env, b) => luckySaveSettings(env, b));
+  luckyDo('/ig/lucky-entry', async (env, b) => {
+    const id = idOf(b.id);
+    if (!id || (b.act !== 'block' && b.act !== 'unblock')) throw new Error('Entry galat hai.');
+    return luckyEntry(env, id, b.act);
   });
   luckyDo('/ig/lucky-now', (env) => luckyNow(env));
   luckyDo('/ig/lucky-redraw', (env) => luckyRedraw(env));

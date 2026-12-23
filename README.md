@@ -618,3 +618,8 @@ Plain list asks ("mere tasks", "habits", "goals", "rules", "market khula hai?") 
 
 ### v5.14.3
 The GitHub watchdog no longer repeats every 30 minutes: first failure at once, then every 3 hours, plus one "wapas theek" message. It reads its own earlier runs (needs no extra secret; the workflow has `permissions: actions: read`).
+
+## v5.25 verify karo
+1. `npm test` aur `npm run typecheck`.
+2. Website (`scaleara-main`) mein `npm run deploy`, phir yahan `npm run deploy`, phir `git push` (reel pipeline GitHub par chalti hai).
+3. Dashboard > Instagram > Lucky draw: inaam, samay aur entries dikhein. Banao > Reel banao: nayi reel ka pehla frame cover ho.

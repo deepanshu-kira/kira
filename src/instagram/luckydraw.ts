@@ -142,6 +142,27 @@ export async function luckyTick(env: Env, now = Date.now()): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------- settings + entry list (dashboard only; entry data is passed through, never stored in KIRA or given to an AI)
+export interface LdEntryFull { id: number; name: string; phone: string; email: string; ig_handle: string; business: string; city: string; need: string; details: string; comment_ok: number; comment_manual: number; status: string; notes: string; created_at: number }
+export interface LdManage { ok: boolean; error?: string; settings: { prize: string; dow: number; time: string; on: boolean }; draws: { id: number; week: string; status: string; total: number }[]; draw: { id: number; week: string; status: string; prize: string; closes_at: number }; entries: LdEntryFull[] }
+const manageCall = async (env: Env, method: 'GET' | 'POST', path: string, body?: unknown): Promise<any> => {
+  try { return await saCall(env, method, path, body); }
+  catch (e) { if (/KIRA_KEY set nahi/.test(String((e as Error).message))) throw new Error('Website ka naya code deploy nahi hua (scaleara-main mein "npm run deploy" chalao), ya website par KIRA_KEY set nahi hai.'); throw e; }
+};
+export const luckyManage = (env: Env, drawId?: number): Promise<LdManage> => manageCall(env, 'GET', `/api/kira/manage${drawId ? '?draw=' + drawId : ''}`);
+export async function luckySaveSettings(env: Env, b: Record<string, unknown>): Promise<string> {
+  const prize = String(b.prize ?? '').trim().slice(0, 160), time = String(b.time ?? '').trim(), dow = Number(b.dow);
+  if (!prize) throw new Error('Inaam ka text likho.');
+  if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(time) || !Number.isInteger(dow) || dow < 0 || dow > 6) throw new Error('Din aur samay sahi chuno.');
+  const r = await manageCall(env, 'POST', '/api/kira/manage', { action: 'settings', prize, dow, time });
+  await setSetting(env, 'ld_next_close', '0'); await setSetting(env, 'ld_last_poll', '0'); // the closing time may have moved: look again on the next tick
+  return r.movable === false ? 'Save ho gaya. Ye draw band ho chuka hai, isliye naye niyam agle draw se lagenge.' : 'Save ho gaya. Website par turant dikhega.';
+}
+export async function luckyEntry(env: Env, id: number, act: 'block' | 'unblock'): Promise<string> {
+  await manageCall(env, 'POST', '/api/kira/manage', { action: 'entry', id, act });
+  return act === 'block' ? 'Entry block ho gayi: draw mein nahi ginegi.' : 'Entry wapas draw mein hai.';
+}
+
 // ---------------------------------------------------------------- what Boss sees
 export interface LuckyView { configured: boolean; on: boolean; instagram: boolean; error?: string; website_on?: boolean; draw?: { id: number; week: string; status: string; closes_at: number; entries: number; verified: number; reel: boolean; post_url: string; prize: string }; last_winner?: { week: string; name: string; rule: string; at: number } | null; last_check: number; kira_ok: boolean }
 export async function luckyView(env: Env, now = Date.now()): Promise<LuckyView> {

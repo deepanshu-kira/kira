@@ -131,9 +131,77 @@
       },
       "first_seen": "2026-12-24",
       "last_used": "2026-12-24",
+      "appearances": 2,
+      "topics": [
+        "James Gunn's Superman suit and the Kingdom Come theory",
+        "Hidden meaning behind the new Green Lantern logo reveal"
+      ]
+    },
+    {
+      "id": "glyph",
+      "name": "Glyph",
+      "hindi": "ग्लाइफ",
+      "kind": "created",
+      "role": "A cryptic cryptographer who decodes hidden symbols in media to uncover future plot points.",
+      "personality": "['Analytical', 'Paranoid', 'Meticulous', 'Reserved']",
+      "speech": "Short, fragmented sentences often ending in questions, using technical jargon.",
+      "voice": "Low, raspy, and rhythmic like ticking clockwork.",
+      "voice_tone": [
+        "serious",
+        "hushed",
+        "urgent"
+      ],
+      "expressions": "Narrowed eyes behind lenses and a constant, slight twitch in the jaw.",
+      "relations": "Works closely with Pixel to verify the data integrity of visual leaks.",
+      "catchphrase": "Pattern toh dikh raha hai",
+      "use_for": "When a topic involves hidden codes, secret messages, or visual foreshadowing.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Sharp features with pale skin and dark circles under the eyes.",
+        "build": "Slender and hunched.",
+        "hair": "Slicked back charcoal black hair.",
+        "attire": "Deep charcoal tech-coat with high collar.",
+        "ornaments": "Digital monocle over the left eye.",
+        "signature": "Glowing geometric tattoos on the neck.",
+        "colors": "Charcoal, silver, and neon cyan."
+      },
+      "look": "Sharp features with pale skin and dark circles under the eyes. Slender and hunched. hair: Slicked back charcoal black hair. wearing Deep charcoal tech-coat with high collar. ornaments: Digital monocle over the left eye. always with Glowing geometric tattoos on the neck. key colours: Charcoal, silver, and neon cyan.",
+      "style": {
+        "skin": "#e0e0e0",
+        "hair": "#1a1a1a",
+        "hairStyle": "short",
+        "suit": "#333333",
+        "suit2": "#00d4ff",
+        "trim": "#ffffff",
+        "boots": "#1a1a1a",
+        "cape": null,
+        "mask": null,
+        "emblem": "shield",
+        "eyes": "glow",
+        "brow": "#1a1a1a",
+        "glasses": true,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "young",
+        "build": "slim",
+        "accessory": "none",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-24",
+      "last_used": "2026-12-24",
       "appearances": 1,
       "topics": [
-        "James Gunn's Superman suit and the Kingdom Come theory"
+        "Hidden meaning behind the new Green Lantern logo reveal"
       ]
     }
   ]

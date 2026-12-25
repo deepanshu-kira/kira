@@ -202,10 +202,78 @@
         "kind": "human"
       },
       "first_seen": "2026-12-24",
-      "last_used": "2026-12-24",
+      "last_used": "2026-12-26",
+      "appearances": 2,
+      "topics": [
+        "Hidden meaning behind the new Green Lantern logo reveal",
+        "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi"
+      ]
+    },
+    {
+      "id": "weaver",
+      "name": "Weaver",
+      "hindi": "बुनकर",
+      "kind": "created",
+      "role": "An ancient textile archivist who wants to uncover the true origin of sentient magical garments.",
+      "personality": "['obsessive', 'hushed', 'methodical', 'enigmatic']",
+      "speech": "Short, fragmented sentences that often end with a question about threads or patterns.",
+      "voice": "Soft, raspy, whispers like rustling fabric.",
+      "voice_tone": [
+        "hushed",
+        "serious",
+        "curious"
+      ],
+      "expressions": "Narrowed eyes that constantly scan the environment as if reading invisible embroidery.",
+      "relations": "A mysterious consultant who provides Glyph with obscure archival data.",
+      "catchphrase": "Taana-baana sab jhoot hai.",
+      "use_for": "Deep dives into magical artifacts and ancient, hidden lore.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Pale with intricate, faint geometric lines tattooed around the eyes.",
+        "build": "Slender and hunched.",
+        "hair": "Long, silver-white hair tied in a loose, messy braid.",
+        "attire": "A layered, oversized patchwork tunic made of mismatched, dull-colored fabrics.",
+        "ornaments": "A heavy iron needle worn as a necklace pendant.",
+        "signature": "Constant fidgeting with invisible threads.",
+        "colors": "Muted earth tones like slate gray, brown, and charcoal."
+      },
+      "look": "Pale with intricate, faint geometric lines tattooed around the eyes. Slender and hunched. hair: Long, silver-white hair tied in a loose, messy braid. wearing A layered, oversized patchwork tunic made of mismatched, dull-colored fabrics. ornaments: A heavy iron needle worn as a necklace pendant. always with Constant fidgeting with invisible threads. key colours: Muted earth tones like slate gray, brown, and charcoal.",
+      "style": {
+        "skin": "#dcdcdc",
+        "hair": "#e0e0e0",
+        "hairStyle": "long",
+        "suit": "#555555",
+        "suit2": "#404040",
+        "trim": "#808080",
+        "boots": "#333333",
+        "cape": null,
+        "mask": null,
+        "emblem": "star",
+        "eyes": "normal",
+        "brow": "#e0e0e0",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "robe",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "necklace",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-26",
+      "last_used": "2026-12-26",
       "appearances": 1,
       "topics": [
-        "Hidden meaning behind the new Green Lantern logo reveal"
+        "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi"
       ]
     }
   ]

@@ -60,12 +60,152 @@
         "kind": "human"
       },
       "first_seen": "2026-12-20",
-      "last_used": "2026-12-22",
-      "appearances": 3,
+      "last_used": "2026-12-25",
+      "appearances": 6,
       "topics": [
         "The comic origin and Avengers Doomsday theory behind Stark Solutions",
         "Is Spider-Man 4 secretly adapting Marvel's Devil's Reign?",
-        "The hidden Captain America shield in Iron Man 2"
+        "The hidden Captain America shield in Iron Man 2",
+        "James Gunn's Superman suit and the Kingdom Come theory",
+        "Wolverine's Adamantium Claws versus Black Panther's Vibranium Suit",
+        "Juggernaut vs. The Blob: Marvel's Ultimate Physics Paradox Solved"
+      ]
+    },
+    {
+      "id": "relic",
+      "name": "Relic",
+      "hindi": "रेलिक",
+      "kind": "created",
+      "role": "An expert in comic book history and visual language who identifies the artistic inspirations behind modern superhero suits.",
+      "personality": "['nostalgic', 'meticulous', 'opinionated', 'articulate']",
+      "speech": "Uses long, descriptive sentences filled with comic book terminology, often referencing specific artists or decades.",
+      "voice": "Deep, raspy, slow and very authoritative",
+      "voice_tone": [
+        "serious",
+        "reverent",
+        "dramatic"
+      ],
+      "expressions": "Furrows brows intently when examining visual details, often peering over the top of spectacles.",
+      "relations": "Acts as a mentor figure to Pixel and a primary source of history for Vee.",
+      "catchphrase": "History kabhi jhooth nahi bolti.",
+      "use_for": "When the topic requires deep-dive historical context or legacy analysis.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Weathered face with deep laugh lines.",
+        "build": "Broad, slightly stooped shoulders.",
+        "hair": "Thinning, silver-grey hair.",
+        "attire": "A tweed blazer over a turtleneck.",
+        "ornaments": "Thick, gold-rimmed spectacles.",
+        "signature": "A vintage comic book tucked into his pocket.",
+        "colors": "Earth tones like brown, charcoal, and ochre."
+      },
+      "look": "Weathered face with deep laugh lines. Broad, slightly stooped shoulders. hair: Thinning, silver-grey hair. wearing A tweed blazer over a turtleneck. ornaments: Thick, gold-rimmed spectacles. always with A vintage comic book tucked into his pocket. key colours: Earth tones like brown, charcoal, and ochre.",
+      "style": {
+        "skin": "#d2a487",
+        "hair": "#c0c0c0",
+        "hairStyle": "short",
+        "suit": "#4b3621",
+        "suit2": "#2e251a",
+        "trim": "#d4af37",
+        "boots": "#3e2723",
+        "cape": null,
+        "mask": null,
+        "emblem": "shield",
+        "eyes": "normal",
+        "brow": "#c0c0c0",
+        "glasses": true,
+        "prop": null,
+        "beard": "stubble",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "old",
+        "build": "broad",
+        "accessory": "none",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-24",
+      "last_used": "2026-12-25",
+      "appearances": 4,
+      "topics": [
+        "James Gunn's Superman suit and the Kingdom Come theory",
+        "Hidden meaning behind the new Green Lantern logo reveal",
+        "Wolverine's Adamantium Claws versus Black Panther's Vibranium Suit",
+        "Juggernaut vs. The Blob: Marvel's Ultimate Physics Paradox Solved"
+      ]
+    },
+    {
+      "id": "glyph",
+      "name": "Glyph",
+      "hindi": "ग्लाइफ",
+      "kind": "created",
+      "role": "A cryptic cryptographer who decodes hidden symbols in media to uncover future plot points.",
+      "personality": "['Analytical', 'Paranoid', 'Meticulous', 'Reserved']",
+      "speech": "Short, fragmented sentences often ending in questions, using technical jargon.",
+      "voice": "Low, raspy, and rhythmic like ticking clockwork.",
+      "voice_tone": [
+        "serious",
+        "hushed",
+        "urgent"
+      ],
+      "expressions": "Narrowed eyes behind lenses and a constant, slight twitch in the jaw.",
+      "relations": "Works closely with Pixel to verify the data integrity of visual leaks.",
+      "catchphrase": "Pattern toh dikh raha hai",
+      "use_for": "When a topic involves hidden codes, secret messages, or visual foreshadowing.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Sharp features with pale skin and dark circles under the eyes.",
+        "build": "Slender and hunched.",
+        "hair": "Slicked back charcoal black hair.",
+        "attire": "Deep charcoal tech-coat with high collar.",
+        "ornaments": "Digital monocle over the left eye.",
+        "signature": "Glowing geometric tattoos on the neck.",
+        "colors": "Charcoal, silver, and neon cyan."
+      },
+      "look": "Sharp features with pale skin and dark circles under the eyes. Slender and hunched. hair: Slicked back charcoal black hair. wearing Deep charcoal tech-coat with high collar. ornaments: Digital monocle over the left eye. always with Glowing geometric tattoos on the neck. key colours: Charcoal, silver, and neon cyan.",
+      "style": {
+        "skin": "#e0e0e0",
+        "hair": "#1a1a1a",
+        "hairStyle": "short",
+        "suit": "#333333",
+        "suit2": "#00d4ff",
+        "trim": "#ffffff",
+        "boots": "#1a1a1a",
+        "cape": null,
+        "mask": null,
+        "emblem": "shield",
+        "eyes": "glow",
+        "brow": "#1a1a1a",
+        "glasses": true,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "young",
+        "build": "slim",
+        "accessory": "none",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-24",
+      "last_used": "2026-12-24",
+      "appearances": 1,
+      "topics": [
+        "Hidden meaning behind the new Green Lantern logo reveal"
       ]
     }
   ]

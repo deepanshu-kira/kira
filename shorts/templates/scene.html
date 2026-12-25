@@ -21,13 +21,17 @@
   .compare-col { flex: 1; border-radius: 36px; padding: 36px 28px; border: 7px solid #140b33; box-shadow: 0 14px 0 #140b33; }
   .compare-left { background: #ff4d6d; } .compare-right { background: #00a884; }
   .compare-label { font-size: 62px; } .compare-text { font-size: 46px; line-height: 1.4; margin-top: 18px; }
-  #beat { position: absolute; left: 60px; right: 60px; top: 840px; height: 240px; display: flex; justify-content: center; align-items: center; gap: 24px; text-align: center; }
+  #beat { position: absolute; left: 60px; right: 60px; top: 760px; height: 220px; display: flex; justify-content: center; align-items: center; gap: 24px; text-align: center; }
   #beat span { font-size: 80px; line-height: 1.25; padding: 12px 40px; background: var(--accent); color: #140b33; border: 7px solid #140b33; border-radius: 28px; box-shadow: 0 14px 0 #140b33; max-width: 800px; }
   #beat svg { width: 130px; height: 130px; flex: none; fill: var(--accent); stroke: #140b33; stroke-width: 6; }
   #stage.point #beat { top: 420px; height: 500px; flex-direction: column; }
   #stage.point #beat span { font-size: 130px; }
   .char { position: absolute; top: 1190px; width: 560px; height: 582px; transform-origin: 50% 100%; will-change: transform; }
-  .nametag { position: absolute; top: 1786px; width: 300px; text-align: center; font-size: 46px; line-height: 1.1; padding: 8px 10px; background: var(--accent); color: #140b33; border: 6px solid #140b33; border-radius: 22px; box-shadow: 0 8px 0 #140b33; display: none; white-space: nowrap; overflow: hidden; }
+  .nametag { position: absolute; top: 1786px; width: 300px; text-align: center; font-size: 34px; line-height: 1.1; padding: 8px 10px; background: var(--accent); color: #140b33; border: 6px solid #140b33; border-radius: 22px; box-shadow: 0 8px 0 #140b33; display: none; white-space: nowrap; overflow: hidden; }
+  #cap { position: absolute; left: 70px; right: 130px; top: 990px; text-align: center; font-family: HindCap, "Noto Sans Devanagari", sans-serif; font-weight: 700; font-size: 66px; line-height: 1.45; letter-spacing: 0; z-index: 5; }
+  #cap p { display: inline; padding: 6px 22px; background: rgba(10,6,28,.82); border-radius: 18px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  #cap b.now { color: #ffd93d; }
+  @font-face { font-family: HindCap; font-weight: 700; src: url("fonts/hind-devanagari-700-normal.woff2"); }
   #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse 85% 70% at 50% 46%, rgba(0,0,0,0) 55%, rgba(0,0,0,.5) 100%); pointer-events: none; }
   #shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.35) 0, rgba(0,0,0,0) 18%, rgba(0,0,0,0) 62%, rgba(0,0,0,.55) 100%); pointer-events: none; }
   #swipe { position: absolute; top: -40px; bottom: -40px; left: -200px; width: 1500px; background: var(--accent); pointer-events: none; display: none; }
@@ -47,6 +51,7 @@
   <div id="ch2" class="char"></div>
   <div id="tag1" class="nametag"></div>
   <div id="tag2" class="nametag"></div>
+  <div id="cap"></div>
   <div id="swipe"></div>
   <div id="flash"></div>
 </div>
@@ -63,7 +68,8 @@ function setScene(scene) {
 function easeOut(x) { return 1 - Math.pow(1 - x, 3); }
 
 function applyEntrance(el, t, delay) {
-  const local = Math.max(0, Math.min(1, (t - delay) / 0.4));
+  // the very first frame must already be full: nothing fades in on scene 1
+  const local = SCENE.index ? Math.max(0, Math.min(1, (t - delay) / 0.4)) : 1;
   const eased = easeOut(local);
   el.style.opacity = String(eased);
   el.style.transform = `translateY(${(1 - eased) * 40}px)`;
@@ -158,7 +164,7 @@ const REACT = { excited: "happy", shock: "shock", angry: "scared", sad: "sad", t
 const DEFAULT_CAST = { character: "vee", emotion: "neutral", pose: "idle", backdrop: "city" };
 function placeChar(el, id, t, o) {
   // o: x (left px), side (-1 enters from left, 1 from right), scale, emotion, pose, uid, speaking, beatAt
-  const enter = easeOut(Math.min(1, (t - (o.delay || 0)) / 0.5));
+  const enter = SCENE.index ? easeOut(Math.min(1, (t - (o.delay || 0)) / 0.5)) : 1;
   const h = o.beatAt == null ? 1 : Math.min(1, (t - o.beatAt) / 0.45);
   const hop = Math.sin(h * Math.PI);  // hop with squash on each beat
   const en = o.energy == null ? 0.7 : o.energy;  // from the line's delivery: an urgent line moves more than a hushed one
@@ -254,10 +260,15 @@ function renderPhoto(t) {
   p.style.display = SCENE.image ? "block" : "none";
   if (!SCENE.image) return;
   if (p.getAttribute("src") !== SCENE.image) p.src = SCENE.image;
-  p.style.opacity = String(0.62 * Math.min(1, t / 0.3));
+  p.style.opacity = String(0.62 * (SCENE.index ? Math.min(1, t / 0.3) : 1));
   p.style.filter = "saturate(1.2) contrast(1.06)";
   const k = t / (SCENE.duration_seconds || 1);  // slow Ken Burns push, direction alternates per scene
   p.style.transform = `scale(${1.08 + 0.14 * k}) translate(${(SCENE.index % 2 ? 1 : -1) * 30 * k}px, ${(SCENE.index % 3 ? -1 : 1) * 18 * k}px)`;
+}
+
+function renderCaption(t) {
+  const c = (SCENE.captions || []).find((x) => t >= x.start && t < x.end) || (t < 0.05 && (SCENE.captions || [])[0]);
+  document.getElementById("cap").innerHTML = c ? "<p>" + c.words.map((w) => `<b class="${t >= w.start && t < w.end ? "now" : ""}">${escapeHtml(w.text)}</b>`).join(" ") + "</p>" : "";
 }
 
 function renderFrame(t) {
@@ -266,6 +277,7 @@ function renderFrame(t) {
   renderContentForType(document.getElementById("content"), SCENE, t);
   renderBeat(t);
   renderArt(t);
+  renderCaption(t);
 }
 window.setScene = setScene;
 window.renderFrame = renderFrame;

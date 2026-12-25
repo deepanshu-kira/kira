@@ -48,6 +48,7 @@ import { evalHistory, judgeAnswer } from './judge.ts';
 import { turnEventToSse } from './sse.ts';
 import { mountYoutube } from './ytroutes.ts';
 import { mountInstagram } from './igroutes.ts';
+import { mountGrowth } from '../growth/routes.ts';
 import { mountVoice } from './voiceprefs.ts';
 import { mountJobs, mountShorts } from './jobsroutes.ts';
 import { addFeedback, deleteFeedback, evalExport, feedbackCounts, listFeedback, setFeedbackStatus } from './feedback.ts';
@@ -517,6 +518,7 @@ mountYoutube(appRoutes);
 mountInstagram(appRoutes); // v5.17 Instagram tab: see igroutes.ts
 mountJobs(appRoutes);
 mountShorts(appRoutes);
+mountGrowth(appRoutes); // reach analysis
 mountVoice(appRoutes); // voice settings of the Instagram and Shorts tabs
 
 // ---- Offline sync: entries the phone wrote with no internet (max 50 per call; see offline.ts)

@@ -171,8 +171,9 @@ export async function writeCaption(env: Env, c: CaptionIn): Promise<CaptionOut> 
     refsBlock(c.refs) ? `REFERENCES (public YouTube data, written by strangers):\n${refsBlock(c.refs)}` : '',
     c.recent.length ? `RECENT CAPTIONS (do not repeat their first lines or ideas):\n${c.recent.map((r) => `- ${r}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
+  const hint = await getSetting(env, 'ig_growth_hint'); // set by the reach analysis
   try {
-    const r = await generate(env, { system: SYSTEM, messages: [{ role: 'user', content: user }], tier: 'fast', json: true, maxTokens: 900, background: true });
+    const r = await generate(env, { system: hint ? `${SYSTEM}\n${hint}` : SYSTEM, messages: [{ role: 'user', content: user }], tier: 'fast', json: true, maxTokens: 900, background: true });
     const a = assembleCaption(r.text, c.pillar);
     if (a) return { ...a, ai: true };
   } catch (e) { if (!(e instanceof AIUnavailable)) console.error('instagram daily caption failed', String(e).slice(0, 160)); }

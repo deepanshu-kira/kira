@@ -17,6 +17,7 @@ from typing import Any
 
 from . import cast as cast_mod
 from .beats import time_beats
+from .captions import chunk_words
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "templates" / "scene.html"
 TAIL_PAD_SECONDS = 0.15  # equal to pacing.TAIL_PAD_SECONDS; the voice clip already ends with its own short natural breath (engine/pace.py)
@@ -148,11 +149,13 @@ def render_video(
         page.goto(TEMPLATE_PATH.as_uri())
         page.wait_for_function("window.renderFrame !== undefined && window.drawCharacter !== undefined && window.BACKDROPS !== undefined")
         page.evaluate("document.fonts.load('90px Shout')")
+        page.evaluate("document.fonts.load('700 66px HindCap', 'क')")
 
         intro = cast_mod.intros(cast_mod.cast_sheet(scenes))  # first appearance of each character: a name tag with their role
         for i, scene in enumerate(scenes):
             image = _data_uri(scene.get("image_path")) or scene.get("image") or ""
-            payload = {**{k: v for k, v in scene.items() if k != "image_path"}, "image": image, "index": i, "total": len(scenes), "beats": time_beats(scene)}
+            payload = {**{k: v for k, v in scene.items() if k != "image_path"}, "image": image, "index": i, "total": len(scenes), "beats": time_beats(scene),
+                       "captions": chunk_words(scene.get("words") or [], float(scene["duration_seconds"]))}
             payload.update(_saved_cast_payload(scene))
             payload["intro"] = intro.get(i + 1, {})
             scene_mp4 = work_dir / f"scene_{i:02d}" / "scene.mp4"

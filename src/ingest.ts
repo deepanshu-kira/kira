@@ -16,6 +16,7 @@ import { isReady, loadProfile, toSearchProfile } from './jobs/profile.ts';
 import { autogenAdd, autogenPlan } from './instagram/autogen.ts';
 import { isManualKind, manualPlan } from './instagram/manual.ts';
 import { isVoiceKind, savedVoice } from './app/voiceprefs.ts';
+import { tuning } from './growth/run.ts';
 
 // v5.16: the two routes the GitHub pipelines call. They are NOT device routes: they use the shared INGEST_KEY (x-ingest-key header).
 // Without INGEST_KEY (16+ characters) the routes do not exist (404). Bodies are size-limited, every field is cleaned before it is stored.
@@ -42,6 +43,12 @@ export function mountIngest(app: Hono<{ Bindings: Env }>): void {
     if (a === 'no') return c.text('forbidden', 403);
     const k = c.req.query('for');
     return c.json({ prefs: isVoiceKind(k) ? await savedVoice(c.env, k) : {} });
+  });
+  app.get('/ingest/tune', async (c) => {
+    const a = await authed(c.env, c.req.header('x-ingest-key'));
+    if (a === 'off') return c.text('not found', 404);
+    if (a === 'no') return c.text('forbidden', 403);
+    return c.json({ tune: await tuning(c.env) });
   });
   app.post('/ingest/igmedia', async (c) => {
     const a = await authed(c.env, c.req.header('x-ingest-key'));

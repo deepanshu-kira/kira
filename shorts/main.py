@@ -82,6 +82,7 @@ def run(*, dry_run: bool, manual_topic: str | None, override_day: str | None = N
         theme_key: str | None = None, parts: int | None = None, fresh: bool = False, post_queued: bool = False) -> dict | None:
     settings = voiceprefs.short_settings(load_settings())  # voice settings from the dashboard, if Boss saved any
     niche_config = topic_generator.load_niche_config(settings["niche"], CONFIG_DIR / "niches.json")
+    settings, niche_config = voiceprefs.apply_tune(settings, niche_config, voiceprefs.tune())
     state = load_json(STATE_PATH, {"videos": []})
     today = planner.ist_day_key()
     day_key = today

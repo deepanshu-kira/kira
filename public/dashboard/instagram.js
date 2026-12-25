@@ -5,7 +5,7 @@
 
 const igState = { kind: 'image', open: null, seed: '', seedKind: '', sort: 'latest', make: 'photo' };
 const IG_MAKE = [['photo', 'Photo banao'], ['reel', 'Reel banao'], ['link', 'Link se post']];
-const IG_SECTIONS = [['aaj', 'Aaj'], ['banao', 'Banao'], ['queue', 'Queue'], ['posts', 'Posts'], ['lucky', 'Lucky draw'], ['reply', 'Auto-reply'], ['account', 'Account']];
+const IG_SECTIONS = [['aaj', 'Aaj'], ['banao', 'Banao'], ['queue', 'Queue'], ['posts', 'Posts'], ['lucky', 'Lucky draw'], ['reply', 'Auto-reply'], ['account', 'Account'], ['analysis', 'Analysis']];
 const IG_TAG_RE = /#[\p{L}\p{N}_]+/gu;
 const IG_TAGS_DEFAULT = [
   { n: 'Brand', t: '#scaleara' },
@@ -148,6 +148,7 @@ async function instagramTab(v) {
     lucky: () => igLuckyCard(refresh),
     reply: () => igAutoCard(refresh),
     account: async () => igAccountCard(refresh),
+    analysis: () => growthCard('ig'),
   };
   let turn = 0;
   const go = async (key) => {

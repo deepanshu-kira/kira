@@ -9,6 +9,7 @@ import { jobsTick } from './jobs/tick.ts';
 import { shortsTick } from './shorts/tick.ts';
 import { autoPublishTick } from './shorts/auto.ts';
 import { igTick } from './instagram/tick.ts';
+import { growthTick } from './growth/run.ts';
 import { expirePending } from './tools/exec.ts';
 import { getSetting, setSetting } from './db.ts';
 import { healthCheck } from './stockky/client.ts';
@@ -43,6 +44,9 @@ export async function dispatch(env: Env): Promise<void> {
 
   // v5.17 Instagram: due scheduled posts, Boss's own comment-reply rules, token refresh, Monday report (one settings read when Instagram is not connected).
   await igTick(env).catch((e) => console.error('instagram tick failed', String(e).slice(0, 160)));
+
+  // Reach analysis and its bounded fixes, once a day.
+  await growthTick(env).catch((e) => console.error('growth tick failed', String(e).slice(0, 160)));
 
   // Reminders first: they are time-critical and always audible, even in quiet hours (Boss asked for that exact time).
   // At most 8 per tick (the rest follow 5 minutes later) so reminders can never eat the free 50-subrequest budget that briefs need.

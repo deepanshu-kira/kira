@@ -76,3 +76,32 @@ def narrate(settings: dict[str, Any], **kw: Any) -> str:
         from brandmedia import voicelayer
         voicelayer.apply_pitch(kw["scenes"], Path(kw["work_dir"]), pitch)
     return engine
+
+
+HOOK_RULE = "Scene 1 voiceover is at most 9 words and states the most surprising thing first."
+CTA_RULE = "The last scene asks one very easy A-or-B question to answer in the comments."
+
+
+def tune() -> dict[str, Any]:
+    """Changes made by KIRA's reach analysis (GET /ingest/tune). {} when KIRA is not reachable."""
+    base, key = kira_sync._base(), os.environ.get("INGEST_KEY", "")
+    if not base or not key:
+        return {}
+    try:
+        req = urllib.request.Request(f"{base}/ingest/tune", headers={"x-ingest-key": key, "user-agent": kira_sync.UA})
+        data = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
+        return data["tune"] if isinstance(data.get("tune"), dict) else {}
+    except Exception as e:  # noqa: BLE001
+        print(f"      Reach tuning not read from KIRA ({type(e).__name__})")
+        return {}
+
+
+def apply_tune(settings: dict[str, Any], niche_config: dict[str, Any], t: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    s, n = dict(settings), dict(niche_config)
+    sec = t.get("seconds")
+    if isinstance(sec, (int, float)) and 25 <= sec <= 45:
+        s["video_length_seconds_target"] = int(sec)
+    extra = [rule for k, rule in (("hook", HOOK_RULE), ("cta", CTA_RULE)) if t.get(k) is True]
+    if extra:
+        n["rules"] = " ".join([str(n.get("rules", "")), *extra]).strip()
+    return s, n

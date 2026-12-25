@@ -1373,7 +1373,17 @@ const TABS = {
   },
   YouTube: (v) => youtubeTab(v), // youtube.js
   Instagram: (v) => instagramTab(v), // instagram.js (v5.17)
-  Shorts: (v) => shortsTab(v), // pipelines.js (v5.16)
+  Shorts: async (v) => { // pipelines.js (v5.16) + analysis
+    const main = el('div', { class: 'stack' }), seg = el('div', { class: 'seg', role: 'tablist' });
+    const show = async (k) => {
+      for (const b of seg.children) b.classList.toggle('on', b.dataset.v === k);
+      main.replaceChildren();
+      if (k === 'analysis') main.append(await growthCard('yt')); else await shortsTab(main);
+    };
+    for (const [k, label] of [['shorts', 'Shorts'], ['analysis', 'Analysis']]) seg.append(el('button', { type: 'button', role: 'tab', 'data-v': k, onclick: () => show(k) }, label));
+    v.append(seg, main);
+    await show('shorts');
+  },
   Jobs: (v) => jobsTab(v), // pipelines.js (v5.16)
   IdeaLab: (v) => ideaLabTab(v), // youtube.js (v5.5)
   Meetings: async (v) => {

@@ -271,9 +271,77 @@
       },
       "first_seen": "2026-12-26",
       "last_used": "2026-12-26",
+      "appearances": 2,
+      "topics": [
+        "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi",
+        "The hidden sentient nature of the Eye of Agamotto"
+      ]
+    },
+    {
+      "id": "chronos",
+      "name": "Chronos",
+      "hindi": "क्रोनोस",
+      "kind": "created",
+      "role": "A temporal scholar who studies the consciousness of ancient magical relics to prevent reality collapse.",
+      "personality": "['analytical', 'distant', 'rhythmic', 'observant']",
+      "speech": "Uses precise, measured sentences with long pauses between clauses as if reading a clock.",
+      "voice": "Deep, resonant, steady, and slightly metallic echo.",
+      "voice_tone": [
+        "serious",
+        "hushed",
+        "reverent"
+      ],
+      "expressions": "Barely moves facial muscles, preferring to tilt his head with mechanical precision.",
+      "relations": "Acts as a cold, intellectual foil to Weaver's obsessive nature.",
+      "catchphrase": "Time watch karta hai.",
+      "use_for": "When discussing the history of magical items or temporal mechanics.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Angular with sharp cheekbones",
+        "build": "slim",
+        "hair": "Slicked back silver hair",
+        "attire": "Dark indigo high-collared coat",
+        "ornaments": "A complex brass compass necklace",
+        "signature": "Glowing blue geometric tattoos on his neck",
+        "colors": "Indigo, brass, and silver"
+      },
+      "look": "Angular with sharp cheekbones. slim. hair: Slicked back silver hair. wearing Dark indigo high-collared coat. ornaments: A complex brass compass necklace. always with Glowing blue geometric tattoos on his neck. key colours: Indigo, brass, and silver.",
+      "style": {
+        "skin": "#e0d8c3",
+        "hair": "#c0c0c0",
+        "hairStyle": "short",
+        "suit": "#191970",
+        "suit2": "#00008b",
+        "trim": "#b8860b",
+        "boots": "#000000",
+        "cape": null,
+        "mask": null,
+        "emblem": "star",
+        "eyes": "glow",
+        "brow": "#c0c0c0",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "necklace",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-26",
+      "last_used": "2026-12-26",
       "appearances": 1,
       "topics": [
-        "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi"
+        "The hidden sentient nature of the Eye of Agamotto"
       ]
     }
   ]

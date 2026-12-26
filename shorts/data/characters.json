@@ -132,13 +132,14 @@
         "kind": "human"
       },
       "first_seen": "2026-12-24",
-      "last_used": "2026-12-25",
-      "appearances": 4,
+      "last_used": "2026-12-27",
+      "appearances": 5,
       "topics": [
         "James Gunn's Superman suit and the Kingdom Come theory",
         "Hidden meaning behind the new Green Lantern logo reveal",
         "Wolverine's Adamantium Claws versus Black Panther's Vibranium Suit",
-        "Juggernaut vs. The Blob: Marvel's Ultimate Physics Paradox Solved"
+        "Juggernaut vs. The Blob: Marvel's Ultimate Physics Paradox Solved",
+        "The tragic comic book origin of Bucky Barnes as Winter Soldier"
       ]
     },
     {
@@ -342,6 +343,73 @@
       "appearances": 1,
       "topics": [
         "The hidden sentient nature of the Eye of Agamotto"
+      ]
+    },
+    {
+      "id": "echo",
+      "name": "Echo Vane",
+      "hindi": "इको वेन",
+      "kind": "created",
+      "role": "A tactical analyst who specializes in reading the body language of soldiers to identify hidden psychological triggers.",
+      "personality": "['observant', 'stoic', 'analytical', 'empathetic']",
+      "speech": "Short, precise sentences; avoids filler words; uses military shorthand.",
+      "voice": "low, measured, and calm with resonance",
+      "voice_tone": [
+        "serious",
+        "dramatic",
+        "hushed"
+      ],
+      "expressions": "Her eyes remain unblinking and focused, rarely showing emotion beyond a subtle tightening of her jaw.",
+      "relations": "Works closely with Shade to deconstruct the trauma of reformed villains.",
+      "catchphrase": "Sach toh yehi hai.",
+      "use_for": "When the topic requires a deep dive into psychological trauma or combat-induced behavioral changes.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "angular and sharp with pale skin",
+        "build": "slim",
+        "hair": "short, slate-grey buzz cut",
+        "attire": "high-collared charcoal tactical turtleneck",
+        "ornaments": "a single silver earpiece",
+        "signature": "a faint, jagged vertical scar over the left eyebrow",
+        "colors": "charcoal, silver, and deep slate"
+      },
+      "look": "angular and sharp with pale skin. slim. hair: short, slate-grey buzz cut. wearing high-collared charcoal tactical turtleneck. ornaments: a single silver earpiece. always with a faint, jagged vertical scar over the left eyebrow. key colours: charcoal, silver, and deep slate.",
+      "style": {
+        "skin": "#d3d3d3",
+        "hair": "#708090",
+        "hairStyle": "short",
+        "suit": "#36454f",
+        "suit2": "#2f4f4f",
+        "trim": "#c0c0c0",
+        "boots": "#000000",
+        "cape": null,
+        "mask": null,
+        "emblem": "claw",
+        "eyes": "normal",
+        "brow": "#708090",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "suit",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "none",
+        "mark": "scar",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-27",
+      "last_used": "2026-12-27",
+      "appearances": 1,
+      "topics": [
+        "The tragic comic book origin of Bucky Barnes as Winter Soldier"
       ]
     }
   ]

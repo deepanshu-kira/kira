@@ -426,6 +426,28 @@
       "created_at": "2026-12-26T11:59:40.889527+00:00",
       "quality": 4.5,
       "notes": "scene 2 has a 17-word sentence; speakable sentences are 16 words or fewer; Fix awkward machine-translated Hindi in Scene 3 ('ताना-बाना सब झूठ है!') and Scene 4 ('टाइम वॉच करता है।') to natural conversational lines like 'कॉमिक; Resolve the hook before the outro: instead of just asking questions, deli"
+    },
+    {
+      "run_id": "20261226_210336",
+      "ist_day": "2026-12-27",
+      "theme": "Origin Story Sunday",
+      "topic": "The tragic comic book origin of Bucky Barnes as Winter Soldier",
+      "title": "Winter Soldier's Dark Origins",
+      "video_id": "K8Y3_-_bhIE",
+      "privacy_status": "private",
+      "safety": {
+        "safe": true,
+        "concerns": [],
+        "reasoning": "The script discusses fictional comic book characters and themes without violating copyright, spreading misinformation, or engaging in harmful behavior, and the content aligns with the title provided."
+      },
+      "dry_run": false,
+      "source": "auto",
+      "extra": false,
+      "idea_id": null,
+      "seconds": 23.3,
+      "created_at": "2026-12-27T06:04:49.754823+00:00",
+      "quality": 7.4,
+      "notes": "Remove the title card scene; start immediately with the hook voiceover to save time and increase retention.; Replace 'कॉम्प्लिकेटेड' with a more natural Hindi word like 'उलझा हुआ' to sound more like a friend.; The loop is weak; explicitly state in the hook that you will reveal the one thing that mak"
     }
   ]
 }

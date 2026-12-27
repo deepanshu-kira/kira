@@ -448,6 +448,30 @@
       "created_at": "2026-12-27T06:04:49.754823+00:00",
       "quality": 7.4,
       "notes": "Remove the title card scene; start immediately with the hook voiceover to save time and increase retention.; Replace 'कॉम्प्लिकेटेड' with a more natural Hindi word like 'उलझा हुआ' to sound more like a friend.; The loop is weak; explicitly state in the hook that you will reveal the one thing that mak"
+    },
+    {
+      "run_id": "20261227_092845",
+      "ist_day": "2026-12-27",
+      "theme": "Origin Story Sunday",
+      "topic": "The tragic comic origin of Juggernaut's power",
+      "title": "The Tragic Origin of Juggernaut",
+      "video_id": "Nqcj0FxbVVA",
+      "privacy_status": "private",
+      "safety": {
+        "safe": false,
+        "concerns": [
+          "Inappropriate use of stock imagery: The inclusion of the Challenger space shuttle explosion image is highly insensitive and violates YouTube's policies regarding the depiction of real-world tragedies, even if used as a background element."
+        ],
+        "reasoning": "The script content is safe, but the inclusion of the Challenger explosion image is a significant policy violation that will likely lead to demonetization or content removal for being insensitive to a real-world tragedy."
+      },
+      "dry_run": false,
+      "source": "auto",
+      "extra": false,
+      "idea_id": null,
+      "seconds": 28.5,
+      "created_at": "2026-12-27T12:01:07.927849+00:00",
+      "quality": 6.3,
+      "notes": "scene 2 has a 20-word sentence; speakable sentences are 16 words or fewer; scene 3 has a 18-word sentence; speakable sentences are 16 words or fewer; Correct the historical inaccuracy: Cain Marko found the gem in a temple in Korea during the Korean War, not a 'Korean cave' (the location is usually a"
     }
   ]
 }

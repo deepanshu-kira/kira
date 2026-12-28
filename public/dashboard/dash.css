@@ -927,3 +927,12 @@ body.kb .chatwrap{height:calc(100dvh - var(--top-h) - 30px)}
 .ig-preview{display:block;width:100%;max-width:320px;max-height:70vh;border-radius:14px;border:1px solid var(--hair);background:#000;object-fit:contain}
 
 .ig-preview+.row a.btn{text-decoration:none}
+
+/* v5.26 analytics, Shorts and Reels */
+.g-tiles{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.g-tile{padding:12px 14px;border-radius:14px;border:1px solid var(--hair);background:var(--surface);display:flex;flex-direction:column;gap:4px;min-width:0}
+.g-tile b{font:700 1.3rem/1.2 var(--display);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.g-bars{display:flex;align-items:flex-end;gap:4px;height:56px}
+.g-bars i{flex:1;border-radius:4px 4px 0 0;background:var(--accent);opacity:.75}
+.g-meter{height:5px;margin-top:6px;border-radius:99px;background:var(--surface-3);overflow:hidden}
+.g-meter i{display:block;height:100%;background:var(--accent)}

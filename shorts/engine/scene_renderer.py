@@ -105,6 +105,35 @@ def _concat_videos(scene_videos: list[Path], out_mp4: Path, work_dir: Path) -> N
     ])
 
 
+LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu"]  # CI runners have little shared memory: the usual cause of a dead tab
+SCENE_TRIES = 3
+
+
+def _with_fresh_browser(pw: Any, launch_kwargs: dict[str, Any], resolution: tuple[int, int], template: Path, ready_js: str, fonts_js: list[str], work: Any, label: str) -> None:
+    """Runs work(page, attempt) in its own browser. If Chromium's tab dies, starts a new browser and tries that one scene again."""
+    for attempt in range(1, SCENE_TRIES + 1):
+        browser = None
+        try:
+            browser = pw.chromium.launch(**{**launch_kwargs, "args": LAUNCH_ARGS})
+            page = browser.new_page(viewport={"width": resolution[0], "height": resolution[1]})
+            page.goto(template.as_uri())
+            page.wait_for_function(ready_js)
+            for js in fonts_js:
+                page.evaluate(js)
+            work(page, attempt)
+            return
+        except Exception as e:  # noqa: BLE001
+            if attempt == SCENE_TRIES:
+                raise
+            print(f"      {label}: render failed ({type(e).__name__}: {str(e)[:160]}); trying again with a new browser")
+        finally:
+            if browser is not None:
+                try:
+                    browser.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+
 def _saved_cast_payload(scene: dict[str, Any]) -> dict[str, Any]:
     """The drawing style and the name of every saved (library) character on this scene, for the page: {"styles": {id: style}, "names": {id: name}}."""
     c = scene.get("cast") or {}
@@ -143,15 +172,8 @@ def render_video(
     if any("cast" not in sc for sc in scenes):
         cast_mod.assign(scenes)  # whoever called us without a cast still gets characters and backdrops
 
+    intro = cast_mod.intros(cast_mod.cast_sheet(scenes))  # first appearance of each character: a name tag with their role
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(**launch_kwargs)
-        page = browser.new_page(viewport={"width": resolution[0], "height": resolution[1]})
-        page.goto(TEMPLATE_PATH.as_uri())
-        page.wait_for_function("window.renderFrame !== undefined && window.drawCharacter !== undefined && window.BACKDROPS !== undefined")
-        page.evaluate("document.fonts.load('90px Shout')")
-        page.evaluate("document.fonts.load('700 66px HindCap', 'क')")
-
-        intro = cast_mod.intros(cast_mod.cast_sheet(scenes))  # first appearance of each character: a name tag with their role
         for i, scene in enumerate(scenes):
             image = _data_uri(scene.get("image_path")) or scene.get("image") or ""
             payload = {**{k: v for k, v in scene.items() if k != "image_path"}, "image": image, "index": i, "total": len(scenes), "beats": time_beats(scene),
@@ -159,10 +181,15 @@ def render_video(
             payload.update(_saved_cast_payload(scene))
             payload["intro"] = intro.get(i + 1, {})
             scene_mp4 = work_dir / f"scene_{i:02d}" / "scene.mp4"
-            _stream_scene(page, payload, Path(scene["audio_path"]), fps, scene_mp4, float(scene["duration_seconds"]) + TAIL_PAD_SECONDS)
-            scene_videos.append(scene_mp4)
 
-        browser.close()
+            def work(page: Any, attempt: int) -> None:
+                data = {**payload, "image": ""} if attempt == SCENE_TRIES else payload  # last try: without the photo, on the animated backdrop
+                _stream_scene(page, data, Path(scene["audio_path"]), fps, scene_mp4, float(scene["duration_seconds"]) + TAIL_PAD_SECONDS)
+
+            _with_fresh_browser(pw, launch_kwargs, resolution, TEMPLATE_PATH,
+                                "window.renderFrame !== undefined && window.drawCharacter !== undefined && window.BACKDROPS !== undefined",
+                                ["document.fonts.load('90px Shout')", "document.fonts.load('700 66px HindCap', 'क')"], work, f"Scene {i + 1}")
+            scene_videos.append(scene_mp4)
 
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     _concat_videos(scene_videos, out_mp4, work_dir)
@@ -215,11 +242,6 @@ def render_story(
     last_kind = "next" if (meta["parts_total"] > 1 and meta["part"] < meta["parts_total"]) else "moral"
     scene_videos: list[Path] = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(**launch_kwargs)
-        page = browser.new_page(viewport={"width": resolution[0], "height": resolution[1]})
-        page.goto(STORY_TEMPLATE_PATH.as_uri())
-        page.wait_for_function("window.renderFrame !== undefined")
-        page.evaluate("Promise.all([document.fonts.load('700 80px HindDev', 'कथा'), document.fonts.load('600 40px HindDev', 'कथा'), document.fonts.load('700 40px HindLat', 'Part 1'), document.fonts.load('400 100px TiroDev', 'कथा')])")
         for i, scene in enumerate(scenes):
             prev = scenes[i - 1] if i else None
             is_last = i == len(scenes) - 1
@@ -229,16 +251,22 @@ def render_story(
                 "captions": scene.get("captions", []), "end_kind": last_kind if is_last else "none", "end_seconds": END_CARD_SECONDS, **meta,
             }
             frames_dir = work_dir / f"scene_{i:02d}" / "frames"
-            frames_dir.mkdir(parents=True, exist_ok=True)
-            page.evaluate("setScene", payload)
-            for f in range(max(1, math.ceil(lengths[i] * fps))):
-                page.evaluate(f"renderFrame({f / fps})")
-                page.screenshot(path=str(frames_dir / f"frame_{f:05d}.jpg"), type="jpeg", quality=92)
+
+            def work(page: Any, attempt: int) -> None:
+                shutil.rmtree(frames_dir, ignore_errors=True)
+                frames_dir.mkdir(parents=True, exist_ok=True)
+                page.evaluate("setScene", payload)
+                for f in range(max(1, math.ceil(lengths[i] * fps))):
+                    page.evaluate(f"renderFrame({f / fps})")
+                    page.screenshot(path=str(frames_dir / f"frame_{f:05d}.jpg"), type="jpeg", quality=92)
+
+            _with_fresh_browser(pw, launch_kwargs, resolution, STORY_TEMPLATE_PATH, "window.renderFrame !== undefined",
+                                ["Promise.all([document.fonts.load('700 80px HindDev', 'कथा'), document.fonts.load('600 40px HindDev', 'कथा'), document.fonts.load('700 40px HindLat', 'Part 1'), document.fonts.load('400 100px TiroDev', 'कथा')])"],
+                                work, f"Scene {i + 1}")
             scene_mp4 = work_dir / f"scene_{i:02d}" / "scene.mp4"
             _assemble_scene_video(frames_dir=frames_dir, audio_path=Path(scene["audio_path"]), fps=fps, out_mp4=scene_mp4, seconds=lengths[i])
             scene_videos.append(scene_mp4)
             shutil.rmtree(frames_dir, ignore_errors=True)
-        browser.close()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     _concat_videos(scene_videos, out_mp4, work_dir)
     return out_mp4

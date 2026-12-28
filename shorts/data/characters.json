@@ -132,13 +132,15 @@
         "kind": "human"
       },
       "first_seen": "2026-12-24",
-      "last_used": "2026-12-25",
-      "appearances": 4,
+      "last_used": "2026-12-28",
+      "appearances": 6,
       "topics": [
         "James Gunn's Superman suit and the Kingdom Come theory",
         "Hidden meaning behind the new Green Lantern logo reveal",
         "Wolverine's Adamantium Claws versus Black Panther's Vibranium Suit",
-        "Juggernaut vs. The Blob: Marvel's Ultimate Physics Paradox Solved"
+        "Juggernaut vs. The Blob: Marvel's Ultimate Physics Paradox Solved",
+        "The tragic comic book origin of Bucky Barnes as Winter Soldier",
+        "Agatha Harkness as Scarlet Witch's secret mentor in the MCU"
       ]
     },
     {
@@ -202,10 +204,351 @@
         "kind": "human"
       },
       "first_seen": "2026-12-24",
-      "last_used": "2026-12-24",
+      "last_used": "2026-12-28",
+      "appearances": 3,
+      "topics": [
+        "Hidden meaning behind the new Green Lantern logo reveal",
+        "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi",
+        "Is Vision secretly tethering Wanda's grief in Agatha All Along?"
+      ]
+    },
+    {
+      "id": "weaver",
+      "name": "Weaver",
+      "hindi": "बुनकर",
+      "kind": "created",
+      "role": "An ancient textile archivist who wants to uncover the true origin of sentient magical garments.",
+      "personality": "['obsessive', 'hushed', 'methodical', 'enigmatic']",
+      "speech": "Short, fragmented sentences that often end with a question about threads or patterns.",
+      "voice": "Soft, raspy, whispers like rustling fabric.",
+      "voice_tone": [
+        "hushed",
+        "serious",
+        "curious"
+      ],
+      "expressions": "Narrowed eyes that constantly scan the environment as if reading invisible embroidery.",
+      "relations": "A mysterious consultant who provides Glyph with obscure archival data.",
+      "catchphrase": "Taana-baana sab jhoot hai.",
+      "use_for": "Deep dives into magical artifacts and ancient, hidden lore.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Pale with intricate, faint geometric lines tattooed around the eyes.",
+        "build": "Slender and hunched.",
+        "hair": "Long, silver-white hair tied in a loose, messy braid.",
+        "attire": "A layered, oversized patchwork tunic made of mismatched, dull-colored fabrics.",
+        "ornaments": "A heavy iron needle worn as a necklace pendant.",
+        "signature": "Constant fidgeting with invisible threads.",
+        "colors": "Muted earth tones like slate gray, brown, and charcoal."
+      },
+      "look": "Pale with intricate, faint geometric lines tattooed around the eyes. Slender and hunched. hair: Long, silver-white hair tied in a loose, messy braid. wearing A layered, oversized patchwork tunic made of mismatched, dull-colored fabrics. ornaments: A heavy iron needle worn as a necklace pendant. always with Constant fidgeting with invisible threads. key colours: Muted earth tones like slate gray, brown, and charcoal.",
+      "style": {
+        "skin": "#dcdcdc",
+        "hair": "#e0e0e0",
+        "hairStyle": "long",
+        "suit": "#555555",
+        "suit2": "#404040",
+        "trim": "#808080",
+        "boots": "#333333",
+        "cape": null,
+        "mask": null,
+        "emblem": "star",
+        "eyes": "normal",
+        "brow": "#e0e0e0",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "robe",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "necklace",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-26",
+      "last_used": "2026-12-26",
+      "appearances": 2,
+      "topics": [
+        "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi",
+        "The hidden sentient nature of the Eye of Agamotto"
+      ]
+    },
+    {
+      "id": "chronos",
+      "name": "Chronos",
+      "hindi": "क्रोनोस",
+      "kind": "created",
+      "role": "A temporal scholar who studies the consciousness of ancient magical relics to prevent reality collapse.",
+      "personality": "['analytical', 'distant', 'rhythmic', 'observant']",
+      "speech": "Uses precise, measured sentences with long pauses between clauses as if reading a clock.",
+      "voice": "Deep, resonant, steady, and slightly metallic echo.",
+      "voice_tone": [
+        "serious",
+        "hushed",
+        "reverent"
+      ],
+      "expressions": "Barely moves facial muscles, preferring to tilt his head with mechanical precision.",
+      "relations": "Acts as a cold, intellectual foil to Weaver's obsessive nature.",
+      "catchphrase": "Time watch karta hai.",
+      "use_for": "When discussing the history of magical items or temporal mechanics.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Angular with sharp cheekbones",
+        "build": "slim",
+        "hair": "Slicked back silver hair",
+        "attire": "Dark indigo high-collared coat",
+        "ornaments": "A complex brass compass necklace",
+        "signature": "Glowing blue geometric tattoos on his neck",
+        "colors": "Indigo, brass, and silver"
+      },
+      "look": "Angular with sharp cheekbones. slim. hair: Slicked back silver hair. wearing Dark indigo high-collared coat. ornaments: A complex brass compass necklace. always with Glowing blue geometric tattoos on his neck. key colours: Indigo, brass, and silver.",
+      "style": {
+        "skin": "#e0d8c3",
+        "hair": "#c0c0c0",
+        "hairStyle": "short",
+        "suit": "#191970",
+        "suit2": "#00008b",
+        "trim": "#b8860b",
+        "boots": "#000000",
+        "cape": null,
+        "mask": null,
+        "emblem": "star",
+        "eyes": "glow",
+        "brow": "#c0c0c0",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "necklace",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-26",
+      "last_used": "2026-12-28",
+      "appearances": 3,
+      "topics": [
+        "The hidden sentient nature of the Eye of Agamotto",
+        "The tragic comic origin of Juggernaut's power",
+        "Is Mjolnir a sentient tracker for Hela?"
+      ]
+    },
+    {
+      "id": "echo",
+      "name": "Echo Vane",
+      "hindi": "इको वेन",
+      "kind": "created",
+      "role": "A tactical analyst who specializes in reading the body language of soldiers to identify hidden psychological triggers.",
+      "personality": "['observant', 'stoic', 'analytical', 'empathetic']",
+      "speech": "Short, precise sentences; avoids filler words; uses military shorthand.",
+      "voice": "low, measured, and calm with resonance",
+      "voice_tone": [
+        "serious",
+        "dramatic",
+        "hushed"
+      ],
+      "expressions": "Her eyes remain unblinking and focused, rarely showing emotion beyond a subtle tightening of her jaw.",
+      "relations": "Works closely with Shade to deconstruct the trauma of reformed villains.",
+      "catchphrase": "Sach toh yehi hai.",
+      "use_for": "When the topic requires a deep dive into psychological trauma or combat-induced behavioral changes.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "angular and sharp with pale skin",
+        "build": "slim",
+        "hair": "short, slate-grey buzz cut",
+        "attire": "high-collared charcoal tactical turtleneck",
+        "ornaments": "a single silver earpiece",
+        "signature": "a faint, jagged vertical scar over the left eyebrow",
+        "colors": "charcoal, silver, and deep slate"
+      },
+      "look": "angular and sharp with pale skin. slim. hair: short, slate-grey buzz cut. wearing high-collared charcoal tactical turtleneck. ornaments: a single silver earpiece. always with a faint, jagged vertical scar over the left eyebrow. key colours: charcoal, silver, and deep slate.",
+      "style": {
+        "skin": "#d3d3d3",
+        "hair": "#708090",
+        "hairStyle": "short",
+        "suit": "#36454f",
+        "suit2": "#2f4f4f",
+        "trim": "#c0c0c0",
+        "boots": "#000000",
+        "cape": null,
+        "mask": null,
+        "emblem": "claw",
+        "eyes": "normal",
+        "brow": "#708090",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "suit",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "none",
+        "mark": "scar",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-27",
+      "last_used": "2026-12-27",
+      "appearances": 2,
+      "topics": [
+        "The tragic comic book origin of Bucky Barnes as Winter Soldier",
+        "The tragic comic origin of Juggernaut's power"
+      ]
+    },
+    {
+      "id": "vak",
+      "name": "Vak",
+      "hindi": "वाक",
+      "kind": "created",
+      "role": "An interdimensional relic-scavenger who hunts for cursed artifacts to keep them out of mortal hands.",
+      "personality": "['cautious', 'morbid', 'observant', 'guarded']",
+      "speech": "Short, fragmented sentences; often whispers as if being watched.",
+      "voice": "Raspy, low, and echoes like stone grinding.",
+      "voice_tone": [
+        "hushed",
+        "serious",
+        "urgent"
+      ],
+      "expressions": "His eyes dart around constantly, rarely focusing on one spot for more than a second.",
+      "relations": "Acts as an uneasy consultant to Chronos regarding the history of dark magical objects.",
+      "catchphrase": "Sawaal khatam, khatra shuru.",
+      "use_for": "When discussing the dangerous origins or side effects of magical items.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "shade",
+      "appearance": {
+        "face": "Sharp, angular features with a deep vertical scar running over the left eye.",
+        "build": "Lean and wiry.",
+        "hair": "Shaved sides with a long, thin, grey-streaked ponytail.",
+        "attire": "A tattered, high-collared charcoal trench coat over a dark tactical harness.",
+        "ornaments": "A series of small, rusted iron rings hanging from his left ear.",
+        "signature": "Always carries a leather-bound, chained pouch at his hip.",
+        "colors": "Charcoal, rust orange, and deep slate."
+      },
+      "look": "Sharp, angular features with a deep vertical scar running over the left eye. Lean and wiry. hair: Shaved sides with a long, thin, grey-streaked ponytail. wearing A tattered, high-collared charcoal trench coat over a dark tactical harness. ornaments: A series of small, rusted iron rings hanging from his left ear. always with Always carries a leather-bound, chained pouch at his hip. key colours: Charcoal, rust orange, and deep slate.",
+      "style": {
+        "skin": "#d2b48c",
+        "hair": "#4a4a4a",
+        "hairStyle": "ponytail",
+        "suit": "#36454f",
+        "suit2": "#2f4f4f",
+        "trim": "#cc5500",
+        "boots": "#36454f",
+        "cape": null,
+        "mask": null,
+        "emblem": "claw",
+        "eyes": "glow",
+        "brow": "#4a4a4a",
+        "glasses": false,
+        "prop": null,
+        "beard": "stubble",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "none",
+        "mark": "scar",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-27",
+      "last_used": "2026-12-27",
       "appearances": 1,
       "topics": [
-        "Hidden meaning behind the new Green Lantern logo reveal"
+        "The tragic comic origin of Juggernaut's power"
+      ]
+    },
+    {
+      "id": "aura",
+      "name": "Aura",
+      "hindi": "आभा",
+      "kind": "created",
+      "role": "A spectral medium who tracks emotional residue left behind by powerful reality-warpers.",
+      "personality": "['ethereal', 'sensitive', 'melancholy', 'focused']",
+      "speech": "Uses soft, melodic sentences with frequent pauses for emphasis, often speaking in riddles.",
+      "voice": "Whispery, haunting, and layered with soft echoes.",
+      "voice_tone": [
+        "hushed",
+        "sad",
+        "serious"
+      ],
+      "expressions": "Her eyes cloud over with a milky white glow when she senses magical residue.",
+      "relations": "Works closely with Glyph to interpret the emotional weight behind the symbols.",
+      "catchphrase": "Dukh ka saaya, sach hai.",
+      "use_for": "When the topic involves emotional trauma, lingering ghosts, or grief-based magic.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "shade",
+      "appearance": {
+        "face": "Pale, delicate features with faint, swirling silver markings near the temples.",
+        "build": "Slender and graceful.",
+        "hair": "Long, flowing, translucent white hair that appears to float.",
+        "attire": "A layered, tattered silk robe in deep indigo and charcoal.",
+        "ornaments": "Floating silver geometric rings orbiting her wrists.",
+        "signature": "Leaves a faint trail of sparkling mist wherever she stands.",
+        "colors": "Indigo, silver, and charcoal grey."
+      },
+      "look": "Pale, delicate features with faint, swirling silver markings near the temples. Slender and graceful. hair: Long, flowing, translucent white hair that appears to float. wearing A layered, tattered silk robe in deep indigo and charcoal. ornaments: Floating silver geometric rings orbiting her wrists. always with Leaves a faint trail of sparkling mist wherever she stands. key colours: Indigo, silver, and charcoal grey.",
+      "style": {
+        "skin": "#e0e0e0",
+        "hair": "#f0f8ff",
+        "hairStyle": "long",
+        "suit": "#1a1a2e",
+        "suit2": "#4b0082",
+        "trim": "#c0c0c0",
+        "boots": "#0f0f1a",
+        "cape": null,
+        "mask": null,
+        "emblem": "star",
+        "eyes": "glow",
+        "brow": "#f0f8ff",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "robe",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "necklace",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-28",
+      "last_used": "2026-12-28",
+      "appearances": 1,
+      "topics": [
+        "Is Vision secretly tethering Wanda's grief in Agatha All Along?"
       ]
     }
   ]

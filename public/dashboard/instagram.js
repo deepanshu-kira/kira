@@ -5,7 +5,7 @@
 
 const igState = { kind: 'image', open: null, seed: '', seedKind: '', sort: 'latest', make: 'photo' };
 const IG_MAKE = [['photo', 'Photo banao'], ['reel', 'Reel banao'], ['link', 'Link se post']];
-const IG_SECTIONS = [['aaj', 'Aaj'], ['banao', 'Banao'], ['queue', 'Queue'], ['posts', 'Posts'], ['lucky', 'Lucky draw'], ['reply', 'Auto-reply'], ['account', 'Account'], ['analysis', 'Analysis']];
+const IG_SECTIONS = [['aaj', 'Aaj'], ['reels', 'Reels'], ['banao', 'Banao'], ['queue', 'Queue'], ['posts', 'Posts'], ['lucky', 'Lucky draw'], ['reply', 'Auto-reply'], ['account', 'Account'], ['analysis', 'Analysis']];
 const IG_TAG_RE = /#[\p{L}\p{N}_]+/gu;
 const IG_TAGS_DEFAULT = [
   { n: 'Brand', t: '#scaleara' },
@@ -142,6 +142,7 @@ async function instagramTab(v) {
   const seg = el('div', { class: 'seg ig-seg', role: 'tablist', 'aria-label': 'Instagram sections' });
   const secs = {
     aaj: () => igDailyCard(refresh),
+    reels: () => igReelsCard(d.media || [], d.media_error, (k) => go(k)),
     banao: async () => igBanao(refresh),
     queue: () => igQueueCard(refresh),
     posts: async () => igPostsCard(d.media || [], d.media_error, p, (k) => go(k)),
@@ -162,6 +163,30 @@ async function instagramTab(v) {
   for (const [k, label] of IG_SECTIONS) seg.append(el('button', { type: 'button', role: 'tab', 'data-v': k, onclick: () => go(k) }, label));
   v.append(seg, body);
   await go(store.get('ig_sec', 'aaj'));
+}
+
+// Reels in one place: next time, make one, and how each reel did (reach/share/save come from the twice-daily analysis, so no extra Instagram calls).
+async function igReelsCard(media, err, go) {
+  let g = null; try { g = await getJson('/growth'); } catch { g = null; }
+  const s = g && g.report && g.report.ig && g.report.ig.stats;
+  const known = new Map(((s && s.reels) || []).map((r) => [String(r.id), r]));
+  const reels = media.filter((m) => igKind(m) === 'Reel');
+  const reach = [...known.values()].map((r) => r.reach).filter((x) => typeof x === 'number');
+  const top = reach.length ? Math.max(...reach) : 0;
+  return el('div', { class: 'stack' }, [
+    card('video', 'Reels', [
+      gTiles([['Reel ke samay (IST)', s && s.reelTimes.length ? s.reelTimes.join(', ') : '-'], ['Haal ki reels', igNum(reels.length)], ['Median reach', gNum(s ? s.reach : null), 'sab posts'], ['Best reel reach', top ? gNum(top) : '-']]),
+      el('div', { class: 'row' }, [igButton('Reel banao', async () => { igState.seedKind = 'reel'; await go('banao'); }, 'pri', 'video'), igButton('Poori analysis', async () => go('analysis'), 'ghost', 'trending')]),
+      s ? null : el('p', { class: 'dim' }, 'Reach ke numbers agli analytics jaanch ke baad dikhenge (Analysis > Abhi jaancho).'),
+    ], null, 'hl'),
+    card('camera', 'Har reel ka haal', reels.length ? el('div', { class: 'list' }, reels.map((m) => {
+      const r = known.get(String(m.id)), link = igSafeLink(m.link);
+      return el('div', { class: 'li' }, el('div', { class: 'body grow' }, el('b', {}, String(m.caption || 'Bina caption').split('\n')[0].slice(0, 70)),
+        el('div', { class: 'faint' }, `${when(m.ts)} · like ${igNum(m.likes)} · comment ${igNum(m.comments)}` + (r ? ` · reach ${gNum(r.reach)} · share ${gNum(r.shares)} · save ${gNum(r.saved)}` : '')),
+        top && r && r.reach ? el('div', { class: 'g-meter' }, el('i', { style: `width:${Math.round((r.reach / top) * 100)}%` })) : null),
+        link ? el('a', { class: 'btn sm', href: link, target: '_blank', rel: 'noopener noreferrer' }, icon('external')) : null);
+    })) : el('p', { class: 'dim' }, err || 'Abhi koi reel nahi mili.')),
+  ]);
 }
 
 // v5.24 weekly lucky draw: Boss's own switch and buttons. Entries live on the website (scaleara.in/admin/luckydraw); KIRA only checks the Instagram comments and asks the website to pick one winner.

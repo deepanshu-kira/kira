@@ -18,11 +18,11 @@ const MAX_LEN = 700;
 
 export interface AlertOpts { everyMs?: number; /** bypass the dedupe (recovery notices, tests) */ force?: boolean }
 
-export const cleanAlert = (t: string): string => t
+export const cleanAlert = (t: string, max = MAX_LEN): string => t
   .replace(/AIza[0-9A-Za-z_\-]{20,}/g, '[key]')                 // Google API keys
   .replace(/\b(gsk|nvapi|sk)[-_][0-9A-Za-z_\-]{16,}/g, '[key]')  // Groq / NVIDIA / OpenAI-style keys
   .replace(/bot\d{6,}:[0-9A-Za-z_\-]{20,}/g, 'bot[token]')       // Telegram bot token inside a URL
-  .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_LEN);
+  .replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
 
 async function telegramSend(env: Env, text: string): Promise<boolean> {
   if (!env.TELEGRAM_BOT_TOKEN || !env.OWNER_CHAT_ID) return false;
@@ -74,6 +74,11 @@ export async function alertBoss(env: Env, key: string, text: string, opts: Alert
 /** Good news after a problem (always sent, never deduped). */
 export async function tellBoss(env: Env, text: string): Promise<boolean> {
   try { return (await telegramSend(env, cleanAlert(`✅ KIRA (${clock12()} IST)\n${text}`))) || (await phoneBackup(env, text)); } catch { return false; }
+}
+
+/** A scheduled report: longer than an alert (Telegram allows 4096 characters). */
+export async function sendReport(env: Env, text: string): Promise<boolean> {
+  try { const body = cleanAlert(text, 3500); return (await telegramSend(env, body)) || (await phoneBackup(env, body)); } catch { return false; }
 }
 
 /** Waits for an alert for at most `ms`, so a request that is about to fail still answers quickly. */

@@ -45,7 +45,7 @@ export async function dispatch(env: Env): Promise<void> {
   // v5.17 Instagram: due scheduled posts, Boss's own comment-reply rules, token refresh, Monday report (one settings read when Instagram is not connected).
   await igTick(env).catch((e) => console.error('instagram tick failed', String(e).slice(0, 160)));
 
-  // Reach analysis and its bounded fixes, once a day.
+  // Reach analysis, its bounded fixes and the Telegram report, twice a day (9 AM and 9 PM IST).
   await growthTick(env).catch((e) => console.error('growth tick failed', String(e).slice(0, 160)));
 
   // Reminders first: they are time-critical and always audible, even in quiet hours (Boss asked for that exact time).

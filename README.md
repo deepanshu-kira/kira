@@ -1,3 +1,5 @@
+> **v5.26.0:** Short render crash theek (tasveer chhoti + naye browser mein dobara try). Analytics roz 9 AM aur 9 PM IST, report Telegram + dashboard par. Shorts tab ke sections, Instagram mein naya **Reels** section. Deploy: `npx wrangler deploy`; `shorts/` GitHub par push karo.
+
 > **Audit fixes:** cron ka ek chhota step fail ho to reminders ab nahi rukte; Shorts workflow ko dobara chalane (Re-run) par queue cache ab save hota hai; `hono` security update. **Karna padega:** `npm ci` phir `npx wrangler deploy`.
 
 > **Shorts state.json fix:** git conflict se toota `shorts/data/*.json` ab apne-aap repair hota hai (dono taraf ke records bachakar) aur workflow toota file commit nahi karta. Code: `shorts/engine/safejson.py`. Zip copy karne ke baad `git checkout HEAD -- shorts/data` chalao, taaki bot ka naya record purani copy se na dabe.

@@ -1,3 +1,4 @@
+import { getSetting } from '../db.ts';
 import type { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { alertMin, applyAll, getJob, isStatus, jobCounts, listJobs, setStatus, setStatusMany } from '../jobs/store.ts';
@@ -165,6 +166,7 @@ export function mountShorts(app: App): void {
     return c.json({
       today, theme: THEMES[dayOf(today)], done, list, streak: streak([...new Set(all.filter((s) => !s.dry_run).map((s) => s.ist_day))], today),
       can_trigger: dispatchConfigured(c.env), themes: THEMES, ideas, queue,
+      slots: ((await getSetting(c.env, 'shorts_slots')) || '13:00,19:00').split(',').map((x) => x.trim()).filter(Boolean),
     });
   });
 

@@ -1,6 +1,7 @@
 import type { Env } from '../types.ts';
 import { audit, getSetting, setSetting } from '../db.ts';
-import { tellBoss } from '../alert.ts';
+import { sendReport } from '../alert.ts';
+import { digest, igStats, runSlot, ytStats, type IgStats, type Snapshot, type YtStats } from './digest.ts';
 import { analyticsQuery, myUploads } from '../google/ytx.ts';
 import { igMedia, igMediaInsights, igProfile } from '../instagram/api.ts';
 import { dailyCfg } from '../instagram/daily.ts';
@@ -10,8 +11,8 @@ import { istDateKey } from '../lib/time.ts';
 import { analyzeIg, analyzeYt, COOLDOWN_MS, istHour, type Finding, type IgPost, type YtVid } from './rules.ts';
 
 export interface Change { at: number; platform: 'yt' | 'ig'; key: string; from: string | null; to: string; why: string; undone?: boolean }
-export interface Part { findings: Finding[]; error?: string }
-export interface Report { at: number; yt: Part; ig: Part }
+export interface Part<S = unknown> { findings: Finding[]; stats?: S; error?: string }
+export interface Report { at: number; yt: Part<YtStats>; ig: Part<IgStats> }
 
 const load = async <T>(env: Env, key: string, fallback: T): Promise<T> => { try { return JSON.parse((await getSetting(env, key)) || '') as T; } catch { return fallback; } };
 export const changes = (env: Env): Promise<Change[]> => load<Change[]>(env, 'growth_log', []);
@@ -23,8 +24,8 @@ export async function tuning(env: Env): Promise<{ seconds?: number; hook?: boole
   return { ...(s >= 25 && s <= 45 ? { seconds: s } : {}), ...((await getSetting(env, 'tune_hook')) === 'strong' ? { hook: true } : {}), ...((await getSetting(env, 'tune_cta')) === 'strong' ? { cta: true } : {}) };
 }
 
-async function youtube(env: Env, now: number): Promise<Finding[]> {
-  const vids: YtVid[] = (await myUploads(env, 30)).map((v) => ({ id: v.id, publishedAt: v.publishedAt, privacy: v.privacy, durationSec: v.durationSec, views: v.views, likes: v.likes, comments: v.comments }));
+async function youtube(env: Env, now: number): Promise<Part<YtStats>> {
+  const vids: (YtVid & { title?: string })[] = (await myUploads(env, 30)).map((v) => ({ id: v.id, title: v.title, publishedAt: v.publishedAt, privacy: v.privacy, durationSec: v.durationSec, views: v.views, likes: v.likes, comments: v.comments }));
   try { // watch % and engaged views; without the Analytics permission the other checks still run
     const q = (metrics: string) => analyticsQuery(env, { start: now - 90 * 86_400_000, end: now, metrics, dimensions: 'video', sort: '-views', max: 50 });
     let r = await q('views,averageViewPercentage,engagedViews');
@@ -38,19 +39,19 @@ async function youtube(env: Env, now: number): Promise<Finding[]> {
     }
   } catch (e) { console.error('growth: analytics', String(e).slice(0, 160)); }
   const slots = ((await getSetting(env, 'shorts_slots')) || '13:00,19:00').split(',').map((x) => x.trim()).filter(Boolean);
-  return analyzeYt(vids, { seconds: Number(await getSetting(env, 'tune_short_seconds')) || 35, slots }, now);
+  return { findings: analyzeYt(vids, { seconds: Number(await getSetting(env, 'tune_short_seconds')) || 35, slots }, now), stats: ytStats(vids, now) };
 }
 
-async function instagram(env: Env, now: number): Promise<Finding[]> {
-  if (!(await igStatus(env)).connected) return [{ id: 'ig_off', level: 'info', title: 'Instagram juda nahi hai', why: 'Numbers nahi mil sakte.', todo: 'Instagram > Account se jodo.' }];
+async function instagram(env: Env, now: number): Promise<Part<IgStats>> {
+  if (!(await igStatus(env)).connected) return { findings: [{ id: 'ig_off', level: 'info', title: 'Instagram juda nahi hai', why: 'Numbers nahi mil sakte.', todo: 'Instagram > Account se jodo.' }] };
   const cfg = await dailyCfg(env);
   const [profile, media] = await Promise.all([igProfile(env), igMedia(env, 14)]); // 14: the free plan limits calls per run
-  const posts: IgPost[] = [];
+  const posts: (IgPost & { id: string; link?: string })[] = [];
   for (const m of media) {
     const i = await igMediaInsights(env, m.id);
-    posts.push({ ts: m.ts, product: m.product, caption: m.caption, likes: m.likes, comments: m.comments, reach: i.reach, shares: i.shares, saved: i.saved });
+    posts.push({ id: m.id, link: m.link, ts: typeof m.ts === 'number' ? m.ts : Date.parse(String(m.ts)), product: m.product, caption: m.caption, likes: m.likes, comments: m.comments, reach: i.reach, shares: i.shares, saved: i.saved });
   }
-  return analyzeIg(posts, { on: cfg.on, reels: cfg.reels, reelTimes: cfg.reelTimes, followers: profile.followers }, now);
+  return { findings: analyzeIg(posts, { on: cfg.on, reels: cfg.reels, reelTimes: cfg.reelTimes, followers: profile.followers }, now), stats: igStats(posts, profile.followers, cfg.reelTimes, now) };
 }
 
 /** At most one change per platform per run, and one per setting per COOLDOWN. */
@@ -73,15 +74,20 @@ async function apply(env: Env, report: Report, now: number): Promise<Change[]> {
   return made;
 }
 
-export async function runGrowth(env: Env, now = Date.now()): Promise<{ report: Report; made: Change[] }> {
-  const part = async (fn: () => Promise<Finding[]>): Promise<Part> => {
-    try { return { findings: await fn() }; } catch (e) { return { findings: [], error: friendlyError(e) ?? 'Numbers nahi mil paye.' }; }
+export const history = (env: Env): Promise<Snapshot[]> => load<Snapshot[]>(env, 'growth_history', []);
+
+export async function runGrowth(env: Env, now = Date.now()): Promise<{ report: Report; made: Change[]; sent: boolean }> {
+  const part = async <S>(fn: () => Promise<Part<S>>): Promise<Part<S>> => {
+    try { return await fn(); } catch (e) { return { findings: [], error: friendlyError(e) ?? 'Numbers nahi mil paye.' }; }
   };
   const report: Report = { at: now, yt: await part(() => youtube(env, now)), ig: await part(() => instagram(env, now)) };
   await setSetting(env, 'growth_report', JSON.stringify(report));
   const made = (await autoOn(env)) ? await apply(env, report, now) : [];
-  if (made.length) await tellBoss(env, `Reach sudhaar lagaya:\n${made.map((c) => `- ${c.why} -> ${c.key} = ${c.to.slice(0, 60)}`).join('\n')}\nWapas lene ke liye dashboard > Analysis > Undo.`);
-  return { report, made };
+  const past = await history(env), y = report.yt.stats, i = report.ig.stats;
+  const snap: Snapshot = { at: now, ytViews: y?.views ?? null, ytMedian: y?.median ?? null, igReach: i?.reach ?? null, followers: i?.followers ?? null };
+  await setSetting(env, 'growth_history', JSON.stringify([snap, ...past].slice(0, 28))); // two weeks
+  const sent = await sendReport(env, digest(report, past[0], made));
+  return { report, made, sent };
 }
 
 export async function undo(env: Env, at: number, key: string): Promise<boolean> {
@@ -96,11 +102,10 @@ export async function undo(env: Env, at: number, key: string): Promise<boolean> 
 
 export const report = (env: Env): Promise<Report | null> => load<Report | null>(env, 'growth_report', null);
 
-/** Once a day, after 9 AM IST. */
+/** Twice a day: after 9 AM and after 9 PM IST. */
 export async function growthTick(env: Env, now = Date.now()): Promise<void> {
-  if (istHour(now) < 9) return;
-  const day = istDateKey(new Date(now));
-  if ((await getSetting(env, 'growth_day')) === day) return;
-  await setSetting(env, 'growth_day', day);
+  const slot = runSlot(istDateKey(new Date(now)), istHour(now));
+  if (!slot || (await getSetting(env, 'growth_day')) === slot) return;
+  await setSetting(env, 'growth_day', slot);
   await runGrowth(env, now);
 }

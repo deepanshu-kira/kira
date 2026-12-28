@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import re
+import subprocess
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -95,7 +96,18 @@ def _fetch_one(scene, i, work_dir, key):
     mime_ext = ".png" if blob[:4] == b"\x89PNG" else ".jpg"
     path = work_dir / f"bg_{i:02d}{mime_ext}"
     path.write_bytes(blob)
-    return i, str(path), credit
+    return i, str(_shrink(path)), credit
+
+
+def _shrink(path):
+    """Cuts a picture to 1440x2560 (all a 1080x1920 frame with zoom can show). Huge originals can crash the render tab. Keeps the original if ffmpeg cannot read it."""
+    out = path.with_name(path.stem + "_fit.jpg")
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-vf", "scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560", "-frames:v", "1", "-q:v", "3", str(out)]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return path
+    return out
 
 
 def add_images(scenes, work_dir, key):

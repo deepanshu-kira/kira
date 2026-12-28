@@ -246,8 +246,30 @@ async function shortsTab(v) {
   const d = await getJson('/shorts');
   if (d.error) return v.append(card('video', 'Roz ka Short', el('p', { class: 'dim' }, d.error)));
   const done = d.done;
+  let g = null; try { g = await getJson('/growth'); } catch { g = null; }
+  const yt = g && g.report && g.report.yt && g.report.yt.stats;
+  // next public time, from the IST slots
+  const ist = new Date(Date.now() + 5.5 * 3600000), nowMin = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const slots = (d.slots || ['13:00', '19:00']).slice().sort();
+  const mins = slots.map((s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5)));
+  const at = mins.findIndex((m) => m > nowMin), wait = (at < 0 ? mins[0] + 1440 : mins[at]) - nowMin;
+  const box = { aaj: el('div', { class: 'stack' }), queue: el('div', { class: 'stack' }), ideas: el('div', { class: 'stack' }), history: el('div', { class: 'stack' }) };
+  const seg = el('div', { class: 'seg ig-seg', role: 'tablist', 'aria-label': 'Shorts sections' });
+  const show = (k) => {
+    if (!box[k]) k = 'aaj';
+    store.set('sh_sec', k);
+    for (const b of seg.children) { const on = b.dataset.v === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
+    for (const [key, node] of Object.entries(box)) node.hidden = key !== k;
+  };
+  for (const [k, label] of [['aaj', 'Aaj'], ['queue', `Queue (${(d.queue || []).length})`], ['ideas', `Ideas (${d.ideas.length})`], ['history', 'History']]) seg.append(el('button', { type: 'button', role: 'tab', 'data-v': k, onclick: () => show(k) }, label));
+  v.append(gTiles([
+    ['Agla public', slots[at < 0 ? 0 : at], `${Math.floor(wait / 60)} ghante ${wait % 60} min mein`],
+    ['Taiyaar Short', String((d.queue || []).length), (d.queue || []).length ? 'queue mein' : 'queue khali'],
+    ['7 din mein public', yt ? gNum(yt.week) : '-', d.streak ? `${d.streak} din lagataar` : ''],
+    ['Median views', yt ? gNum(yt.median) : '-', yt ? 'aakhri jaanch se' : 'Analysis mein jaancho'],
+  ]), seg, box.aaj, box.queue, box.ideas, box.history);
   const url = done && /^[\w-]{6,20}$/.test(done.video_id) ? 'https://youtu.be/' + done.video_id : '';
-  v.append(card('video', 'Aaj ka Short', [
+  box.aaj.append(card('video', 'Aaj ka Short', [
     el('div', { class: 'row' },
       el('span', { class: 'pill ' + (done ? 'ok' : '') }, el('i', { class: 'dot' }), done ? 'Ban gaya' : 'Abhi nahi bana'),
       el('span', { class: 'pill' }, 'Theme: ' + d.theme), d.streak ? el('span', { class: 'pill' }, `Lagataar ${d.streak} din`) : null),
@@ -269,7 +291,7 @@ async function shortsTab(v) {
   // ---- Shorts made in advance: finished, waiting for their upload (two per day, the first goes out next)
   const queue = d.queue || [];
   const slot = (i) => (queue[i].day === d.today ? 'Aaj' : queue[i].day.slice(5));
-  v.append(card('archive', `Aage ke liye taiyaar (${queue.length})`, [
+  box.queue.append(card('archive', `Aage ke liye taiyaar (${queue.length})`, [
     queue.length ? el('div', { class: 'list' }, queue.map((q, i) =>
       el('div', { class: 'li' },
         el('span', { class: 'pill' + (i === 0 ? ' ok' : '') }, slot(i)),
@@ -290,17 +312,17 @@ async function shortsTab(v) {
       if (a === 'ok' && !(await confirmDialog('Public karein?', r.title, 'Haan, public karo', false))) return;
       toast((await plPost(`/shorts/${r.id}/review/${a}`, {})).message); if (a !== 'redo') openTab('Shorts', true);
     };
-    v.append(card('video', 'Review karo', [el('b', {}, r.title),
+    box.aaj.append(card('video', 'Review karo', [el('b', {}, r.title),
       el('a', { class: 'btn sm', href: 'https://youtu.be/' + encodeURIComponent(r.video_id), target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Video dekho'),
       el('div', { class: 'row' }, plButton('Public karo', act('ok'), 'pri', 'check'), plButton('Dobara banao', act('redo'), '', 'refresh'), plButton('Reject', act('no'), 'ghost', 'x'))]));
   }
 
   const posted = (d.list || []).filter((x) => x.privacy === 'public' && !x.dry_run && x.video_id);
-  if (posted.length) v.append(card('check', `Posted (${posted.length})`, [el('div', { class: 'list' }, posted.map((r) =>
+  if (posted.length) box.history.append(card('check', `Posted (${posted.length})`, [el('div', { class: 'list' }, posted.map((r) =>
     el('div', { class: 'li' }, el('div', { class: 'body grow' }, el('b', {}, r.title), el('div', { class: 'faint' }, r.ist_day)),
       el('a', { class: 'btn sm', href: 'https://youtu.be/' + encodeURIComponent(r.video_id), target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Dekho'))))]));
 
-  v.append(voiceCard('short'));
+  box.ideas.append(voiceCard('short'));
 
   // ---- your own idea: make it now, or save it in the queue (the daily Short takes the oldest queued idea first, then the weekday theme)
   const idea = el('textarea', { rows: '4', maxlength: '1500', placeholder: 'Apna idea likho: ek line ya poora paragraph.\nJaise: "Infinity Gauntlet ke 3 hidden details jo log miss karte hain, theory ke taur par"', 'aria-label': 'Short ka idea' });
@@ -315,7 +337,7 @@ async function shortsTab(v) {
     const r = await plPost('/shorts/ideas', { text: idea.value });
     toast(r.duplicate ? 'Yeh idea pehle se queue mein hai' : `Queue mein gaya (${r.ideas.length} idea)`); idea.value = ''; openTab('Shorts', true);
   };
-  v.append(card('bulb', 'Apna idea do', d.can_trigger ? [
+  box.ideas.append(card('bulb', 'Apna idea do', d.can_trigger ? [
     el('p', { class: 'dim' }, 'Idea likhte hi KIRA usse brief, script, editor-pass aur 60 second ki jaanch se guzar ke Short banati hai. Khali chhodo to queue ka agla idea (nahi to aaj ka theme) use hota hai.'),
     field('Idea', idea), field('Theme (optional)', day),
     el('div', { class: 'row' }, plButton('Abhi banao', make(false), 'pri', 'zap'), plButton('Queue mein daalo', queueIdea, '', 'plus'), plButton('Test (upload nahi)', make(true), 'ghost', 'check')),
@@ -324,7 +346,7 @@ async function shortsTab(v) {
     field('Idea', idea), el('div', { class: 'row' }, plButton('Queue mein daalo', queueIdea, 'pri', 'plus')),
   ]));
 
-  v.append(card('archive', `Idea queue (${d.ideas.length})`, d.ideas.length ? el('div', { class: 'list' }, d.ideas.map((i, n) =>
+  box.ideas.append(card('archive', `Idea queue (${d.ideas.length})`, d.ideas.length ? el('div', { class: 'list' }, d.ideas.map((i, n) =>
     el('div', { class: 'li', style: 'flex-wrap:wrap' },
       el('div', { class: 'body grow', style: 'flex:1 1 14rem' }, el('b', {}, n === 0 ? `#${i.id} · agla Short` : `#${i.id}`), el('div', { class: 'dim', style: 'white-space:pre-wrap' }, i.text.length > 240 ? i.text.slice(0, 240) + '...' : i.text)),
       d.can_trigger ? plButton('Abhi banao', async () => {
@@ -334,15 +356,16 @@ async function shortsTab(v) {
       plButton('Hatao', async () => { await plPost(`/shorts/ideas/${i.id}/drop`, {}); openTab('Shorts', true); }, 'sm ghost', 'x'))))
     : empty('bulb', 'Queue khali hai', 'Ideas daalte jao: roz ka Short unhe ek-ek karke banayega. Queue khali ho to theme se banega.')));
 
-  v.append(card('calendar', 'Hafte ka plan', el('div', { class: 'list' }, Object.entries(d.themes).map(([k, t]) =>
+  box.queue.append(card('calendar', 'Hafte ka plan', el('div', { class: 'list' }, Object.entries(d.themes).map(([k, t]) =>
     el('div', { class: 'li' }, el('b', { style: 'width:3rem' }, k.toUpperCase()), el('div', { class: 'body grow' }, t), k === dayKeyOf(d.today) ? el('span', { class: 'pill ok' }, 'Aaj') : null))),
     btn('Theme badalne ka tareeka', () => toast('GitHub repo mein shorts/config/weekly_plan.json edit karo'), 'sm ghost')));
 
-  v.append(card('history', 'Pichhle Shorts', d.list.length ? el('div', { class: 'list' }, d.list.map((s) => {
+  box.history.append(card('history', 'Pichhle Shorts', d.list.length ? el('div', { class: 'list' }, d.list.map((s) => {
     const u = /^[\w-]{6,20}$/.test(s.video_id) ? 'https://youtu.be/' + s.video_id : '';
     return el('div', { class: 'li' }, el('div', { class: 'body grow' }, el('b', {}, s.title), el('div', { class: 'faint' }, `${when(s.ts)} · ${s.theme || ''}${s.dry_run ? ' · dry run' : ''}${s.privacy && s.privacy !== 'public' && !s.dry_run ? ' · ' + s.privacy : ''}`)),
       u ? el('a', { class: 'btn sm', href: u, target: '_blank', rel: 'noopener noreferrer' }, icon('external')) : null);
   })) : empty('video', 'Abhi koi Short record nahi', 'Pehla Short banne ke baad yahan dikhega.')));
+  show(store.get('sh_sec', 'aaj'));
 }
 function dayKeyOf(istDay) { return ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(istDay + 'T12:00:00+05:30').getUTCDay()]; }
 

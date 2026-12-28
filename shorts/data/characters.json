@@ -204,11 +204,12 @@
         "kind": "human"
       },
       "first_seen": "2026-12-24",
-      "last_used": "2026-12-26",
-      "appearances": 2,
+      "last_used": "2026-12-28",
+      "appearances": 3,
       "topics": [
         "Hidden meaning behind the new Green Lantern logo reveal",
-        "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi"
+        "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi",
+        "Is Vision secretly tethering Wanda's grief in Agatha All Along?"
       ]
     },
     {
@@ -481,6 +482,73 @@
       "appearances": 1,
       "topics": [
         "The tragic comic origin of Juggernaut's power"
+      ]
+    },
+    {
+      "id": "aura",
+      "name": "Aura",
+      "hindi": "आभा",
+      "kind": "created",
+      "role": "A spectral medium who tracks emotional residue left behind by powerful reality-warpers.",
+      "personality": "['ethereal', 'sensitive', 'melancholy', 'focused']",
+      "speech": "Uses soft, melodic sentences with frequent pauses for emphasis, often speaking in riddles.",
+      "voice": "Whispery, haunting, and layered with soft echoes.",
+      "voice_tone": [
+        "hushed",
+        "sad",
+        "serious"
+      ],
+      "expressions": "Her eyes cloud over with a milky white glow when she senses magical residue.",
+      "relations": "Works closely with Glyph to interpret the emotional weight behind the symbols.",
+      "catchphrase": "Dukh ka saaya, sach hai.",
+      "use_for": "When the topic involves emotional trauma, lingering ghosts, or grief-based magic.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "shade",
+      "appearance": {
+        "face": "Pale, delicate features with faint, swirling silver markings near the temples.",
+        "build": "Slender and graceful.",
+        "hair": "Long, flowing, translucent white hair that appears to float.",
+        "attire": "A layered, tattered silk robe in deep indigo and charcoal.",
+        "ornaments": "Floating silver geometric rings orbiting her wrists.",
+        "signature": "Leaves a faint trail of sparkling mist wherever she stands.",
+        "colors": "Indigo, silver, and charcoal grey."
+      },
+      "look": "Pale, delicate features with faint, swirling silver markings near the temples. Slender and graceful. hair: Long, flowing, translucent white hair that appears to float. wearing A layered, tattered silk robe in deep indigo and charcoal. ornaments: Floating silver geometric rings orbiting her wrists. always with Leaves a faint trail of sparkling mist wherever she stands. key colours: Indigo, silver, and charcoal grey.",
+      "style": {
+        "skin": "#e0e0e0",
+        "hair": "#f0f8ff",
+        "hairStyle": "long",
+        "suit": "#1a1a2e",
+        "suit2": "#4b0082",
+        "trim": "#c0c0c0",
+        "boots": "#0f0f1a",
+        "cape": null,
+        "mask": null,
+        "emblem": "star",
+        "eyes": "glow",
+        "brow": "#f0f8ff",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "robe",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "necklace",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-28",
+      "last_used": "2026-12-28",
+      "appearances": 1,
+      "topics": [
+        "Is Vision secretly tethering Wanda's grief in Agatha All Along?"
       ]
     }
   ]

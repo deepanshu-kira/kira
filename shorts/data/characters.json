@@ -341,12 +341,13 @@
         "kind": "human"
       },
       "first_seen": "2026-12-26",
-      "last_used": "2026-12-28",
-      "appearances": 3,
+      "last_used": "2026-12-30",
+      "appearances": 4,
       "topics": [
         "The hidden sentient nature of the Eye of Agamotto",
         "The tragic comic origin of Juggernaut's power",
-        "Is Mjolnir a sentient tracker for Hela?"
+        "Is Mjolnir a sentient tracker for Hela?",
+        "Why Aquaman's Trident can physically hurt Superman"
       ]
     },
     {
@@ -478,10 +479,11 @@
         "kind": "human"
       },
       "first_seen": "2026-12-27",
-      "last_used": "2026-12-27",
-      "appearances": 1,
+      "last_used": "2026-12-30",
+      "appearances": 2,
       "topics": [
-        "The tragic comic origin of Juggernaut's power"
+        "The tragic comic origin of Juggernaut's power",
+        "Why Aquaman's Trident can physically hurt Superman"
       ]
     },
     {
@@ -549,6 +551,73 @@
       "appearances": 1,
       "topics": [
         "Is Vision secretly tethering Wanda's grief in Agatha All Along?"
+      ]
+    },
+    {
+      "id": "nautilus",
+      "name": "Nautilus",
+      "hindi": "नॉटिलस",
+      "kind": "created",
+      "role": "An abyss-dweller who tracks how ancient magical artifacts interact with extraterrestrial matter.",
+      "personality": "['obsessive', 'hushed', 'analytical', 'mercurial']",
+      "speech": "Short, fragmented sentences; often whispers technical jargon about pressure and divinity.",
+      "voice": "Deep, gravelly, echoes like a sunken cavern.",
+      "voice_tone": [
+        "hushed",
+        "serious",
+        "dramatic"
+      ],
+      "expressions": "Narrowed, unblinking eyes that seem to look through the camera lens into the deep.",
+      "relations": "He views Vak as an amateur scavenger and often critiques their lack of caution.",
+      "catchphrase": "Gehrai se daro, doston.",
+      "use_for": "Explaining deep-sea lore and the dangerous, non-human origins of magical weapons.",
+      "emotions": [
+        "neutral",
+        "happy",
+        "excited",
+        "think"
+      ],
+      "avatar": "pixel",
+      "appearance": {
+        "face": "Angular with pale, translucent skin that looks wet.",
+        "build": "Slim and wiry.",
+        "hair": "Thin, slicked-back dark grey hair.",
+        "attire": "A heavy, high-collared charcoal coat made of synthetic scales.",
+        "ornaments": "A glowing bioluminescent pendant shaped like a hook.",
+        "signature": "Constant faint mist surrounding his shoulders.",
+        "colors": "Deep sea blue, slate grey, and bioluminescent cyan."
+      },
+      "look": "Angular with pale, translucent skin that looks wet. Slim and wiry. hair: Thin, slicked-back dark grey hair. wearing A heavy, high-collared charcoal coat made of synthetic scales. ornaments: A glowing bioluminescent pendant shaped like a hook. always with Constant faint mist surrounding his shoulders. key colours: Deep sea blue, slate grey, and bioluminescent cyan.",
+      "style": {
+        "skin": "#a2b9bc",
+        "hair": "#333333",
+        "hairStyle": "short",
+        "suit": "#2c3e50",
+        "suit2": "#34495e",
+        "trim": "#00bcd4",
+        "boots": "#1a252f",
+        "cape": null,
+        "mask": null,
+        "emblem": "claw",
+        "eyes": "glow",
+        "brow": "#333333",
+        "glasses": false,
+        "prop": null,
+        "beard": "none",
+        "headgear": "none",
+        "outfit": "coat",
+        "age": "adult",
+        "build": "slim",
+        "accessory": "necklace",
+        "mark": "none",
+        "hat": null,
+        "kind": "human"
+      },
+      "first_seen": "2026-12-30",
+      "last_used": "2026-12-30",
+      "appearances": 1,
+      "topics": [
+        "Why Aquaman's Trident can physically hurt Superman"
       ]
     }
   ]

@@ -220,6 +220,20 @@ def story_lengths(scenes: list[dict[str, Any]], end_seconds: float = END_CARD_SE
     return out
 
 
+CAMERA_MOVES = ("zoom_in", "pan_left", "zoom_out", "pan_right", "tilt_up", "tilt_down")
+
+
+def vary_cameras(scenes: list[dict[str, Any]]) -> list[str]:
+    """One camera move per scene, never the same move twice in a row (repeats make a Short look like a slideshow)."""
+    out: list[str] = []
+    for i, scene in enumerate(scenes):
+        move = scene.get("camera") or "zoom_in"
+        if out and move == out[-1]:
+            move = next(m for k in range(len(CAMERA_MOVES)) if (m := CAMERA_MOVES[(i + k) % len(CAMERA_MOVES)]) != out[-1])
+        out.append(move)
+    return out
+
+
 def render_story(
     *,
     scenes: list[dict[str, Any]],
@@ -236,6 +250,7 @@ def render_story(
 
     work_dir.mkdir(parents=True, exist_ok=True)
     lengths = story_lengths(scenes)
+    cameras = vary_cameras(scenes)
     launch_kwargs: dict[str, Any] = {}
     if os.environ.get("PLAYWRIGHT_CHROMIUM_PATH"):
         launch_kwargs["executable_path"] = os.environ["PLAYWRIGHT_CHROMIUM_PATH"]
@@ -247,7 +262,7 @@ def render_story(
             is_last = i == len(scenes) - 1
             payload = {
                 "index": i, "total": len(scenes), "image": _data_uri(scene.get("image_path")), "prev_image": _data_uri(prev.get("image_path")) if prev else "",
-                "prev_camera": prev.get("camera") if prev else "", "camera": scene.get("camera", "zoom_in"), "mood": scene.get("mood", "calm"), "length": lengths[i],
+                "prev_camera": cameras[i - 1] if i else "", "camera": cameras[i], "mood": scene.get("mood", "calm"), "length": lengths[i],
                 "captions": scene.get("captions", []), "end_kind": last_kind if is_last else "none", "end_seconds": END_CARD_SECONDS, **meta,
             }
             frames_dir = work_dir / f"scene_{i:02d}" / "frames"

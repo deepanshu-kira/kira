@@ -129,7 +129,7 @@ EXAMPLE_SCRIPT = json.dumps(_EXAMPLE, ensure_ascii=False, indent=1)
 
 STYLE_RULES = (
     "WRITE LIKE A DIRECTOR, not a summariser.\n"
-    "HOOK (scene 1 voiceover, 8 to 14 words, ONE sentence): pick the strongest of: (a) a claim most people get wrong, (b) a question the viewer cannot answer yet, (c) a detail they missed. "
+    "HOOK (scene 1 voiceover, 6 to 10 words, ONE sentence, the surprise is understood within the first 2 seconds): pick the strongest of: (a) a claim most people get wrong, (b) a question the viewer cannot answer yet, (c) a detail they missed. "
     "Name the specific person/thing in the first six words. NEVER open with a greeting, 'aaj hum', 'doston', the channel name or 'in this video'.\n"
     "RETENTION: scene 1 opens ONE loop (something the viewer must know). Every middle scene adds exactly ONE new fact or clue and ends on a line that pulls into the next. "
     "The loop is paid off in the second-to-last scene. Never repeat the hook, never summarise what was just said.\n"
@@ -138,7 +138,7 @@ STYLE_RULES = (
     "Write every number, year and unit as spoken words, never digits. Use । ? ! and commas to place the pauses; land a punchy point in a short sentence.\n"
     "ON-SCREEN TEXT is not a subtitle: a text_point text is a 1 to 4 word keyword, never a sentence. A beat's cue MUST be one word copied letter for letter from THAT scene's voiceover, at the moment the beat should pop.\n"
     "CALL TO ACTION (last scene, at most 16 words): one concrete question about the topic that is easy to answer in the comments (A or B, or 'which one'), then ask to follow. Not a generic 'like and subscribe'.\n"
-    "BUDGET: hook 8-14 words, middle scenes 14-24 words each, last scene at most 16."
+    "BUDGET: hook 6-10 words, middle scenes 14-24 words each, last scene at most 16."
 )
 
 PROMPT_TEMPLATE = """{language}

@@ -52,7 +52,7 @@ def script_json():
                         "camera": cams[i % 5], "mood": moods[i], "importance": 1 if i in (4, 5) else 2} for i, t in enumerate(LINES)]}
 
 
-def fake_tone(text: str, path: Path, key: str, *, style: str = "", voice: str | None = None) -> float:
+def fake_tone(text: str, path: Path, key: str, *, style: str = "", voice: str | None = None, **_options) -> float:
     """A fake Gemini voice: 0.4 s of silence, a tone as long as the words need, 0.5 s of silence."""
     speech = 0.34 * len(text.split())
     rate = 24000

@@ -1,13 +1,13 @@
 import type { Hono } from 'hono';
 import type { Env } from '../types.ts';
 import { setSetting } from '../db.ts';
-import { autoOn, changes, history, report, runGrowth, undo } from './run.ts';
+import { autoOn, changes, history, report, runGrowth, telegramState, undo } from './run.ts';
 
 type App = Hono<{ Bindings: Env; Variables: { dev: string } }>;
 const LOCKED = 'Phone lock hai. Unlock karke dobara try karo.';
 
 export function mountGrowth(app: App): void {
-  const view = async (env: Env) => ({ report: await report(env), log: await changes(env), auto: await autoOn(env), history: await history(env) });
+  const view = async (env: Env) => ({ report: await report(env), log: await changes(env), auto: await autoOn(env), history: await history(env), telegram: await telegramState(env) });
   app.get('/growth', async (c) => c.json(await view(c.env)));
   app.post('/growth/:act', async (c) => {
     const b: any = (await c.req.json().catch(() => null)) ?? {};

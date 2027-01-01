@@ -491,7 +491,8 @@ test('backup: notes and "din pehle" reminders round-trip; the new repeat kinds (
 });
 
 // ------------------------------------------------------------------ dashboard routes (real Hono)
-test('dashboard routes: say / note / notes / before / pomo / bill need a paired device, obey the lock, and the snapshot carries the new sections', async () => {
+test('dashboard routes: say / note / notes / before / pomo / bill need a paired device, obey the lock, and the snapshot carries the new sections', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T12:00:00+05:30') }); // the dates in this test are fixed
   const reply = { candidates: [{ content: { parts: [{ text: '{"total": 80, "category": "food", "shop": "Dhaba", "date": "2026-12-02", "sensitive_visible": false}' }] } }] };
   const { env, db, f } = await setup({ 'generativelanguage.googleapis.com': reply }, { GEMINI_API_KEY: 'k' });
   try {
@@ -593,7 +594,8 @@ test('notes: pin puts a note first, unpin undoes it, edit rewrites text + tags (
   } finally { f.restore(); }
 });
 
-test('din-pehle edit: text only, schedule only, both; old pings forgotten, due-now pings skipped; bad input changes nothing; tool + Telegram command work', async () => {
+test('din-pehle edit: text only, schedule only, both; old pings forgotten, due-now pings skipped; bad input changes nothing; tool + Telegram command work', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-02T12:00:00+05:30') }); // the dates in this test are fixed
   const { env, db, f } = await setup();
   try {
     await X.addDated(env, 'Bijli bill', '2 2026-12-20 09:00', NOW);

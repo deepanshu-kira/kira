@@ -180,6 +180,7 @@ function placeChar(el, id, t, o) {
 }
 
 function renderArt(t) {
+  document.getElementById("stage").style.transform = !SCENE.index && t < 0.6 ? `scale(${(1 + 0.14 * Math.pow(1 - t / 0.6, 3)).toFixed(4)})` : "";  // opening punch-in
   const i = SCENE.index || 0, total = SCENE.total || 1;
   const cast = Object.assign({}, DEFAULT_CAST, SCENE.cast || {});
   const meta = BACKDROPS.meta[cast.backdrop] || BACKDROPS.meta.city;

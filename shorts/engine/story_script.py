@@ -36,7 +36,7 @@ Because time is short, spend every word on the story itself: the hook, who is wh
 VOICEOVER RULES (the spoken words, ONE narrator; this is what makes it engaging):
 - The voiceover is ONLY what the voice speaks. Never put into it: brackets or stage directions, speaker labels ("Narrator:", "Ram:"), picture descriptions, on-screen text, digits, emojis, hashtags. Quoted lines of characters stay inside the narrator's sentence ("..." बोले).
 - Language: natural spoken Hindi in Devanagari, the way a good storyteller speaks to a room of listeners. Short sentences (6 to 12 words). Simple everyday words, not heavy Sanskrit. Names in Devanagari.
-- Scene 1 is the HOOK. Open inside the drama or with a gripping question or a startling fact from the story. Never "namaste doston", never "aaj hum dekhenge", never a slow introduction.
+- Scene 1 is the HOOK: its first sentence has 6 to 10 words. Open inside the drama or with a gripping question or a startling fact from the story. Never "namaste doston", never "aaj hum dekhenge", never a slow introduction.
 - Build tension scene by scene: want, obstacle, choice, consequence. Use contrast, a pause line, a rhetorical question, one vivid detail per scene.
 - It must make complete sense for someone who knows nothing about the story: say who each person is the first time they appear, in a few words, and why the moment matters.
 - Facts must follow the tradition. Use your own words. If you are unsure of a detail, leave it out. No invented miracles, no modern slang, no jokes at anyone's faith.
@@ -254,6 +254,8 @@ def write_part(*, bible: dict[str, Any], part: int, seconds: float, recap: list[
         max_words=word_budget(seconds, n), seconds=int(seconds), ending_rule=_ending_rule(part, total), cameras=", ".join(CAMERAS), moods=", ".join(MOODS), recap_block=recap_block,
         tones=", ".join(voiceover.TONES), shot_types=", ".join(SHOT_TYPES), per_scene=per_scene_words(word_budget(seconds, n), n),
     )
+    if niche_config.get("tune_rules"):  # from KIRA's reach analysis
+        prompt += "\nREACH FIXES (from this channel's own numbers, follow them): " + niche_config["tune_rules"]
     last: Exception | None = None
     best: dict[str, Any] | None = None
     limit_words = int(word_budget(seconds, n) * 1.15)

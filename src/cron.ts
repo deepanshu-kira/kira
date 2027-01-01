@@ -9,7 +9,7 @@ import { jobsTick } from './jobs/tick.ts';
 import { shortsTick } from './shorts/tick.ts';
 import { autoPublishTick } from './shorts/auto.ts';
 import { igTick } from './instagram/tick.ts';
-import { growthTick } from './growth/run.ts';
+import { flushReport, growthTick } from './growth/run.ts';
 import { expirePending } from './tools/exec.ts';
 import { getSetting, setSetting } from './db.ts';
 import { healthCheck } from './stockky/client.ts';
@@ -25,6 +25,8 @@ export async function dispatch(env: Env): Promise<void> {
   await expirePending(env).catch((e) => console.error('expire pending failed', String(e).slice(0, 160))); // must never stop reminders
   await housekeeping(env).catch((e) => console.error('housekeeping failed', String(e).slice(0, 160)));
   if (await isStopped(env)) return; // KIRA STOP disables automations
+  // A reach report that could not be sent last time goes out first, while this run still has its network calls.
+  await flushReport(env).catch((e) => console.error('report retry failed', String(e).slice(0, 160)));
   await watchAi(env).catch((e) => console.error('ai watch failed', String(e).slice(0, 160)));
   await stockkyWatch(env).catch((e) => console.error('stockky watch failed', String(e).slice(0, 200)));
 

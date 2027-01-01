@@ -33,13 +33,28 @@ const diff = (now: number | null | undefined, was: number | null | undefined): s
 const n = (x: number | null | undefined): string => (typeof x === 'number' ? String(x) : '-');
 const issues = (f: Finding[]): string[] => f.filter((x) => x.level !== 'info').slice(0, 3).map((x) => `- ${x.title}: ${x.todo}`);
 
-export function digest(r: { yt: { findings: Finding[]; stats?: YtStats; error?: string }; ig: { findings: Finding[]; stats?: IgStats; error?: string } }, prev: Snapshot | undefined, made: { why: string }[]): string {
+/** The one thing to do next, from the reels older than 2 days: build on a hit, else retry the weakest. null = not enough to judge. */
+export function nextMove(reels: IgReel[], now: number): string | null {
+  const old = reels.filter((x) => x.reach !== null && now - x.ts > 2 * DAY).map((x) => ({ title: x.caption || 'bina caption reel', reach: x.reach as number }));
+  if (old.length < 4) return null;
+  const mid = median(old.map((x) => x.reach));
+  if (mid <= 0) return null;
+  const sorted = [...old].sort((a, b) => b.reach - a.reach);
+  const top = sorted[0]!, low = sorted[sorted.length - 1]!;
+  if (top.reach >= 1.5 * mid) return `"${top.title}" normal se ${(top.reach / mid).toFixed(1)}x chali. Iska Part 2 banao.`;
+  if (low.reach <= 0.6 * mid) return `"${low.title}" ruk gayi. Isi topic ko naye pehle 2 second ke saath dobara banao.`;
+  return null;
+}
+
+export function digest(r: { yt: { findings: Finding[]; stats?: YtStats; error?: string }; ig: { findings: Finding[]; stats?: IgStats; error?: string } }, prev: Snapshot | undefined, made: { why: string }[], now = Date.now()): string {
   const y = r.yt.stats, i = r.ig.stats;
   const out = ['📊 KIRA analytics report', '', 'YouTube Shorts'];
   if (y) out.push(`Pichhle 7 din: ${y.week} Short | Views: ${y.views}${diff(y.views, prev?.ytViews)} | Median: ${y.median}${diff(y.median, prev?.ytMedian)} | Watch: ${y.watchPct === null ? '-' : y.watchPct + '%'}`, ...(y.best ? [`Best: ${y.best.title.slice(0, 70)} (${y.best.views})`] : []));
   out.push(...(r.yt.error ? [`Numbers nahi mile: ${r.yt.error}`] : issues(r.yt.findings)), '', 'Instagram');
   if (i) out.push(`Followers: ${i.followers}${diff(i.followers, prev?.followers)} | Median reach: ${n(i.reach)}${diff(i.reach, prev?.igReach)} | 7 din mein ${i.week} post | Share ${i.shares}, Save ${i.saved}`);
   out.push(...(r.ig.error ? [`Numbers nahi mile: ${r.ig.error}`] : issues(r.ig.findings)));
+  const move = i ? nextMove(i.reels, now) : null;
+  if (move) out.push('', `🎯 Aaj ka ek kaam: ${move}`, 'Dashboard > Instagram > Winner Machine mein button hai.');
   if (made.length) out.push('', 'KIRA ne badla (Undo dashboard par):', ...made.map((m) => `- ${m.why}`));
   return out.join('\n');
 }

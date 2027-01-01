@@ -292,7 +292,8 @@ test('instagram: the cron tick costs nothing when not connected and sends the Mo
   } finally { c.f.restore(); }
 });
 
-test('instagram tools: right trust levels, nothing public runs in Autopilot, stranger comments taint the turn, router and registry agree', async () => {
+test('instagram tools: right trust levels, nothing public runs in Autopilot, stranger comments taint the turn, router and registry agree', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-30T11:30:00+05:30') }); // the dates in this test are fixed
   const lv = Object.fromEntries(igTools.map((t) => [t.name, t.level]));
   assert.deepEqual(lv, { instagram_stats: 'L0', instagram_comments: 'L0', instagram_caption: 'L1', instagram_post: 'L2', instagram_reply: 'L2', instagram_comment_hide: 'L2' });
   assert.deepEqual([...IG_TOOL_NAMES].sort(), [...igToolNames].sort());

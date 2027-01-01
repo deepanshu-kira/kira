@@ -88,6 +88,7 @@ function cam(kind, k, t, battle) {
   else if (kind === "tilt_up") { s = 1.13; y = 60 - 120 * e; }
   else if (kind === "tilt_down") { s = 1.13; y = -60 + 120 * e; }
   s += 0.004 * Math.sin(t * 1.6);
+  if (SCENE.index === 0 && t < 0.6) s += 0.22 * Math.pow(1 - t / 0.6, 3);  // opening punch-in: movement in the very first frames
   if (battle) { x += Math.sin(t * 23) * 3.2; y += Math.cos(t * 19) * 3.2; }
   return `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${s.toFixed(4)})`;
 }
@@ -97,7 +98,7 @@ function renderImages(t) {
   const battle = SCENE.mood === "battle";
   photo.style.transform = cam(SCENE.camera, k, t, battle);
   const fade = SCENE.prev_image ? smooth(t / 0.45) : 1;
-  photo.style.opacity = String(SCENE.prev_image ? fade : Math.min(1, 0.35 + t / 0.3));
+  photo.style.opacity = String(SCENE.prev_image ? fade : SCENE.index === 0 ? 1 : Math.min(1, 0.35 + t / 0.3));
   if (SCENE.prev_image) prev.style.transform = cam(SCENE.prev_camera || "zoom_in", 1, 0, false);
   document.getElementById("grade").style.background = GRADE[SCENE.mood] || GRADE.calm;
 }

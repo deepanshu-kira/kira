@@ -227,7 +227,7 @@ def test_queued_ideas_are_not_used_twice(env, monkeypatch):
 
 # ----------------------------------------------------------------------------- a voice that is too long is fixed, or nothing is made
 def _slow_voice(monkeypatch, per_word):
-    def tone(text, path, key, *, style="", voice=None):
+    def tone(text, path, key, *, style="", voice=None, **_options):
         speech = per_word * len(text.split())
         return fake_tone(" ".join(["w"] * max(1, round(speech / 0.34))), path, key)
     monkeypatch.setattr(tts, "_gemini", tone)

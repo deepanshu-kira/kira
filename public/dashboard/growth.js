@@ -37,6 +37,7 @@ async function growthCard(platform) {
       el('div', { class: 'row' },
         btn('Abhi jaancho (Telegram par bhi)', async () => { toast('Jaanch chal rahi hai...'); await act('run'); }, 'pri', 'refresh'),
         btn(d.auto ? 'Auto sudhaar: ON' : 'Auto sudhaar: OFF', () => act('auto', { on: !d.auto }), 'ghost')),
+      d.report ? el('p', { class: 'dim' }, ({ sent: 'Telegram: aakhri report pahunch gayi.', waiting: 'Telegram: abhi nahi gayi, 5 minute mein dobara koshish hogi.', failed: 'Telegram: report nahi ja saki. Bot ko /start bhejo aur TELEGRAM_BOT_TOKEN, OWNER_CHAT_ID check karo.', off: 'Telegram set nahi hai: TELEGRAM_BOT_TOKEN aur OWNER_CHAT_ID secrets daalo.' })[d.telegram] || '') : null,
       part && part.error ? el('p', { class: 'dim' }, part.error) : null,
     ], null, 'hl'));
     const nums = part ? gNumbers(platform, part.stats, d.history) : null;

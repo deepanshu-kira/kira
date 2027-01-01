@@ -58,6 +58,7 @@ async function youtubeTab(v) {
       btn('Taaza karo', () => { ytState.fresh = true; openTab('YouTube', true); }, 'sm', 'refresh'),
       d.at ? el('span', { class: 'dim' }, 'Data ' + ytAgo(d.at)) : null),
   ], null, 'hl'));
+  v.append(rmxYt(videos));
   v.append(ytAnalyzeCard(videos));
   v.append(card('upload', 'Video upload / dobara upload', [
     el('p', { class: 'dim' }, 'File chuno, title, description, tags, thumbnail lagao, phir abhi daalo ya schedule karo.'),

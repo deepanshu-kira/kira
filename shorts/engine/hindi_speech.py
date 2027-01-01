@@ -10,10 +10,50 @@ NUM = ("शून्य एक दो तीन चार पाँच छह �
        "इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी नब्बे "
        "इक्यानवे बानवे तिरानवे चौरानवे पचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे").split()
 WORDS = {
+    "isro": "इसरो", "nasa": "नासा",
     "marvel": "मार्वल", "dc": "डीसी", "mcu": "एम सी यू", "avengers": "अवेंजर्स", "batman": "बैटमैन", "superman": "सुपरमैन", "spider-man": "स्पाइडर मैन", "spiderman": "स्पाइडर मैन",
     "thanos": "थानोस", "iron": "आयरन", "man": "मैन", "doctor": "डॉक्टर", "doom": "डूम", "movie": "मूवी", "trailer": "ट्रेलर", "theory": "थ्योरी", "fans": "फैन्स",
     "scene": "सीन", "secret": "सीक्रेट", "power": "पावर", "subscribe": "सब्सक्राइब", "comment": "कमेंट", "follow": "फॉलो", "like": "लाइक", "part": "पार्ट",
+    "video": "वीडियो",
+    "short": "शॉर्ट",
+    "shorts": "शॉर्ट्स",
+    "channel": "चैनल",
+    "share": "शेयर",
+    "save": "सेव",
+    "story": "स्टोरी",
+    "game": "गेम",
+    "phone": "फ़ोन",
+    "mobile": "मोबाइल",
+    "app": "ऐप",
+    "online": "ऑनलाइन",
+    "internet": "इंटरनेट",
+    "google": "गूगल",
+    "youtube": "यूट्यूब",
+    "instagram": "इंस्टाग्राम",
+    "website": "वेबसाइट",
+    "business": "बिज़नेस",
+    "hotel": "होटल",
+    "offer": "ऑफ़र",
+    "free": "फ़्री",
+    "new": "न्यू",
+    "year": "ईयर",
+    "real": "रियल",
+    "fact": "फ़ैक्ट",
+    "facts": "फ़ैक्ट्स",
+    "science": "साइंस",
+    "space": "स्पेस",
+    "robot": "रोबोट",
+    "computer": "कंप्यूटर",
+    "hero": "हीरो",
+    "villain": "विलेन",
+    "king": "किंग",
+    "war": "वॉर",
+    "first": "फ़र्स्ट",
+    "last": "लास्ट",
+    "time": "टाइम",
 }
+ACRONYMS = {"AI", "ATM", "CEO", "GPS", "TV", "UPI", "USB", "OTP", "SIM", "PM", "CM", "IPL", "UFO", "DNA"}
+LETTERS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "ए बी सी डी ई एफ़ जी एच आई जे के एल एम एन ओ पी क्यू आर एस टी यू वी डब्ल्यू एक्स वाई ज़ेड".split()))
 
 
 def number(n: int) -> str:
@@ -40,5 +80,5 @@ def speakable(text: str, config: Path = Path(__file__).resolve().parents[1] / "c
     text = re.sub(r"(?<=\d),(?=\d)", "", text)
     text = re.sub(r"(?<![A-Za-z\d.])\d{1,9}(?![A-Za-z\d]|\.\d)", lambda m: number(int(m[0])), text)
     text = text.replace("%", " प्रतिशत").replace("&", " और ")
-    text = re.sub(r"[A-Za-z]+(?:-[A-Za-z]+)*", lambda m: words.get(m[0].lower(), m[0]), text)
+    text = re.sub(r"[A-Za-z]+(?:-[A-Za-z]+)*", lambda m: words.get(m[0].lower()) or (" ".join(LETTERS[c] for c in m[0]) if m[0] in ACRONYMS else m[0]), text)
     return " ".join(text.split())

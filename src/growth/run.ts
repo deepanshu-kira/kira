@@ -1,6 +1,6 @@
 import type { Env } from '../types.ts';
 import { audit, getSetting, setSetting } from '../db.ts';
-import { sendReport } from '../alert.ts';
+import { reportToTelegram, sendReport } from '../alert.ts';
 import { digest, igStats, runSlot, ytStats, type IgStats, type Snapshot, type YtStats } from './digest.ts';
 import { analyticsQuery, myUploads } from '../google/ytx.ts';
 import { igMedia, igMediaInsights, igProfile } from '../instagram/api.ts';
@@ -45,7 +45,7 @@ async function youtube(env: Env, now: number): Promise<Part<YtStats>> {
 async function instagram(env: Env, now: number): Promise<Part<IgStats>> {
   if (!(await igStatus(env)).connected) return { findings: [{ id: 'ig_off', level: 'info', title: 'Instagram juda nahi hai', why: 'Numbers nahi mil sakte.', todo: 'Instagram > Account se jodo.' }] };
   const cfg = await dailyCfg(env);
-  const [profile, media] = await Promise.all([igProfile(env), igMedia(env, 14)]); // 14: the free plan limits calls per run
+  const [profile, media] = await Promise.all([igProfile(env), igMedia(env, 10)]); // 10: the free plan limits calls per run, and the report still has to be sent
   const posts: (IgPost & { id: string; link?: string })[] = [];
   for (const m of media) {
     const i = await igMediaInsights(env, m.id);
@@ -86,8 +86,33 @@ export async function runGrowth(env: Env, now = Date.now()): Promise<{ report: R
   const past = await history(env), y = report.yt.stats, i = report.ig.stats;
   const snap: Snapshot = { at: now, ytViews: y?.views ?? null, ytMedian: y?.median ?? null, igReach: i?.reach ?? null, followers: i?.followers ?? null };
   await setSetting(env, 'growth_history', JSON.stringify([snap, ...past].slice(0, 28))); // two weeks
-  const sent = await sendReport(env, digest(report, past[0], made));
+  // Saved first: if this run has used up its network calls, a later 5-minute tick still delivers it.
+  const text = digest(report, past[0], made, now);
+  await setSetting(env, OUTBOX, JSON.stringify({ text, tries: 0 }));
+  const sent = await flushReport(env);
   return { report, made, sent };
+}
+
+const OUTBOX = 'growth_outbox';
+const GIVE_UP_AFTER = 6; // about half an hour of 5-minute ticks
+
+/** Sends a waiting report to Telegram. After too many failures it goes to the phone backup and is dropped. */
+export async function flushReport(env: Env): Promise<boolean> {
+  const box = await load<{ text: string; tries: number } | null>(env, OUTBOX, null);
+  if (!box?.text) return false;
+  const ok = await reportToTelegram(env, box.text);
+  if (ok) await setSetting(env, OUTBOX, '');
+  else if (box.tries + 1 >= GIVE_UP_AFTER) { await sendReport(env, box.text); await setSetting(env, OUTBOX, ''); await setSetting(env, 'growth_tg_failed', String(Date.now())); }
+  else await setSetting(env, OUTBOX, JSON.stringify({ ...box, tries: box.tries + 1 }));
+  if (ok) await setSetting(env, 'growth_tg_failed', '');
+  return ok;
+}
+
+/** What the dashboard says about the last report. */
+export async function telegramState(env: Env): Promise<'off' | 'waiting' | 'failed' | 'sent'> {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.OWNER_CHAT_ID) return 'off';
+  if (await getSetting(env, OUTBOX)) return 'waiting';
+  return (await getSetting(env, 'growth_tg_failed')) ? 'failed' : 'sent';
 }
 
 export async function undo(env: Env, at: number, key: string): Promise<boolean> {

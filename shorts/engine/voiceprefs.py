@@ -101,7 +101,10 @@ def apply_tune(settings: dict[str, Any], niche_config: dict[str, Any], t: dict[s
     sec = t.get("seconds")
     if isinstance(sec, (int, float)) and 25 <= sec <= 45:
         s["video_length_seconds_target"] = int(sec)
+        # story Shorts have their own length: take off as many seconds as the analysis took off its 35 s default
+        s["story_target_seconds"] = max(40, float(s.get("story_target_seconds", 54)) - max(0, 35 - int(sec)))
     extra = [rule for k, rule in (("hook", HOOK_RULE), ("cta", CTA_RULE)) if t.get(k) is True]
     if extra:
         n["rules"] = " ".join([str(n.get("rules", "")), *extra]).strip()
+        n["tune_rules"] = " ".join(extra)  # the story writer reads this one
     return s, n

@@ -132,15 +132,15 @@
         "kind": "human"
       },
       "first_seen": "2026-12-24",
-      "last_used": "2027-01-01",
-      "appearances": 10,
+      "last_used": "2026-12-29",
+      "appearances": 7,
       "topics": [
+        "Hidden meaning behind the new Green Lantern logo reveal",
+        "Wolverine's Adamantium Claws versus Black Panther's Vibranium Suit",
+        "Juggernaut vs. The Blob: Marvel's Ultimate Physics Paradox Solved",
         "The tragic comic book origin of Bucky Barnes as Winter Soldier",
         "Agatha Harkness as Scarlet Witch's secret mentor in the MCU",
-        "The hidden Throg Easter egg in Loki Season 1",
-        "Hidden Kingdom Come S-Shield detail in Superman set photos",
-        "The mystery behind the official asterisk in Marvel's Thunderbolts* tit",
-        "Cyclops Optic Blasts vs Superman Heat Vision Power Scaling"
+        "The hidden Throg Easter egg in Loki Season 1"
       ]
     },
     {
@@ -204,14 +204,12 @@
         "kind": "human"
       },
       "first_seen": "2026-12-24",
-      "last_used": "2026-12-31",
-      "appearances": 5,
+      "last_used": "2026-12-28",
+      "appearances": 3,
       "topics": [
         "Hidden meaning behind the new Green Lantern logo reveal",
         "Doctor Strange's Cloak of Levitation: Sentient Ally or Hidden Mastermi",
-        "Is Vision secretly tethering Wanda's grief in Agatha All Along?",
-        "Hidden Kingdom Come S-Shield detail in Superman set photos",
-        "The mystery behind the official asterisk in Marvel's Thunderbolts* tit"
+        "Is Vision secretly tethering Wanda's grief in Agatha All Along?"
       ]
     },
     {
@@ -620,73 +618,6 @@
       "appearances": 1,
       "topics": [
         "Why Aquaman's Trident can physically hurt Superman"
-      ]
-    },
-    {
-      "id": "focal",
-      "name": "Focal",
-      "hindi": "फोकल",
-      "kind": "created",
-      "role": "A particle physicist who studies energy interaction to determine which forces override others in a vacuum.",
-      "personality": "['precise', 'impatient', 'logical', 'condescending']",
-      "speech": "Uses short, clipped sentences filled with technical jargon and frequent comparisons to quantum mechanics.",
-      "voice": "Sharp, rapid, and clinical with a slight rasp.",
-      "voice_tone": [
-        "serious",
-        "urgent"
-      ],
-      "expressions": "Narrowed eyes and a constant, subtle twitch of the brow when someone makes a scientific error.",
-      "relations": "Acts as the scientific consultant to Pixel and a frequent corrector of Relic's artistic interpretations.",
-      "catchphrase": "Basics clear, logic dear.",
-      "use_for": "When the topic requires a deep dive into physics or mechanical explanations.",
-      "emotions": [
-        "neutral",
-        "happy",
-        "excited",
-        "think"
-      ],
-      "avatar": "pixel",
-      "appearance": {
-        "face": "Angular with thin, wire-rimmed spectacles.",
-        "build": "Slender and upright.",
-        "hair": "Slicked back, silver-grey hair.",
-        "attire": "A high-collared, slate-grey tactical lab coat.",
-        "ornaments": "A holographic wrist-mounted interface.",
-        "signature": "Small floating data nodes orbiting their shoulders.",
-        "colors": "Slate grey, electric cyan, and matte black."
-      },
-      "look": "Angular with thin, wire-rimmed spectacles. Slender and upright. hair: Slicked back, silver-grey hair. wearing A high-collared, slate-grey tactical lab coat. ornaments: A holographic wrist-mounted interface. always with Small floating data nodes orbiting their shoulders. key colours: Slate grey, electric cyan, and matte black.",
-      "style": {
-        "skin": "#e6d7c3",
-        "hair": "#c0c0c0",
-        "hairStyle": "short",
-        "suit": "#2f4f4f",
-        "suit2": "#00ced1",
-        "trim": "#000000",
-        "boots": "#000000",
-        "cape": null,
-        "mask": null,
-        "emblem": "star",
-        "eyes": "glow",
-        "brow": "#c0c0c0",
-        "glasses": true,
-        "prop": null,
-        "beard": "none",
-        "headgear": "none",
-        "outfit": "coat",
-        "age": "adult",
-        "build": "slim",
-        "accessory": "none",
-        "mark": "none",
-        "hat": null,
-        "kind": "human"
-      },
-      "first_seen": "2027-01-01",
-      "last_used": "2027-01-01",
-      "appearances": 2,
-      "topics": [
-        "Cyclops Optic Blasts vs Superman Heat Vision Power Scaling",
-        "Spider-Man's Spider-Sense vs Daredevil's Radar Sense: Who Reacts Faste"
       ]
     }
   ]

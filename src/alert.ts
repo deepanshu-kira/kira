@@ -81,6 +81,11 @@ export async function sendReport(env: Env, text: string): Promise<boolean> {
   try { const body = cleanAlert(text, 3500); return (await telegramSend(env, body)) || (await phoneBackup(env, body)); } catch { return false; }
 }
 
+/** Telegram only (no phone backup), so the caller knows whether the report really reached Telegram. */
+export async function reportToTelegram(env: Env, text: string): Promise<boolean> {
+  try { return await telegramSend(env, cleanAlert(text, 3500)); } catch { return false; }
+}
+
 /** Waits for an alert for at most `ms`, so a request that is about to fail still answers quickly. */
 export async function alertSoon(env: Env, key: string, text: string, opts: AlertOpts = {}, ms = 4_000): Promise<void> {
   await Promise.race([alertBoss(env, key, text, opts), new Promise((r) => setTimeout(r, ms))]);

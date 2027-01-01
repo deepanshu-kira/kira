@@ -5,6 +5,7 @@ To use your own royalty-free track instead, put .mp3/.wav/.m4a in shorts/assets/
 from __future__ import annotations
 
 import array
+import json
 import math
 import random
 import subprocess
@@ -119,17 +120,50 @@ def synth_indian(path: Path, seed: int, style: str = "devotional") -> Path:
     return path
 
 
+def _seconds(video: Path) -> float:
+    """Length of the video, or 0.0 when ffprobe cannot tell."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)], capture_output=True, text=True, timeout=60)
+        return float(r.stdout.strip())
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
+
+
+def _measured(log: str) -> str:
+    """loudnorm's first-pass numbers as second-pass options. "" (single pass) when they are missing or not finite."""
+    try:
+        d = json.loads(log[log.rindex("{"):log.rindex("}") + 1])
+        v = {k: float(d[k]) for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")}
+    except (ValueError, KeyError, TypeError):
+        return ""
+    if not all(math.isfinite(x) for x in v.values()):
+        return ""
+    return (f":measured_I={v['input_i']}:measured_TP={v['input_tp']}:measured_LRA={v['input_lra']}"
+            f":measured_thresh={v['input_thresh']}:offset={v['target_offset']}:linear=true")
+
+
 def add_music(video: Path, out: Path, work_dir: Path, *, volume: float = 0.22, seed: int = 0, style: str | None = None) -> Path:
     """Loops music under the voice and ducks it while someone is speaking. `style` (story Shorts): devotional | epic | suspense | playful."""
     folder = ASSETS / style if style and (ASSETS / style).is_dir() else ASSETS
     own = sorted(p for p in folder.glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a")) if folder.is_dir() else []
     track = own[seed % len(own)] if own else (synth_indian(work_dir / "music.wav", seed, style) if style else synth_loop(work_dir / "music.wav", seed))
-    graph = (f"[1:a]aresample=48000,volume={float(volume)}[m];[0:a]asplit[v1][v2];"
-             "[m][v1]sidechaincompress=threshold=0.03:ratio=4:release=300[d];"
-             "[v2][d]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
-    r = subprocess.run(["ffmpeg", "-y", "-i", str(video), "-stream_loop", "-1", "-i", str(track), "-filter_complex", graph,
+    length = _seconds(video)
+    fade = f",afade=t=out:st={length - 1.2:.3f}:d=1.2" if length > 3 else ""  # music only: the last spoken word is never faded
+    # voice: cut rumble, even out quiet and loud words, a little presence so Hindi consonants stay clear on phone speakers
+    voice = "highpass=f=70,acompressor=threshold=0.125:ratio=2.5:attack=8:release=160,equalizer=f=3000:t=q:w=1.0:g=2"
+    mix = (f"[1:a]aresample=48000,volume={float(volume)},afade=t=in:d=0.4{fade}[m];[0:a]{voice},asplit[v1][v2];"
+           f"[m][v1]sidechaincompress=threshold=0.03:ratio=4:attack=10:release=300[d];"
+           f"[v2][d]amix=inputs=2:duration=first:normalize=0")
+    inputs = ["-i", str(video), "-stream_loop", "-1", "-i", str(track)]
+    if length:  # stop the endless music loop at the end of the video
+        inputs = ["-i", str(video), "-stream_loop", "-1", "-t", f"{length:.3f}", "-i", str(track)]
+    target = "loudnorm=I=-14:TP=-1.5:LRA=11"
+    # pass 1 measures the whole mix, pass 2 applies one steady gain (single-pass loudnorm pumps the volume up and down)
+    first = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", *inputs, "-filter_complex", f"{mix},{target}:print_format=json[a]",
+                            "-map", "[a]", "-f", "null", "-"], capture_output=True, text=True, timeout=180)
+    r = subprocess.run(["ffmpeg", "-y", "-nostdin", *inputs, "-filter_complex", f"{mix},{target}{_measured(first.stderr)},aresample=48000[a]",
                         "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, timeout=180)
     if r.returncode != 0:
         raise RuntimeError(f"music mix failed: {r.stderr[-500:]}")
     return out
